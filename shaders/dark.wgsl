@@ -4,10 +4,11 @@ struct Sk { h: f32, a: vec3f, r: f32, m: f32 } // a skin: height outward, colour
 struct Rm { fin: u32, flag: u32, face: i32, u: f32, v: f32, top: f32, corner: f32, q: vec2f, hall: f32, am: f32, e: f32, w: vec3f, xw: bool }
 const NQ = 18;
 var<private> Q: array<vec4f, 18>; var<private> V: array<f32, 18>; var<private> CQ: array<vec4f, 2>; var<private> CV: array<vec3f, 2>;
-fn clearQ() { for (var i = 0; i < NQ; i++) { Q[i] = vec4f(0.0); V[i] = 0.0; } CQ[0] = vec4f(0.0); CQ[1] = vec4f(0.0); CV[0] = vec3f(1.0); CV[1] = vec3f(1.0); }
+var<private> pB: Bd; var<private> pK: Bk; var<private> pI: f32; var<private> pC: vec2f; var<private> pL: vec2f; var<private> pW: vec3f; // worked out while asking, used when answering
+fn clearQ() { pW = vec3f(0.0); for (var i = 0; i < NQ; i++) { Q[i] = vec4f(0.0); V[i] = 0.0; } CQ[0] = vec4f(0.0); CQ[1] = vec4f(0.0); CV[0] = vec3f(1.0); CV[1] = vec3f(1.0); }
 fn bank() { for (var i = 0; i < NQ; i++) { let o = i32(Q[i].w); if (o < 1) { continue; } var p = Q[i].xyz; var a = 0.5; var s = 0.0; for (var k = 0; k < o; k++) { s += a * gn(p); p = rot3(p) * 2.03 + vec3f(17.1, 3.7, 9.2); a *= 0.5; } V[i] = select(s, s * 2.0, o == 1); } }
 // cells may be bent by noise already known: x,y,z where, w > 0 wanted
-fn cellbank() { for (var i = 0; i < 2; i++) { if (CQ[i].w > 0.0) { CV[i] = cells(CQ[i].xyz); } } }
+fn cellbank() { CQ[0] = vec4f(CQ[0].xyz + pW.x * vec3f(V[2], V[0] * 1.7, V[15]) + pW.y * V[6], CQ[0].w); for (var i = 0; i < 2; i++) { if (CQ[i].w > 0.0) { CV[i] = cells(CQ[i].xyz); } } }
 fn sk(h: f32, a: vec3f, r: f32) -> Sk { return Sk(h, a, r, 0.0); }
 fn c3(r: f32, g: f32, b: f32) -> vec3f { return srgb(vec3f(r, g, b)); }
 fn rs1(s: u32, n: u32) -> f32 { return hashv(s, n + 40u); }
@@ -48,7 +49,7 @@ fn boardAt(q0: vec2f, lz: bool, s: u32) -> Bd {
 fn boardS(b: Bd, kn: f32) -> Sk { let g = gr(); var o = sk(-0.012 * (1.0 - b.gap) + 0.0012 * (b.id - 0.5) + 0.0088 * (b.f - 0.5) * (b.f - 0.5) * (b.id - 0.3) + 0.0003 * g.y - 0.0010 * b.nail + 0.0006 * kn, vec3f(0.0), 0.72);
   var a = mix(c3(0.42, 0.31, 0.21), c3(0.58, 0.45, 0.32), sat(0.5 + 0.55 * g.y + 0.5 * (b.id - 0.5))); a *= 0.90 + 0.25 * g.x + 0.24 * (fract(b.id * 311.7) - 0.5); a = mix(a, c3(0.24, 0.14, 0.08), kn * 0.75); a = mix(a, c3(0.10, 0.075, 0.055), 1.0 - b.gap); a = mix(a, c3(0.13, 0.10, 0.085), max(b.nail, 0.30 * (1.0 - smoothstep(0.003, 0.011, b.nr)))); o.a = a; return o; }
 // ---- floors
-fn floorS(r0: Rm, p: vec3f, h: Hit, col: bool) -> Sk {
+fn floorAsk(r0: Rm, p: vec3f, h: Hit, col: bool) {
   let s = h.seed; let t = (s >> 1u) & 7u; let lz = (s & 1u) != 0u; let q = r0.q; var bd: Bd; var hid = 0.0; var hc = vec2f(0.0); var hl = vec2f(0.0);
   Q[0] = vec4f(p * 5.0, 4.0); Q[2] = vec4f(p * 1.3, 1.0); Q[1] = vec4f(p * 46.0, 3.0); Q[15] = vec4f(p * 11.0, 2.0); Q[13] = vec4f(q.x * 6.0, q.y * 6.0, 3.0, 1.0); if (col) { Q[9] = vec4f(p * 0.8 + 21.0, 5.0); }
   if (t <= 2u) { bd = boardAt(q, lz, s); let along = vec2f((bd.f - 0.5) * bd.bw, bd.y); askGrain(along, bd.id); CQ[0] = vec4f(along.x * 5.0 + bd.id * 40.0, bd.y * 1.1, bd.id * 60.0, 1.0); if (t != 0u) { Q[8] = vec4f(p * vec3f(1.15, 1.0, 1.15) + rs1(s, 9u) * 40.0, 5.0); Q[7] = vec4f(p * 60.0, 1.0); Q[6] = vec4f(p * 34.0, 4.0); Q[10] = vec4f(p * 9.0, 3.0); Q[11] = vec4f(p * 7.0 + 3.0, 1.0); } }
@@ -56,7 +57,10 @@ fn floorS(r0: Rm, p: vec3f, h: Hit, col: bool) -> Sk {
   else if (t == 5u) { Q[7] = vec4f(p * 210.0, 1.0); Q[11] = vec4f(p * 17.0, 1.0); CQ[0] = vec4f(p * 0.42, 1.0); }
   else if (t == 6u) { CQ[0] = vec4f(q * 340.0, 1.0, 1.0); Q[7] = vec4f(p * 60.0, 1.0); Q[8] = vec4f(p * 1.7 + 8.0, 4.0); }
   else { Q[7] = vec4f(p * 130.0, 1.0); Q[11] = vec4f(p * 24.0, 1.0); }
-  bank(); let mid = V[0]; let broad = V[2]; let fluff = V[1]; let wa = 0.10 * vec3f(V[2], V[15], V[0]); CQ[0] = vec4f(CQ[0].xyz + select(vec3f(0.0), wa, t == 5u), CQ[0].w); cellbank(); let r = roomB(r0, h, 0.02 * V[15]); var o: Sk;
+  if (t == 5u) { pW = vec3f(0.10, 0.0, 0.0); } pB = bd; pI = hid; pC = hc; pL = hl;
+}
+fn floorS(r0: Rm, p: vec3f, h: Hit) -> Sk {
+  let s = h.seed; let t = (s >> 1u) & 7u; let q = r0.q; let bd = pB; let hid = pI; let hc = pC; let hl = pL; let mid = V[0]; let broad = V[2]; let fluff = V[1]; let r = roomB(r0, h, 0.02 * V[15]); var o: Sk;
   var worn = r.am * select(0.0, 1.0, r.flag == 48u); if (r.flag == 0u && r.hall < 1.3) { worn = smoothstep(0.75, 0.15, abs(min(h.dim.x, h.dim.z) - r.e) / max(r.hall, 0.3) + 0.25 * mid); }
   if (t <= 2u) {
     o = boardS(bd, 1.0 - smoothstep(0.03, 0.075, CV[0].x)); if (t == 0u) { // the border was stained and varnished; the middle lay under a carpet
@@ -85,25 +89,32 @@ struct Bk { e: f32, id: f32 }
 fn brickAt(u: f32, v: f32) -> Bk { let r = floor(v / 0.075); let x = u / 0.225 + 0.5 * f32(i32(r) & 1) + 0.02 * sin(r * 12.9) + 50.0; let c = vec2f(floor(x), r); let f = vec2f(x - c.x, v / 0.075 - r); return Bk(min(min(f.x, 1.0 - f.x) * 0.225, min(f.y, 1.0 - f.y) * 0.075), h12(c)); }
 fn askBrick(p: vec3f) { Q[0] = vec4f(p * 4.0, 4.0); Q[1] = vec4f(p * 60.0, 3.0); Q[7] = vec4f(p * 55.0, 1.0); Q[11] = vec4f(p * 23.0, 1.0); Q[8] = vec4f(p * 3.4, 5.0); }
 fn brickS(k: Bk, lime: f32) -> Sk { let m = smoothstep(0.0035, 0.0085, k.e + 0.0022 * V[7]); let b = V[1]; let lm = smoothstep(0.55, 0.40, V[8] + 1.0 - lime); var a = mix(c3(0.46, 0.42, 0.36), mix(c3(0.50, 0.28, 0.20), c3(0.33, 0.20, 0.17), k.id) * (0.9 + 0.6 * b), m); a = mix(a, c3(0.70, 0.67, 0.59) * (0.9 + 0.35 * b), lm); return sk(m * (0.0065 + 0.004 * (k.id - 0.5)) + 0.0013 * b - 0.006 * smoothstep(0.38, 0.6, V[11]) + 0.0008 * lm, a, 0.92); }
-fn wallS(r0: Rm, p: vec3f, h: Hit, col: bool) -> Sk {
-  let s = h.seed; let st = style(s); let u = r0.u; let v = r0.v; let f = r0.fin; let tint = rs1(s, 11u);
-  // timber and plaster that run round the room: skirting, dado rail, picture rail, panel mouldings
-  var tr = 0.0; var ty = 0.0; let skh = select(select(select(select(0.0, 0.205, f == 1u), 0.18, f == 2u), 0.255, f == 8u), 0.125, f == 3u || f == 9u) + select(0.0, 0.075, f == 5u) + select(0.0, 0.10, f == 4u);
+// timber and plaster that run round the room: skirting, dado rail, picture rail, panel mouldings (how proud, where across)
+fn trims(r0: Rm, h: Hit, tint: f32) -> vec2f {
+  let u = r0.u; let v = r0.v; let f = r0.fin;  var tr = 0.0; var ty = 0.0; let skh = select(select(select(select(0.0, 0.205, f == 1u), 0.18, f == 2u), 0.255, f == 8u), 0.125, f == 3u || f == 9u) + select(0.0, 0.075, f == 5u) + select(0.0, 0.10, f == 4u);
   if (skh > 0.0 && v < skh) { let y = skh - v; var t = 0.0165; if (skh > 0.17) { if (y < 0.052) { let z = y / 0.052; t = 0.0045 + 0.012 * select(smoothstep(0.38, 1.0, z), 0.42 + 0.45 * sqrt(max(1.0 - pow(abs(z / 0.17 - 1.0), 2.0), 0.0)), z < 0.34); } if (skh > 0.24 && y > 0.09 && y < 0.098) { t = 0.0125; } } else { t = 0.014 * smoothstep(0.0, 0.007, y) + 0.001; } tr = t; ty = v; }
   let dado = (f == 1u && (r0.hall < 1.4 || tint > 0.8 || h.tag.x > 0.0) && r0.flag != 16u) || f == 8u; if (dado && abs(v - 0.93) < 0.033) { ty = v - 0.93; tr = rail(ty, 0.033, 0.018); }
   if ((f == 1u || f == 2u || f == 8u) && r0.top > 0.42 && r0.top < 5.0 && abs(v - 2.22) < 0.024) { ty = v - 2.22; tr = rail(ty, 0.024, 0.016); }
   if (f == 8u && v > 1.0) { let m = 1.72; let x = abs(fract((u + 40.0) / m) - 0.5) * m; let yb = select(vec2f(2.45, 5.6), vec2f(1.12, 2.02), v < 2.2); let d = min(0.70 - x, min(v - yb.x, yb.y - v)); if (abs(d) < 0.026) { tr = rail(d, 0.026, 0.015); ty = d; } }
+  return vec2f(tr, ty);
+}
+fn wallAsk(r0: Rm, p: vec3f, h: Hit, col: bool) {
+  let s = h.seed; let u = r0.u; let v = r0.v; let f = r0.fin; let tint = rs1(s, 11u); let tt = trims(r0, h, tint); let tr = tt.x; let ty = tt.y;
   // what is asked of the noise
   Q[9] = vec4f(vec3f(p.x * 0.62, p.y * 0.40, p.z * 0.62) + 11.0, 5.0); Q[2] = vec4f(p * 0.9 + 2.0, 1.0); Q[15] = vec4f(p * 11.0, 2.0); if (r0.flag == 32u) { let b = h.lp.y + h.dim.y; Q[16] = vec4f(b * 6.0, f32(s & 255u), 1.0, 1.0); Q[17] = vec4f(b * 31.0, 3.0, 1.0, 1.0); }
   if (col) { Q[10] = vec4f(p.x * 9.0 + 3.0, p.y * 0.35 + 3.0, p.z * 9.0 + 3.0, 1.0); Q[13] = vec4f(p.x * 3.0, p.y * 26.0, p.z * 3.0, 1.0); }
-  let sx = (u + 30.0 + tint) / 0.53; let strip = floor(sx); let sd = 0.265 - abs(fract(sx) - 0.5) * 0.53; let bw = 0.098; let bx = u / bw + 60.0; let bi = floor(bx); let bq = (bx - bi) * bw; var bk: Bk; let tiled = f == 6u && v < 1.525;
-  if (tr > 0.0) { askGloss(vec2f(ty, u), p); } else if (f == 9u) { askGloss(vec2f(bq, v), p); } else if (f == 7u) { bk = brickAt(u, v); askBrick(p); }
+  let strip = floor((u + 30.0 + tint) / 0.53); let bw = 0.098; let bx = u / bw + 60.0; let bq = (bx - floor(bx)) * bw; let tiled = f == 6u && v < 1.525;
+  if (tr > 0.0) { askGloss(vec2f(ty, u), p); } else if (f == 9u) { askGloss(vec2f(bq, v), p); } else if (f == 7u) { pK = brickAt(u, v); askBrick(p); }
   else { Q[0] = vec4f(p * 4.0, 4.0); Q[1] = vec4f(p * 60.0, 3.0); Q[6] = vec4f(p * 7.0, 1.0); Q[7] = vec4f(p * 48.0, 1.0); CQ[0] = vec4f(vec3f(p.x, p.y * 0.8, p.z) * 0.75, 1.0);
     switch (f) { case 1u, 5u: { Q[8] = vec4f(vec3f(p.x, p.y * 0.55, p.z) * 1.25 + 40.0 + tint * 30.0, 5.0); Q[11] = vec4f(strip * 3.0, v * 1.3, tint * 9.0, 1.0); Q[12] = vec4f(p.x * 5.0, p.y * 2.0, p.z * 5.0, 1.0); Q[14] = vec4f(p * 3.1 + 9.0, 1.0); }
       case 2u, 8u: { Q[8] = vec4f(p * 1.9 + 3.0, 5.0); Q[11] = vec4f(u * 260.0, v * 9.0, 2.0, 1.0); Q[14] = vec4f(p * 1.3 + 60.0, 5.0); askGrain(vec2f(v, u), floor(v / 0.038) * 0.173); }
       case 3u, 4u: { Q[8] = vec4f(p * 2.3 + 70.0, 5.0); Q[11] = vec4f(u * 320.0, v * 11.0, 2.0, 1.0); Q[12] = vec4f(u * 3.0, 4.0, 1.0, 1.0); Q[14] = vec4f(p * 170.0, 1.0); CQ[1] = vec4f(p * 24.0, 1.0); }
       default: { Q[8] = vec4f(p * 2.4 + 3.0, 5.0); Q[11] = vec4f(p * 19.0, 1.0); Q[12] = vec4f(p * 2.4, 1.0); if (tiled) { CQ[1] = vec4f(p * 95.0, 1.0); } } } }
-  bank(); if (CQ[0].w > 0.0) { CQ[0] = vec4f(CQ[0].xyz + 0.13 * vec3f(V[2], V[0] * 1.7, V[15]) + 0.02 * V[6], 1.0); } cellbank(); let r = roomB(r0, h, 0.018 * V[15] + 0.004 * V[7]);
+  pW = vec3f(0.13, 0.02, 0.0);
+}
+fn wallS(r0: Rm, p: vec3f, h: Hit) -> Sk {
+  let s = h.seed; let st = style(s); let u = r0.u; let v = r0.v; let f = r0.fin; let tint = rs1(s, 11u); let tt = trims(r0, h, tint); let tr = tt.x; let ty = tt.y;
+  let sx = (u + 30.0 + tint) / 0.53; let strip = floor(sx); let sd = 0.265 - abs(fract(sx) - 0.5) * 0.53; let bw = 0.098; let bx = u / bw + 60.0; let bi = floor(bx); let bq = (bx - bi) * bw; let bk = pK; let tiled = f == 6u && v < 1.525; let r = roomB(r0, h, 0.018 * V[15] + 0.004 * V[7]);
   let mid = V[0]; let fine = V[1]; let broad = V[2]; let clean = select(0.0, r.am, r.flag == 16u); let trowel = 0.0010 * V[6] + 0.0004 * fine; let hi = select(0.0, 0.16 * (1.0 - smoothstep(0.0, 1.1, r.top)), r.top < 8.0); let wv = V[9] + hi + 0.02 * V[15]; let hair = line(CV[0].y, 0.0035) * smoothstep(-0.10, 0.25, V[2]) * f32(CQ[0].w > 0.0); let stain = smoothstep(0.255, 0.40, wv); let tide = max(max(line(wv - 0.262, 0.010), 0.6 * line(wv - 0.296, 0.007)), 0.45 * line(wv - 0.325, 0.006)); let wet = max(wv - 0.2, 0.0);
   var o: Sk;
   if (tr > 0.0) { o = gloss(trimPaint(st), -0.03 + 0.06 * smoothstep(0.10, 0.03, v)); o.h += tr; o.r = mix(o.r, 0.6, 0.4); let mit = line(r.corner - 0.001, 0.0022); let lap = line(fract((u + 20.0 + tint * 3.0) / 3.7) * 3.7 - 0.5 - v * 0.7, 0.0016); o.a *= (1.0 - 0.8 * mit) * (1.0 - 0.6 * line(v, 0.006)) * (1.0 - 0.6 * lap); o.h -= 0.0012 * max(mit, lap); }
@@ -137,9 +148,12 @@ fn wallS(r0: Rm, p: vec3f, h: Hit, col: bool) -> Sk {
   if (r.flag == 64u) { o.a *= mix(vec3f(1.0), c3(0.66, 0.55, 0.42), r.am * (0.65 + 0.5 * V[15])); o.r = mix(o.r, 0.42, r.am * 0.7); }
   return o;
 }
-fn ceilS(r: Rm, p: vec3f, h: Hit, col: bool) -> Sk {
-  let tint = rs1(h.seed, 12u); let lz = (h.seed & 1u) != 0u; Q[0] = vec4f(p * 4.0, 4.0); Q[1] = vec4f(p * 60.0, 3.0); if (r.fin == 7u) { let b = boardAt(r.q * 0.93 + 3.0, !lz, h.seed ^ 512u); askGrain(vec2f((b.f - 0.5) * b.bw, b.y), b.id); Q[8] = vec4f(p * 3.0, 5.0); bank(); var o = boardS(b, 0.0); o.a = mix(o.a * 0.6, c3(0.63, 0.60, 0.53), smoothstep(0.1, -0.15, V[8])); o.r = 0.9; return o; }
-  Q[8] = vec4f(p * 1.5 + 30.0, 5.0); Q[9] = vec4f(vec3f(p.x * 0.62, p.y * 0.4, p.z * 0.62) + 11.0, 5.0); Q[7] = vec4f(p * 48.0, 1.0); Q[6] = vec4f(p * 6.0, 1.0); Q[2] = vec4f(p * 0.9 + 5.0, 1.0); Q[15] = vec4f(p * 11.0, 2.0); CQ[0] = vec4f(p * 0.75, 1.0); CQ[1] = vec4f(p * 17.0, 1.0); bank(); CQ[0] = vec4f(CQ[0].xyz + 0.13 * vec3f(V[2], V[15], V[0] * 1.7) + 0.02 * V[6], 1.0); cellbank();
+fn ceilAsk(r: Rm, p: vec3f, h: Hit) {
+  let lz = (h.seed & 1u) != 0u; Q[0] = vec4f(p * 4.0, 4.0); Q[1] = vec4f(p * 60.0, 3.0); if (r.fin == 7u) { pB = boardAt(r.q * 0.93 + 3.0, !lz, h.seed ^ 512u); askGrain(vec2f((pB.f - 0.5) * pB.bw, pB.y), pB.id); Q[8] = vec4f(p * 3.0, 5.0); return; }
+  Q[8] = vec4f(p * 1.5 + 30.0, 5.0); Q[9] = vec4f(vec3f(p.x * 0.62, p.y * 0.4, p.z * 0.62) + 11.0, 5.0); Q[7] = vec4f(p * 48.0, 1.0); Q[6] = vec4f(p * 6.0, 1.0); Q[2] = vec4f(p * 0.9 + 5.0, 1.0); Q[15] = vec4f(p * 11.0, 2.0); CQ[0] = vec4f(p * 0.75, 1.0); CQ[1] = vec4f(p * 17.0, 1.0); pW = vec3f(0.13, 0.02, 0.0);
+}
+fn ceilS(r: Rm, p: vec3f, h: Hit) -> Sk {
+  let tint = rs1(h.seed, 12u); let lz = (h.seed & 1u) != 0u; if (r.fin == 7u) { var o = boardS(pB, 0.0); o.a = mix(o.a * 0.6, c3(0.63, 0.60, 0.53), smoothstep(0.1, -0.15, V[8])); o.r = 0.9; return o; }
   let mid = V[0]; let fine = V[1]; let wv = V[9] + 0.05 + 0.02 * V[15]; let fl = V[8] + 0.018 * V[7] + 0.35 * max(wv - 0.2, 0.0); let gone = smoothstep(0.30, 0.306, fl); let curl = smoothstep(0.24, 0.30, fl) * (1.0 - gone); let hair = line(CV[0].y, 0.0035) * smoothstep(-0.05, 0.3, V[2]); var hh = 0.0009 * V[6] + 0.0003 * fine + 0.004 * curl * curl * (0.5 + CV[1].x) - 0.0013 * hair; if (r.fin == 5u) { hh += 0.0032 * smoothstep(-0.1, 0.45, V[7] + 0.5 * fine); }
   var a = mix(c3(0.70, 0.66, 0.565), c3(0.62, 0.55, 0.43), sat(tint * 0.6 + 0.3 * mid)) * (0.95 + 0.12 * fine); a *= 1.0 - 0.5 * line(CV[1].y, 0.028) * smoothstep(0.21, 0.29, fl); a *= 1.0 + 0.4 * line(fl - 0.301, 0.007); let along = select(r.q.x, r.q.y, lz); let lath = 0.5 + 0.5 * sin(along * 165.0); var o = sk(hh, a, 0.93); o = over(o, sk(-0.0008 + 0.0004 * lath, c3(0.55, 0.50, 0.42) * (0.9 + 0.2 * mid) * (0.93 + 0.07 * lath), 0.95), gone);
   if (r.fin != 5u && r.fin != 4u) { let pop = smoothstep(0.455, 0.462, fl + 0.015 * V[15]); let m = smoothstep(0.80, 0.70, abs(fract(along / 0.038) - 0.5) * 2.0); o = over(o, sk(-0.015 + 0.007 * m, mix(c3(0.06, 0.05, 0.04), c3(0.42, 0.32, 0.22), m), 0.95), pop); }
@@ -152,9 +166,9 @@ fn panels(ty: u32, l: vec3f, d: vec3f) -> vec2f { // depth inside the nearest pa
   if (ty == 1u) { let y = H - 0.62; let k = (2.0 * W - 2.0 * st) / 3.0; let i = clamp(floor((q.x + W - st) / k), 0.0, 2.0); let x = q.x + W - st - (i + 0.5) * k; return vec2f(max(rectIn(q, vec2f(-W + st, y + 0.06), vec2f(W - st, H - st)), rectIn(vec2f(x, q.y), vec2f(-k * 0.5 + 0.035, -H + 0.2), vec2f(k * 0.5 - 0.035, y - 0.06))), 0.0); }
   if (ty == 3u) { let g = rectIn(vec2f(abs(q.x), abs(q.y - (H - 0.55))), vec2f(0.014, 0.014), vec2f(W - st, 0.42)); return vec2f(max(rectIn(q, vec2f(-W + st, -H + 0.24), vec2f(W - st, H - 1.12)), g), step(0.0, g)); } return vec2f(-1.0, 0.0);
 }
+fn leafAsk(p: vec3f, h: Hit) { let ty = h.seed & 7u; let l = h.lp; let turned = h.dim.y - 0.12 < abs(l.y) && ty != 2u && ty != 4u; askGloss(select(vec2f(l.x, l.y), vec2f(l.y, l.x), turned), p); Q[15] = vec4f(p * 11.0, 2.0); Q[10] = vec4f(p.x * 15.0, p.y * 0.8, p.z * 15.0, 1.0); }
 fn leafS(p: vec3f, h: Hit) -> Sk {
   let ty = h.seed & 7u; let l = h.lp; let d = h.dim; let face = abs(l.z) > d.z - 0.006; let pn = panels(ty, l, d); let hue = rs1(h.seed, 3u); var a0 = select(select(c3(0.69, 0.63, 0.50), c3(0.28, 0.17, 0.11), hue > 0.45), c3(0.37, 0.42, 0.34), hue > 0.78); if (ty == 3u) { a0 = c3(0.38, 0.46, 0.38); } if (ty == 2u) { a0 = c3(0.72, 0.68, 0.59); }
-  let turned = d.y - 0.12 < abs(l.y) && ty != 2u && ty != 4u; askGloss(select(vec2f(l.x, l.y), vec2f(l.y, l.x), turned), p); Q[15] = vec4f(p * 11.0, 2.0); Q[10] = vec4f(p.x * 15.0, p.y * 0.8, p.z * 15.0, 1.0); bank();
   let hv = select(1.03, 0.92, ty == 0u); let fy = l.y + d.y; let gv = vec2f((l.x - d.x + 0.05) * 1.3, (fy - hv - 0.05) * 0.75) * 6.0; let grip = exp(-dot(gv, gv)); let e = d.x - abs(l.x); var o = gloss(a0, 0.10 * grip + 0.05 * smoothstep(0.16, 0.0, fy) + 0.10 * smoothstep(0.006, 0.0, e));
   if (face) { let z = pn.x; if (z > -0.001) { o.h += select(-0.009, -0.0035 - 0.0055 * smoothstep(0.006, 0.020, z) + 0.0025 * line(z - 0.012, 0.006), z < 0.022); o.a *= (1.0 - 0.50 * line(z - 0.0215, 0.004) - 0.25 * line(z, 0.0022)) * (1.0 - 0.18 * smoothstep(0.012, 0.0, abs(z - 0.010))); if (pn.y > 0.5 && z > 0.02) { let wire = max(line(fract((l.x + l.y) / 0.018) - 0.5, 0.05), line(fract((l.x - l.y) / 0.018) - 0.5, 0.05)); o = sk(-0.009, mix(c3(0.13, 0.14, 0.125), c3(0.30, 0.30, 0.27), wire * 0.5) * (0.8 + 0.5 * V[0]), 0.16 + 0.30 * sat(V[0] + 0.3)); } }
     else if (ty < 2u) { o.a *= 1.0 - 0.35 * line(abs(abs(l.x) - (d.x - 0.105)), 0.0012) * step(d.y - 0.115, abs(l.y)); }
@@ -165,23 +179,24 @@ fn leafS(p: vec3f, h: Hit) -> Sk {
 // ---- everything
 fn skin(p: vec3f, n: vec3f, h: Hit, col: bool) -> Sk {
   let m = h.mat; let l = h.lp; let d = h.dim; let s = h.seed; clearQ();
-  if (m < 100u) { let r = roomA(n, h); if (r.face == 0) { return floorS(r, p, h, col); } if (r.face == 2) { return ceilS(r, p, h, col); } return wallS(r, p, h, col); }
-  if (m == 101u) { return leafS(p, h); }
+  let rm = roomA(n, h); let inroom = m < 100u;
   // first what each thing asks: 0 broad mottling, 1 fine, 2 one large wave, 6 chips, 7 grit, 8 own
-  let g0 = alongG(h); var bk: Bk; let back = m == 111u && l.z < -d.z + 0.02 && abs(l.x) < d.x - 0.012; let x = abs(l.x) - h.tag.x; let y = l.y - (d.y - h.tag.y); let up = y > x; let sty = s & 3u; var ge = min(d.x - 0.043 - abs(l.x), d.y - 0.043 - abs(l.y)); if (sty != 0u) { ge = min(ge, abs(l.x) - 0.010); } if (sty == 1u) { ge = min(ge, abs(l.y) - 0.010); } let sid = floor(l.y / 0.17 + 0.5);
-  Q[0] = vec4f(p * 7.0, 4.0); Q[7] = vec4f(p * 90.0, 1.0);
+  let g0 = alongG(h); let back = m == 111u && l.z < -d.z + 0.02 && abs(l.x) < d.x - 0.012; let x = abs(l.x) - h.tag.x; let y = l.y - (d.y - h.tag.y); let up = y > x; let sty = s & 3u; var ge = min(d.x - 0.043 - abs(l.x), d.y - 0.043 - abs(l.y)); if (sty != 0u) { ge = min(ge, abs(l.x) - 0.010); } if (sty == 1u) { ge = min(ge, abs(l.y) - 0.010); } let sid = floor(l.y / 0.17 + 0.5);
+  if (inroom) { if (rm.face == 0) { floorAsk(rm, p, h, col); } else if (rm.face == 2) { ceilAsk(rm, p, h); } else { wallAsk(rm, p, h, col); } } else { Q[0] = vec4f(p * 7.0, 4.0); Q[7] = vec4f(p * 90.0, 1.0); }
   switch (m) {
+    case 101u: { leafAsk(p, h); }
     case 100u: { askGloss(g0, p); } case 129u: { askGloss(select(vec2f(x, l.y), vec2f(y, l.x), up), p); } case 110u: { askGloss(select(vec2f(l.x, l.y), vec2f(l.y, l.x), d.y - 0.043 < abs(l.y)), p); Q[10] = vec4f(p.x * 24.0, p.y * 1.3, p.z * 24.0, 1.0); }
     case 102u: { Q[0] = vec4f(p * 38.0, 4.0); } case 103u: { Q[0] = vec4f(p * 26.0, 4.0); } case 104u: { askGrain(g0, rs1(s, 2u)); Q[8] = vec4f(p * 13.0 + 4.0, 1.0); } case 105u: { Q[0] = vec4f(p * 16.0, 4.0); Q[3] = vec4f(p * vec3f(200.0, 14.0, 200.0), 1.0); }
     case 106u: { Q[8] = vec4f(p * vec3f(14.0, 5.0, 14.0), 4.0); Q[1] = vec4f(p * vec3f(20.0, 8.0, 20.0), 3.0); Q[0] = vec4f(p * 2.0 + 5.0, 4.0); Q[7] = vec4f(p * 1100.0, 1.0); } case 107u: { Q[2] = vec4f(l.x * 6.0, l.y * 0.7, 2.0, 1.0); Q[1] = vec4f(p * 26.0, 3.0); Q[7] = vec4f(l.x * 900.0, l.y * 900.0, 3.0, 1.0); }
     case 108u: { Q[0] = vec4f(p * 2.6 + 9.0, 5.0); Q[1] = vec4f(p * 9.0, 3.0); Q[7] = vec4f(p * 700.0, 1.0); } case 109u: { Q[0] = vec4f(p * 9.0, 4.0); Q[2] = vec4f(p * 5.0, 1.0); Q[8] = vec4f(p * 12.0 + 7.0, 4.0); CQ[0] = vec4f(p * 80.0, 1.0); }
-    case 111u: { if (back) { bk = brickAt(l.x, l.y + 5.0); askBrick(p); } else { askGloss(vec2f(l.z, l.y), p); } }
+    case 111u: { if (back) { pK = brickAt(l.x, l.y + 5.0); askBrick(p); } else { askGloss(vec2f(l.z, l.y), p); } }
     case 112u: { Q[0] = vec4f(p * 8.0, 4.0); Q[1] = vec4f(p * 13.0, 3.0); Q[7] = vec4f(l.x * 700.0, floor(l.z / 0.0034), 1.0, 1.0); Q[8] = vec4f(l.x * 95.0, 2.0, f32(s & 63u), 1.0); Q[6] = vec4f(p * 26.0, 4.0); } case 113u: { Q[0] = vec4f(p * 15.0, 5.0); Q[7] = vec4f(p * 120.0, 1.0); Q[1] = vec4f(p * 5.0, 3.0); } case 114u: { Q[0] = vec4f(p * 24.0, 4.0); }
     case 115u: { Q[0] = vec4f(p * 5.0, 4.0); Q[1] = vec4f(p * 40.0, 3.0); Q[2] = vec4f(p * 4.8 + 1.3 * sin(p.yzx * 5.0 + 1.7 * sin(p.zxy * 3.0)), 1.0); Q[8] = vec4f(p * 12.0 + 5.0 + 1.5 * sin(p.zxy * 9.0), 1.0); }
     case 116u: { askGloss(vec2f(l.z + l.y, l.x), p); Q[1] = vec4f(p * 14.0, 1.0); } case 117u: { Q[0] = vec4f(p * 9.0, 5.0); Q[1] = vec4f(p * 4.0, 3.0); } case 118u: { Q[0] = vec4f(p * 25.0, 3.0); } case 120u: { askGrain(g0, rs1(s, 2u)); Q[0] = vec4f(p * 5.0, 4.0); Q[2] = vec4f(p * 4.0, 1.0); CQ[0] = vec4f(p * 55.0, 1.0); }
     case 122u: { Q[2] = vec4f(p * 28.0, 1.0); } case 124u: { Q[0] = vec4f(p * 11.0, 4.0); CQ[0] = vec4f(p * 190.0, 1.0); } case 125u: { Q[8] = vec4f(p * 3.0 + 30.0, 5.0); Q[0] = vec4f(p * 5.0, 3.0); Q[7] = vec4f(p * 40.0, 1.0); } case 126u: { Q[1] = vec4f(p * 90.0, 3.0); } case 127u: { Q[0] = vec4f(p * vec3f(11.0, 4.0, 11.0), 4.0); } default: { }
   }
-  bank(); cellbank(); let w = V[0]; let g = gr();
+  bank(); cellbank(); if (inroom) { if (rm.face == 0) { return floorS(rm, p, h); } if (rm.face == 2) { return ceilS(rm, p, h); } return wallS(rm, p, h); } if (m == 101u) { return leafS(p, h); }
+  let w = V[0]; let g = gr();
   switch (m) {
     case 100u: { var o = gloss(trimPaint(style(s)) * (0.95 + 0.1 * rs1(s, 1u)), 0.0); return o; }
     case 129u: { // architrave: moulded across its width, mitred at the corners
@@ -195,7 +210,7 @@ fn skin(p: vec3f, n: vec3f, h: Hit, col: bool) -> Sk {
     case 108u: { let k = fract((l.x + 5.0) / 0.052); let str = max(max(line(k - 0.30, 0.10), line(k - 0.5, 0.05)), line(k - 0.70, 0.10)); let b = (fract(l.xz / vec2f(0.22, 0.26) + 0.5) - 0.5) * vec2f(0.22, 0.26); let tuft = exp(-dot(b, b) * 900.0); var a = mix(c3(0.62, 0.56, 0.45), c3(0.24, 0.27, 0.31), str * 0.8); a = mix(a, a * c3(0.72, 0.52, 0.32), smoothstep(0.10, 0.22, w) * 0.7 + 0.5 * line(w - 0.11, 0.03)); return sk(-0.011 * tuft + 0.006 * V[1], a * (0.95 + 0.08 * V[7]), 0.95); }
     case 109u: { let cz = line(CV[0].y, 0.02) * smoothstep(0.0, 0.3, V[2]); let o = sk(0.0002 * V[2], mix(c3(0.77, 0.75, 0.68), c3(0.52, 0.43, 0.30), sat(0.10 + 0.7 * w + 0.25 * cz)), 0.13 + 0.22 * sat(w + 0.25)); return over(o, sk(-0.0008, c3(0.09, 0.075, 0.07), 0.6), smoothstep(0.47, 0.48, V[8])); }
     case 110u: { if (ge > 0.0 && abs(l.z) > 0.004) { let dirt = sat(0.16 + 0.6 * w + 0.5 * smoothstep(0.05, 0.0, ge) + 0.3 * smoothstep(0.1, 0.5, V[10])); return sk(-0.009, mix(c3(0.055, 0.05, 0.048), c3(0.36, 0.33, 0.28), dirt * 0.35), 0.035 + 0.42 * dirt); } var o = gloss(c3(0.68, 0.63, 0.52), 0.05); o.h -= 0.006 * smoothstep(0.008, 0.0, ge + 0.008); return o; }
-    case 111u: { if (back) { var o = brickS(bk, 0.05); o.a *= 0.62; return o; } return gloss(c3(0.62, 0.57, 0.46), 0.06); }
+    case 111u: { if (back) { var o = brickS(pK, 0.05); o.a *= 0.62; return o; } return gloss(c3(0.62, 0.57, 0.46), 0.06); }
     case 112u: { let c = floor((l.x + 1.0) / 0.043); let cx = fract((l.x + 1.0) / 0.043); let ln = fract(l.z / 0.0034); let head = step(l.z, -0.095); let tx = step(0.06, cx) * step(cx, 0.94) * smoothstep(0.35, 0.45, ln) * smoothstep(0.95, 0.85, ln) * smoothstep(-0.12, 0.05, V[7]) * step(abs(l.z), 0.128); let hd = step(abs(l.z + 0.112), 0.010) * step(0.0, V[8]) * step(abs(l.x), 0.16); let ph = step(l.z, 0.02) * step(-0.07, l.z) * step(abs(c - 22.0), 1.0) * step(abs(l.x), 0.17); var a = mix(c3(0.62, 0.52, 0.34), c3(0.50, 0.38, 0.22), sat(0.5 + w)); a = mix(a, c3(0.16, 0.14, 0.12), max(tx * 0.5 * (1.0 - head), hd * 0.8) * (1.0 - ph)); a = mix(a, c3(0.28, 0.25, 0.21) * (1.0 + 1.2 * V[6]), ph * 0.8); return sk(0.006 * V[1], a, 0.94); }
     case 113u: { let k = smoothstep(0.17, 0.20, w + 0.05 * V[7]); let a = select(c3(0.58, 0.55, 0.44), c3(0.45, 0.46, 0.41), s == 7u); return sk(-0.0005 * k, mix(a * (1.0 + 0.4 * V[1]), c3(0.34, 0.18, 0.10) * (1.0 + 0.8 * V[7]), k), mix(0.46, 0.95, k)); }
     case 114u: { let f = fract(l.y / 0.075); return sk(0.003 * smoothstep(0.0, 0.12, min(f, 1.0 - f)) + 0.004 * w, mix(c3(0.095, 0.085, 0.08), c3(0.38, 0.35, 0.31), smoothstep(0.05, 0.45, w) * smoothstep(0.3, 0.9, n.y)) * (1.0 + 0.6 * w), 0.97); }
