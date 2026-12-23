@@ -1,14 +1,12 @@
 struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f }
 struct Bounce { p: vec4f, n: vec4f, c: vec4f }
-@group(0) @binding(0) var<uniform> vw: View;
-@group(0) @binding(1) var ga: texture_2d<f32>;
-@group(0) @binding(2) var gb: texture_2d<f32>;
-@group(0) @binding(3) var gc: texture_2d<f32>;
-@group(0) @binding(4) var gd: texture_2d<f32>;
-@group(0) @binding(5) var shad: texture_depth_2d;
-@group(0) @binding(6) var<storage, read> bnc: array<Bounce>;
-@group(0) @binding(7) var<storage, read> lights: array<Light>;
-@group(0) @binding(8) var<storage, read> waters: array<Water>;
+@group(1) @binding(0) var<uniform> vw: View;
+@group(1) @binding(1) var ga: texture_2d<f32>;
+@group(1) @binding(2) var gb: texture_2d<f32>;
+@group(1) @binding(3) var gc: texture_2d<f32>;
+@group(1) @binding(4) var gd: texture_2d<f32>;
+@group(1) @binding(5) var shad: texture_depth_2d;
+@group(1) @binding(6) var<storage, read> bnc: array<Bounce>;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
 fn beam(q: f32) -> f32 { return exp(-q * q * 90.0) + 0.34 * exp(-pow((q - 0.21) * 13.0, 2.0)) + 0.26 * smoothstep(0.42, 0.25, q) + 0.030 * smoothstep(1.15, 0.4, q); }
 fn torchAt(p: vec3f) -> vec4f { let v = vw.tpos.xyz - p; let r = length(v); let l = v / r; let ax = normalize(vw.fwd.xyz * 8.0 - (vw.tpos.xyz - vw.eye.xyz)); let q = acos(clamp(dot(-l, ax), -1.0, 1.0)); return vec4f(l, vw.torch.w * beam(q) / (r * r + 0.02)); }
@@ -21,6 +19,10 @@ fn ggx(n: vec3f, v: vec3f, l: vec3f, alb: vec3f, rough: f32, metal: f32, soft: f
 struct Px { ok: bool, p: vec3f, n: vec3f, alb: vec3f, rough: f32, metal: f32, wet: f32, ao: f32, irr: vec3f, glow: f32, r: f32 }
 fn ray(c: vec2f) -> vec3f { let q = c * vw.px.xy * 2.0 - 1.0; return normalize(vw.fwd.xyz + vw.right.xyz * q.x * vw.right.w - vw.up.xyz * q.y * vw.up.w); }
 fn fetch(c: vec2i, d: vec3f) -> Px { let a = textureLoad(ga, c, 0); var o: Px; o.ok = a.w > 0.004; if (!o.ok) { return o; } let w = 1.0 / a.w; let b = textureLoad(gb, c, 0); let e = textureLoad(gc, c, 0); let f = textureLoad(gd, c, 0); o.alb = a.rgb * w; o.n = normalize(b.xyz + vec3f(1e-6)); let vr = sat(1.0 - length(b.xyz) * w); o.rough = clamp(b.w * w + vr * 0.35, 0.04, 1.0); o.irr = e.rgb * w; o.r = e.w * w; o.p = vw.eye.xyz + d * o.r; o.metal = f.x * w; o.wet = f.y * w; o.ao = f.z * w; o.glow = f.w * w; return o; }
+// close to the eye a pixel is finer than a splat: there the splats say where the surface is, and the surface itself says what it looks like
+fn closer(s0: Px, d: vec3f) -> Px { var s = s0; let k = 1.0 - smoothstep(vw.px.w * 0.62, vw.px.w, s.r); if (k <= 0.0 || s.glow > 0.02) { return s; } let e = max(s.r * vw.px.z * 1.2, 0.0006); let ng = gradc(s.p, 0.02); var p = s.p; let f = fine(p, ng); if (abs(f) > 0.03) { return s; } p -= ng * f; let n = gradf(p, ng, e);
+  let b = 0.045; let t = normalize(cross(ng, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(ng.y) > 0.9))); let u = cross(ng, t); let lap = bend(p, t, u, b); let h = local(map(p), p); let m = scene_material(p, n, ng, h, Ctx(sat(lap), sat(-lap), sat(dist(p + ng * 0.05 + vec3f(0.0, 0.35, 0.0)) / 0.35), 0.0));
+  s.alb = mix(s.alb, clamp(m.albedo, vec3f(0.0), vec3f(1.0)), k); s.rough = mix(s.rough, clamp(m.rough, 0.04, 1.0), k); s.metal = mix(s.metal, sat(m.metal), k); s.wet = mix(s.wet, m.wet, k); s.n = normalize(mix(s.n, n, k) + vec3f(1e-6)); return s; }
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI + s.alb * s.glow; let bias = 0.012 + s.r * 0.004;
   if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { L += ggx(n, v, t.xyz, s.alb, s.rough, s.metal, 0.002) * vw.torch.rgb * t.w * lit(s.p + n * 0.01, bias, j.xy, select(5, 14, full)); }
@@ -39,9 +41,9 @@ fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
     // above: what the surface mirrors, found in the picture itself, else the torch's bounce
     let F = 0.02 + 0.98 * pow(1.0 - max(dot(-d, n), 0.0), 5.0); let R = reflect(d, n); var hit = vec3f(0.0); var got = false; var t = 0.05 + j.x * 0.05; for (var i = 0; i < 40; i++) { let q = p + R * t; let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) { break; } let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { break; } let z = fetch(vec2i(uv), ray(uv)); let rd = distance(q, vw.eye.xyz); if (z.ok && z.r < rd && rd - z.r < 0.12 + t * 0.14) { hit = radiance(z, ray(uv), j, false); got = true; break; } t *= 1.17; }
     L = L * (1.0 - F) + hit * F; let tl = torchAt(p); if (tl.w > 0.0) { L += ggx(n, -d, tl.xyz, vec3f(0.0), 0.05, 0.0, 0.001) * vw.torch.rgb * tl.w * lit(p + vec3f(0.0, 0.01, 0.0), 0.02, j.xy, 4); } far = wt;
-  } else if (s.ok) { L = radiance(s, d, j, true); }
+  } else if (s.ok) { L = radiance(closer(s, d), d, j, true); }
   // dust hanging in the beam
-  let fd = vw.fog.w; if (fd > 0.0) { let T = min(far, 22.0); var A = vec3f(0.0); let N = 14; for (var i = 0; i < N; i++) { let u0 = (f32(i) + j.z) / f32(N); let t = T * u0 * u0; let dt = T * (2.0 * u0 / f32(N) + 0.004); let p = vw.eye.xyz + d * t; let k = torchAt(p); let mote = 0.75 + 0.5 * gn(p * 1.3 + vec3f(0.0, vw.misc.w * 0.02, 0.0)); A += vw.torch.rgb * min(k.w, 5.0) * lit(p, 0.05, j.xy, 1) * dt * mote * 0.09; } L = L * exp(-fd * far) + A * vw.fog.rgb * fd; }
+  let fd = vw.fog.w; if (fd > 0.0) { let T = min(far, 22.0); var A = vec3f(0.0); let N = 24; for (var i = 0; i < N; i++) { let u0 = (f32(i) + j.z) / f32(N); let t = T * u0 * u0; let dt = T * (2.0 * u0 / f32(N) + 0.004); let p = vw.eye.xyz + d * t; let k = torchAt(p); let mote = 0.75 + 0.5 * gn(p * 1.3 + vec3f(0.0, vw.misc.w * 0.02, 0.0)); A += vw.torch.rgb * min(k.w, 5.0) * lit(p, 0.05, j.xy, 1) * dt * mote * 0.016; } L = L * exp(-fd * far) + A * vw.fog.rgb * fd; }
   return vec4f(max(L, vec3f(0.0)), far);
 }
 fn keepw(r: f32, l: f32) -> f32 { return 1.0 - smoothstep(l * 0.15, l * 0.6, r * vw.px.z); }

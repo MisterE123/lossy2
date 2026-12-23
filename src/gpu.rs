@@ -1,9 +1,12 @@
+include!(concat!(env!("OUT_DIR"), "/built_in.rs"));
 use wgpu::util::DeviceExt;
+pub static LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub struct Gpu { pub dev: wgpu::Device, pub queue: wgpu::Queue, pub name: String }
 impl Gpu {
     pub fn new(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> (Self, wgpu::Adapter) {
         let ad = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, compatible_surface: surface, force_fallback_adapter: false, ..Default::default() })).expect("no graphics adapter");
         let l = ad.limits(); let (dev, queue) = pollster::block_on(ad.request_device(&wgpu::DeviceDescriptor { label: Some("lossy2"), required_features: ad.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES), required_limits: l, ..Default::default() })).expect("no device");
+        dev.set_device_lost_callback(|r, m| { if !matches!(r, wgpu::DeviceLostReason::Destroyed) { let t = format!("The graphics card stopped answering ({r:?}): {m}"); eprintln!("{t}"); let _ = std::fs::write("Lossy 2 error.txt", &t); LOST.store(true, std::sync::atomic::Ordering::SeqCst); } });
         (Gpu { dev, queue, name: ad.get_info().name }, ad)
     }
     pub fn buf<T: bytemuck::Pod>(&self, data: &[T], usage: wgpu::BufferUsages) -> wgpu::Buffer { let z = [0u8; 256]; let b: &[u8] = if data.is_empty() { &z } else { bytemuck::cast_slice(data) }; self.dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: b, usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC }) }
@@ -21,5 +24,5 @@ impl Gpu {
 /// shader text: from the shaders folder next to the program or the project if it is there (so it can be edited while running), else built in
 pub fn shader(name: &str) -> String {
     for d in ["shaders", concat!(env!("CARGO_MANIFEST_DIR"), "/shaders")] { if let Ok(s) = std::fs::read_to_string(format!("{d}/{name}")) { return s; } }
-    if let Ok(e) = std::env::current_exe() { if let Some(d) = e.parent() { if let Ok(s) = std::fs::read_to_string(d.join("shaders").join(name)) { return s; } } } match name { "trace.wgsl" => return include_str!("../shaders/trace.wgsl").into(), "prim.wgsl" => return include_str!("../shaders/prim.wgsl").into(), "common.wgsl" => return include_str!("../shaders/common.wgsl").into(), "field.wgsl" => return include_str!("../shaders/field.wgsl").into(), "pack.wgsl" => return include_str!("../shaders/pack.wgsl").into(), "gen.wgsl" => return include_str!("../shaders/gen.wgsl").into(), "draw.wgsl" => return include_str!("../shaders/draw.wgsl").into(), "shade.wgsl" => return include_str!("../shaders/shade.wgsl").into(), "bounce.wgsl" => return include_str!("../shaders/bounce.wgsl").into(), "film.wgsl" => return include_str!("../shaders/film.wgsl").into(), _ => {} } panic!("shader {name} is missing")
+    if let Ok(e) = std::env::current_exe() { if let Some(d) = e.parent() { if let Ok(s) = std::fs::read_to_string(d.join("shaders").join(name)) { return s; } } } if let Some(s) = built_in(name) { return s.into(); } panic!("shader {name} is missing")
 }
