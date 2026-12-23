@@ -1,0 +1,57 @@
+# Studied for Lossy 2 (nothing copied, nothing downloaded)
+**Honest limits.** The 3D viewer of SuperSplat never got past its blurred loading picture in the cloud browser (waited up to about a minute; also tried a 5 MB scene). So of every scene below only its *preview picture* (one rendered view, enlarged) and page text were studied; none was walked through. No photograph on another site was seen: the image search shows its pictures only to the user, and WebFetch gives text. "small" = seen only at thumbnail size. Licences as shown on each scene page, 23 December 2026.
+
+## SuperSplat scenes
+| Title | Author | Link | Licence | Taught |
+|---|---|---|---|---|
+| Grotta Di Matermania | artfletch | https://superspl.at/scene/ce52f9d0 | CC BY 4.0 | cave: ceiling v wall v floor, scars, algae foot |
+| Palatine Neronian Cryptoporticus Tunnel | artfletch | https://superspl.at/scene/096380c2 | CC BY 4.0 | brick tunnel, gash, lost render, daylight end |
+| St Olave's Church Crypt | artfletch | https://superspl.at/scene/e88b9f90 | CC BY 4.0 | low rib vault, soot, chairs |
+| Dittrichova hrobka / Dittrich's tomb, Krásná lípa | zenta (Ing. arch. Daniel Dworschak) | https://superspl.at/scene/fa6ef543 | CC BY-NC-ND 4.0 | decayed plaster pier, one patch of light |
+| SS United States Laundry on D Deck | seventysevenguy | https://superspl.at/scene/b839d909 | CC BY 4.0 | room by lamp, paint, tile, soot |
+| SS United States Tailor Room - Deck D | seventysevenguy | https://superspl.at/scene/4767930e | CC BY 4.0 | peeling, disorder, red floor |
+| SS United States Pilot House - XGRIDS K1 | seventysevenguy (scan Anatum Geomobile) | https://superspl.at/scene/d463185b | CC BY 4.0 | rust at fixings, scaling deck |
+| SS United States FWD Engine Room top 2 decks | seventysevenguy (scan Anatum Geomobile) | https://superspl.at/scene/8f1cb849 | CC BY 4.0 | hoses, dark door, rusted column |
+| SS United States Cruise Ship - AFT Lines Room | seventysevenguy (scan Anatum Geomobile) | https://superspl.at/scene/eb9df574 | CC BY 4.0 | paint sheets, coiled rope, window glare |
+| Fort Gaines Dauphin Island Alabama - Latrine | seventysevenguy | https://superspl.at/scene/b1dd810e | CC BY 4.0 | brick tones, arches, silver timber |
+| Villa Badam | al1zade | https://superspl.at/scene/a7c5cec0 | CC BY 4.0 | raw concrete, blocks, dust floor |
+| City ruins inside a metro station - Venizelou | deybacsi | https://superspl.at/scene/0a444d7a | CC BY 4.0 | paving slabs, earth, brick bands |
+| Garage - High Detail Test (images: Simon Bethke) | ethan3111 | https://superspl.at/scene/8f4d8e05 | CC BY 4.0 | concrete floor, things along walls |
+| Root Cellar + | overblickstudio | https://superspl.at/scene/7aae5325 | CC BY-NC 4.0 | near-darkness levels |
+| University of Washington Suzzallo Library | lukeshea | https://superspl.at/scene/f6ac4103 | CC BY 4.0 | reading hall |
+| Salmon Hatchery - Aquarium Exhibit, Issaquah WA (small) | tosolini | https://superspl.at/scene/67ca13ee | CC BY 4.0 | tank window |
+| okinawa_sunabe_diving (small) | kakimohana | https://superspl.at/scene/ac5a9a5b | CC BY 4.0 | reef, blue with distance |
+| Underwater Plane Wreck (images: OpenHeritage3D) (small) | seeget3d | https://superspl.at/scene/99c16490 | CC BY 4.0 | blue sand |
+| Manica SkyView Hotel pool (small) | jindantesparda | https://superspl.at/scene/a40705be | CC BY 4.0 | shallow water |
+| Classroom of Class 6 Grade 9, China (small) | hite404 | https://superspl.at/scene/712d5b78 | CC BY 4.0 | desks out of line, heaps |
+| Public Playground (small) | drs_vfx | https://superspl.at/scene/08030220 | CC BY-NC 4.0 | grey timber, sand |
+| Zoo Leipzig - Gondwana land (small) | hollmar | https://superspl.at/scene/1e29e485 | CC BY 4.0 | dense tropical leaves |
+| Arboretum - Heemtuin, Delft - Complete (small) | roelof | https://superspl.at/scene/397ae443 | CC BY-SA 4.0 | real fog |
+| Drijverstuw bij weidevogelgebied Pijnacker (small) | roelof | https://superspl.at/scene/7eee310e | CC BY 4.0 | wet meadow, ditch |
+| Hammersta Castle Ruins (small) | overblickstudio | https://superspl.at/scene/0f2ff64d | CC BY-NC 4.0 | winter grass, stone |
+| close to 830 meters south of Hug Point (small) | ksyker | https://superspl.at/scene/b38a27c5 | CC BY 4.0 | sand, sea rock |
+| Georgetown Trailer Park Mall (small) | tosolini | https://superspl.at/scene/0a1a3fd8 | CC BY 4.0 | patched asphalt |
+| Dilapidated Parking Lot (small) | bneg | https://superspl.at/scene/b3a9bb2b | CC BY 4.0 | lot edge, overcast |
+Small previews in search lists only, scene page not opened, so licence not read: Leake Street Graffiti Tunnel (artfletch, /scene/de67a02f; enlarged); Hotel Rusall, Lake Como (tosolini, /scene/a2d0eace; pool blue); Inside Customs House, Sydney (eggman, /scene/d81bed03; green glass floor); Vildparken Playground (geosupportsystem, /scene/76bac7c7; rubber, chips); gs (nephosphotos, /scene/37851f05; gothic house); Lobaria pulmonaria (kingkapusta, /scene/212eb1fd; lichen); Classroom 2026-09-03 (hite404, /scene/f23fb580; desks); Meadow Scene (spatial-explorer-labs, /scene/8014d9c4; synthetic, how not to).
+
+## Pages (text only; licence not shown to us unless given)
+- Karst Cave Features, Environmental Geology (S. Earle), LibreTexts: https://geo.libretexts.org/Bookshelves/Geology/Environmental_Geology_(Earle)/12%3A_Karst_and_Caves/12.04%3A_Karst_Cave_Features_Cave_Contents_and_Subterranean_Life : passage shapes, scallops
+- Speleothems slide script, National Speleological Society: https://legacy.caves.org/service/avlibrary/slide_programs/S301-SCRIPT Speleothems.pdf : formation sizes
+- Speleothems, US National Park Service: https://www.nps.gov/subjects/caves/speleothems.htm : sizes, colours
+- Wikipedia: Scalloping (cave feature); Soda straw; Regelbau; Hohlgangsanlage tunnels, Jersey; Catacombs of Paris (https://en.wikipedia.org/wiki/...) : scallops, concrete straws, wall classes, tunnel lining order, bone walls
+- Sasowsky, Journal of Cave and Karst Studies 68-3: https://legacy.caves.org/pub/journal/PDF/V68/v68n3%20Sasowsky%20web.pdf : little usable
+- Regelbau resistance table (jirka vrba): https://www.armedconflicts.com/-t37798 : wall thicknesses
+- R622, Bunkermuseum Antwerpen: https://bunkermuseumantwerpen.be/en/r622/ : block size, concrete, steel
+- Crew bunker 501, Bunkermuseum Hanstholm: https://bunkermuseumhanstholm.dk/en/discover/the-museum-area/crew-bunker-regelbau-501 : gas lock, sand-filled exit
+- Standardisation of the bunker design: https://atlantikwall-wadden.nl/en/verhalen/bunkertypen/standaardisatie-van-het-bunkerontwerp : 5 m specials
+- Regelbauten der Kriegsmarine, 1944 (scan): https://archive.org/download/regelbauten-der-kriegsmarine/regelbauten-der-kriegsmarine_text.pdf : little usable
+- Niedostatkiewicz, Majewski, bunker condition study 2022 (PDF, yadda.icm.edu.pl) : damp, lime, corrosion, where
+- Jersey tunnels report, "Bertie Bollockbrains", 28DaysLater: https://www.28dayslater.co.uk/threads/hohlgangsanlage-tunnels-jersey-the-channel-islands-october-2019.120708 : unlined shale, falls
+- Wickenby battle HQ; Warmley BT repeater, Subterranea Britannica: https://www.subbrit.org.uk/sites/wickenby-airfield-battle-hq/ , https://www.subbrit.org.uk/sites/warmley-bt-repeater/ : what remains in shelters
+- J. Bazalgette's 1865 paper on the London drainage: https://jhanley.biostat.mcgill.ca/CommunicationCommunicationCommunication/Bazalgette.pdf : sewer sizes, brickwork, falls
+- London Bridge Sewer, "living in a cold world", 28DaysLater: https://www.28dayslater.co.uk/threads/london-bridge-sewer-2014.91900/ : changing sections, dome, flap
+- King's Scholars' Pond Sewer, 28DaysLater: https://www.28dayslater.co.uk/threads/king-scholars-pond-sewer-river-tyburn-london-2014.92072 : eggs, fat, iron pipes
+- Sewer survey, Camden Council: https://camdocs.camden.gov.uk/CMWebDrawer/Record/10111529/file/document : egg sizes, debris
+- Catacombes de Paris (ossuary, site history, geology): https://www.catacombes.paris.fr/en/history/ossuary : bone façade, pillars, wells
+- Sécheval 1999, Annales des Mines: https://www.annales.org/re/1999/re01-13-1999/030-037 Secheval.pdf : collapse craters
+- Hellingly asylum, Angie, WebUrbanist: https://weburbanist.com/2010/03/10/abandoned-mental-asylum-hellingly-rip-33-creepy-photo-tribute/ : left-behind things

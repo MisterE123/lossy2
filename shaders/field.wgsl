@@ -1,0 +1,24 @@
+// The scene as one continuous solid field (group 0), for everything the engine does with it.
+struct Fld { org: vec4i, dim: vec4u, cnt: vec4u, amb: vec4f }
+@group(0) @binding(0) var<uniform> fld: Fld;
+@group(0) @binding(1) var<storage, read> prims: array<Prim>;
+@group(0) @binding(2) var<storage, read> cellv: array<vec2u>;
+@group(0) @binding(3) var<storage, read> idx: array<u32>;
+@group(0) @binding(4) var<storage, read> lights: array<Light>;
+@group(0) @binding(5) var<storage, read> waters: array<Water>;
+const CS = 2.0;
+fn map(p: vec3f) -> Hit {
+  var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1;
+  let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; }
+  let cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))];
+  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; if (any(p < prims[k].lo - 1.5) || any(p > prims[k].hi + 1.5)) { continue; } let e = sdPrim(prims[k], p);
+    if (op == 0u) { if (e < h.d) { win = i32(k); } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
+  if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
+  return h;
+}
+fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
+fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
+fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let l = local(h, p); return h.d + scene_macro(p, l) - scene_micro(p, n, l); }
+fn gradc(p: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e) + vec3f(1e-9)); }
+fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * fine(p + k.xyy * e, n) + k.yyx * fine(p + k.yyx * e, n) + k.yxy * fine(p + k.yxy * e, n) + k.xxx * fine(p + k.xxx * e, n) + vec3f(1e-9)); }
+fn vis(o: vec3f, l: vec3f, n: i32) -> f32 { let v = l - o; let L = length(v); let d = v / L; var t = 0.015; for (var i = 0; i < n; i++) { let s = dist(o + d * t); if (s < 0.001) { return 0.0; } t += clamp(s * 0.9, 0.008, 1.2); if (t > L - 0.02) { return 1.0; } } return 0.0; }

@@ -1,0 +1,11 @@
+# LIBRARY — endless reading halls and stacks
+Marks: [P] pixels of a real capture's preview picture (display sRGB incl. its lighting); [T] page/scene text in CREDITS; everything unmarked is an experienced estimate, unchecked. Metres unless said.
+
+1. Real (one great gothic reading hall studied): cool daylight from tall windows, warm lamps low; books dull, brown-grey, uneven; wall below shelves, enormous stone above; rows of tables but no chair in line. Giveaways: rainbow books; equal heights; no gaps; shelves without backs/thickness; repeating shelf block; no titles, labels, dust; clean floor; every lamp on.
+2. Shelf bay 0.75–1.0 wide, board 2–2.5 cm, 25–35 between, 20–30 deep; wall cases 2–2.4 high; stacks 0.75–0.9 aisle, iron floors 2.1–2.3 apart; tables 1.1–1.4 x 2.4–6; hall 12–16 wide, 25–70 long, 12–20 high, windows from about 4–5 up; ladder rail; gallery 0.7–0.9 wide. Books 18–32 high, 1–6 thick, 5–25 leaning per bay, 3–20 % gaps.
+3. Colours [P]: stone walls 61,47,39 / 107,84,64 / 137,119,104; book rows 21,14,13 / 60,47,41 / 118,99,86; lit oak table 76,47,23 / 128,89,54 / 241,196,122; vault 25,21,17 / 40,32,29; grey floor 42,35,31 / 129,126,124; daylight glass 140,153,169. Leather 92,58,38 powdering to 150,96,66 at hinges; cloth faded on spines only; page edge 196,178,142.
+4. Age: spines fade on window side; top edges furred; leather dust below; board sag 2–8 mm per bay; brass dark except where held; stair treads dished; damp wall: books bowed, mould 1 cm coins; roof leak: one swollen, collapsed bay.
+5. Logic: hall for show, dense iron stacks behind, delivery desk between, basement of overflow, offices added, corridors shelved as space ran out. Places: hall with one lamp; shaft of glass-block floors with light rising; catalogue room of 6,000 drawers; map room, one drawer open; chapel used as store; stairs in a shelf; reading room under water-stained dome; stack where all spines face in; child's corner; empty kilometre of clean shelves.
+6. Things: green or bare bulbs, step-stool, trolley, card slips, ledger, coat, string-tied bundles, blank or invented titles.
+7. Light: tall windows overexpose, floor pools blue-white, wood returns orange; by torch gilt letters wink, spines cast comb shadows.
+8. Sound: hall 3–5 s; stacks dead, footsteps ring on iron; paper settling; radiator tick; wind at leaded glass; far trolley wheel.
