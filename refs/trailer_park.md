@@ -1,0 +1,11 @@
+# TRAILER PARK
+Marks: [P] pixels of a real capture's preview picture (display sRGB incl. its lighting); [T] page/scene text in CREDITS; everything unmarked is an experienced estimate, unchecked. Metres unless said.
+
+1. Real: thin metal houses on blocks, each altered by its owner; asphalt patched; cables overhead; nothing square to anything. Giveaways: clean identical units, green lawn, no skirting, no steps, no services, straight road, cars new.
+2. Units 3–4.3 wide x 9–20 long x 3.2–3.8 high; small travel ones 2–2.5 x 4–8; floor 0.6–0.9 up; skirting 0.5–0.8, gaps; steps 3–4; spacing 3–9, set at 20–45° to the lane; lane 3–6; siding ribs 5–20 cm; windows 0.6–1.2 x 0.4–0.9; carport posts 6–9 cm; gas bottle 0.3 x 1.2; meter posts in bunches.
+3. Colours [P, dusk-cool light]: asphalt dry 47,50,69 / 75,81,106 / 87,93,120; damp or fresh patch 41,43,61 / 51,53,72; worn yellow line 67,74,101 / 81,85,109 / 143,134,134. Neutral albedo: asphalt 98,95,90; chalked white siding 196,192,180 with green 120,128,96 under drips; faded aqua 132,160,154; tan 176,154,122; rust 122,70,38; plastic 150,150,142.
+4. Cause: dark streaks below each window corner and roof screw; algae north side; chalking comes off; belly wrap hanging; tyre-weighted roof; soft step; sun-split plastic; oil ellipses where cars stood; weeds along every seam and round blocks; paint cracks follow ribs.
+5. Logic: one loop, office at the mouth, laundry, bins, wash; oldest lots far end near the ditch or railway. Real capture: asphalt yard in front of a long pale shed, a pink stall, canopies, clothes rails, folding chairs, string lamps, plants in pots, patches in the paving like continents [P]. Places: empty lots with only steps; unit with lit porch; row under one roof; drained pool; playground of 3 springs; burnt outline with chimney; trailer inside trailer; mail wall, one box stuffed; tree through a deck; last lot, facing fields.
+6. Chairs pair by door, grill, toys sun-white, coolers, bikes, bath, wind chime, satellite dish, cable drum, tarps in folds with puddles.
+7. Light: single sodium or bluish lamp each 25–40 m; windows amber behind blinds; torch: siding ribs flash and moiré-free stripes; reflectors answer.
+8. Sound: loose panel tick, compressor cycling, dog far, chime, highway hush, transformer hum.

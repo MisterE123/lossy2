@@ -14,6 +14,8 @@ pub trait Scene: Send + Sync {
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan);
     /// scene_macro, scene_micro, scene_material: file name in shaders/
     fn shader(&self) -> &'static str;
+    /// (engine) solids, toolbox and scene as one text
+    fn source(&self) -> String { [crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), crate::gpu::shader(self.shader())].join("\n") }
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }

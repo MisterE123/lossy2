@@ -1,0 +1,11 @@
+# BEACH MEETING JUNGLE
+Marks: [P] pixels of a real capture's preview picture (display sRGB incl. its lighting); [T] page/scene text in CREDITS; everything unmarked is an experienced estimate, unchecked. Metres unless said.
+
+1. Real: zones in strict order from sea: wet mirror sand, wrack line, dry sand, vines, leaning shrubs, wall of leaves; plants all reach *toward the light*. Giveaways: palms spaced like lamps; turquoise paint sea; foam as white line; big clean leaves; jungle floor green; sand flat and noise-bumpy; rocks without waterline.
+2. Beach 10–40 wide, slope 2–6° (steep coarse 8–12°); ripples 3–8 cm; cusps 10–30; wrack 0.2–1 wide in 2–3 lines; coconut 25; palm stems 25–40 thick, lean 5–50°, height 8–25; vine creepers 10–20 m runners; canopy edge 5–15; buttress 1–3 high; tidal rock pools 0.3–3; waves 0.3–1.2, sets of irregular size.
+3. Colours [P]: sand, overcast 145,138,126 / 164,158,150 / 181,173,163; sea rock 29,30,30 / 102,96,85 / 172,164,151, wetter 99,96,93; bamboo and palm mass 32,36,19 / 100,107,68 / 187,195,150; giant-leaf shade 24,27,11 / 106,116,68. Wet sand x0.55 and mirror 0.05–0.15 rough for 2–6 m from the last wave. Sea: shallow 126,164,148, deep 34,72,84. Dead frond 138,108,74.
+4. Cause: tide lines level round every rock: barnacle white-grey band, below it brown weed, above bare; roots undercut at storm bank 0.3–1; leaf ends torn, holes, brown tips, algae films on old leaves; plants smaller and thicker toward salt; river mouth fans tea-coloured.
+5. Logic: headlands divide bays 100–600 m; stream each few bays; path at the foot of the slope; inland light drops to 2 % within 15 m, floor becomes roots, litter, seedlings. Places: rib of a boat in vines; steps from sea into forest; row of leaning posts; spring in black sand; concrete pillbox swallowed; cave mouth at tide height; one hammock; beach of only coral bits; fallen giant as bridge; hotel frame, trees inside.
+6. Driftwood silver, laid parallel to shore; floats, rope, bottle frosted; crabs' pellet stars; husks; all half buried windward/scoured lee.
+7. Light: open shore high and white, jungle edge black behind; sun flecks; night torch: wet leaves glint, sand bright, sea eats all; drizzle haze.
+8. Sound: wave hiss then drag of pebbles; insects as constant band 4–8 kHz; drip after rain; palm rattle; hollow boom in rock; bird once.
