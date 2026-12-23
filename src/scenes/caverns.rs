@@ -20,13 +20,13 @@ fn rot3(p: Vec3) -> Vec3 { vec3(0.8 * p.y + 0.6 * p.z, -0.8 * p.x + 0.36 * p.y -
 fn fbm(p0: Vec3, oct: i32) -> f32 { let (mut p, mut a, mut s) = (p0, 0.5, 0.0); for _ in 0..oct { s += a * gn(p); p = rot3(p) * 2.03 + vec3(17.1, 3.7, 9.2); a *= 0.5; } s }
 /// height of the old water table: the whole cave drapes over it
 fn table(p: Vec3) -> f32 { 9.0 * gn(vec3(p.x / 210.0, 0.5, p.z / 210.0)) }
-fn rock(p: Vec3) -> f32 { let q = p.y + 0.07 * p.x - 0.045 * p.z + 0.35 * gn(p * 0.17); let s = |b: f32| { let b = b.clamp(-1.0, 1.0); b * (1.5 - 0.5 * b * b) }; 0.20 * fbm(p * 0.62, 3) + 0.10 * s(4.5 * gn(vec3(p.x * 0.16, q * 1.9, p.z * 0.16 + 7.0))) + 0.030 * s(4.0 * gn(vec3(p.x * 0.5, q * 5.1, p.z * 0.5))) }
-fn macro_of(m: u32, p: Vec3) -> f32 { match m { LIME | SKIN | SHAFT => rock(p), MUD | BOOTS => 0.05 * gn(p * 0.8) + 0.03 * gn(p * 2.3), COBBLE => 0.05 * gn(p * 0.9), SAND => 0.03 * gn(p * 0.7), RUBBLE => 0.08 * gn(p * 1.6) + 0.04 * gn(p * 3.25), WORN => 0.03 * gn(p * 1.3), _ => 0.0 } }
+fn rock(p: Vec3) -> f32 { let q = p.y + 0.07 * p.x - 0.045 * p.z + 0.35 * gn(p * 0.17); let s = |b: f32| { let b = b.clamp(-1.0, 1.0); b * (1.5 - 0.5 * b * b) }; 0.20 * fbm(p * 0.62, 3) + 0.10 * s(2.2 * gn(vec3(p.x * 0.16, q * 1.9, p.z * 0.16 + 7.0))) + 0.018 * s(2.5 * gn(vec3(p.x * 0.5, q * 5.1, p.z * 0.5))) + 0.045 * gn(rot3(p) * 2.9) + 0.022 * gn(p * 6.3) }
+fn macro_of(m: u32, p: Vec3) -> f32 { match m { LIME | SKIN | SHAFT => rock(p), MUD | BOOTS => 0.07 * gn(p * 0.8) + 0.04 * gn(p * 2.3), COBBLE => 0.05 * gn(p * 0.9), SAND => 0.03 * gn(p * 0.7), RUBBLE => 0.08 * gn(p * 1.6) + 0.04 * gn(p * 3.25), WORN => 0.03 * gn(p * 1.3), _ => 0.0 } }
 
 /// bodies near a place, for casting rays at
 struct Field { ps: Vec<Prim> }
 impl Field {
-    fn d(&self, w: Vec3) -> f32 { let mut d = -50.0f32; let mut m = 0; for p in &self.ps { if w.cmplt(p.lo - 1.5).any() || w.cmpgt(p.hi + 1.5).any() { continue; } let e = crate::sdf::prim(p, w); match p.op { 0 => { if e < d { m = p.mat; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = p.mat; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = p.mat; } } } if d.abs() < 0.5 { d + macro_of(m, w) } else { d } }
+    fn d(&self, w: Vec3) -> f32 { let mut d = -50.0f32; let mut m = 0; let mut based = false; for grown in [false, true] { if grown { if d.abs() < 0.5 { d += macro_of(m, w); based = true; } } for p in &self.ps { if (p.layer >= L_GROWN) != grown || w.cmplt(p.lo - 1.5).any() || w.cmpgt(p.hi + 1.5).any() { continue; } let e = crate::sdf::prim(p, w); match p.op { 0 => { if e < d { m = p.mat; based = false; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = p.mat; based = false; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = p.mat; } } } } if d.abs() < 0.5 && !based { d + macro_of(m, w) } else { d } }
     fn cast(&self, o: Vec3, dir: Vec3, max: f32) -> Option<Vec3> { let mut t = 0.0; for _ in 0..140 { let p = o + dir * t; let d = self.d(p); if d < 0.004 { return if t > 0.01 { Some(p) } else { None }; } t += (d * 0.75).clamp(0.004, 0.8); if t > max { return None; } } None }
     fn n(&self, p: Vec3) -> Vec3 { let e = 0.06; vec3(self.d(p + Vec3::X * e) - self.d(p - Vec3::X * e), self.d(p + Vec3::Y * e) - self.d(p - Vec3::Y * e), self.d(p + Vec3::Z * e) - self.d(p - Vec3::Z * e)).normalize_or(Vec3::Y) }
     fn floor(&self, p: Vec3) -> Option<Vec3> { self.cast(p, Vec3::NEG_Y, 30.0) } fn roof(&self, p: Vec3) -> Option<Vec3> { self.cast(p, Vec3::Y, 40.0) }
@@ -154,7 +154,7 @@ include!("caverns_dress.rs");
 
 impl Scene for Caverns {
     fn id(&self) -> &'static str { "caverns" } fn title(&self) -> &'static str { "The Caverns" } fn shader(&self) -> &'static str { "caverns.wgsl" }
-    fn env(&self) -> Env { Env { ambient: 0.0006, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.006, torch: vec3(1.0, 0.94, 0.85), torch_power: 16.0, ..Env::default() } }
+    fn env(&self) -> Env { Env { ambient: 0.0006, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.0025, torch: vec3(1.0, 0.94, 0.85), torch_power: 16.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); (v[0].1, v[0].2) }
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) {
         for f in feats(seed, a) { out.prims.extend(f.body.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let d = dressed(seed, &f); out.prims.extend(d.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); out.waters.extend(d.waters.iter().cloned()); let has = |p: Vec3| a.grow(1.0).has(p); out.sounds.extend(d.sounds.iter().filter(|s| has(s.pos)).cloned()); out.notes.extend(d.notes.iter().filter(|s| has(s.pos)).cloned()); }
