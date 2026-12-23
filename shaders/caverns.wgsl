@@ -67,7 +67,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
 fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
   let rk = isRock(h.mat); var d = 0.0; var k = 1.0; var m = h.mat; if (rk) { m = 1u; }
   for (var pass_ = 0; pass_ < 2; pass_++) { d = mix(d, microOf(m, p, n, h), k); if (h.mat == 9u && pass_ == 0) { k = skinK(p, h, B[11], B[3]); if (k < 0.01) { break; } m = 8u; } else { break; } }
-  if (h.mat == 10u) { d = d * 0.6 + 0.02 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } return d;
+  if (h.mat == 10u) { d = d * 0.6 + 0.02 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } if (h.mat <= 10u || h.mat >= 19u) { d += 0.012; } return d; // raised a little, so that hollows do not lie behind the broad shape the shadows know
 }
 fn lineSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let v = b - a; let t = clamp(dot(p - a, v) / dot(v, v), 0.0, 1.0); return length(p - a - v * t); }
 fn matOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
