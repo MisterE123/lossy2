@@ -1,5 +1,5 @@
 # Studied for Lossy 2 (nothing copied, nothing downloaded)
-**Honest limits.** The 3D viewer of SuperSplat never got past its blurred loading picture in the cloud browser (waited up to 90 s, even for a 5 MB scene). So of every scene below only its *preview picture* (one rendered view, enlarged) and page text were studied; none was walked through. No photograph on another site was seen: the image search shows its pictures only to the user, and WebFetch gives text. "small" = seen only at thumbnail size. Licences as shown on each scene page, 23 December 2026.
+**Honest limits.** The 3D viewer of SuperSplat never got past its blurred loading picture in the cloud browser (waited up to about a minute; also tried a 5 MB scene). So of every scene below only its *preview picture* (one rendered view, enlarged) and page text were studied; none was walked through. No photograph on another site was seen: the image search shows its pictures only to the user, and WebFetch gives text. "small" = seen only at thumbnail size. Licences as shown on each scene page, 23 December 2026.
 
 ## SuperSplat scenes
 | Title | Author | Link | Licence | Taught |
