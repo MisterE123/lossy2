@@ -1,0 +1,11 @@
+# DERELICT SCHOOL
+Marks: [P] pixels of a real capture's preview picture (display sRGB incl. its lighting); [T] page/scene text in CREDITS; everything unmarked is an experienced estimate, unchecked. Metres unless said.
+
+1. Real: masses of the *same* objects each used differently; paper everywhere; big windows, one side; paint thick with 6–10 coats. Giveaways: desks in perfect rows; clean board; one poster repeated; every pane broken; graffiti wall-to-wall; no radiators, hooks, notice strips.
+2. Classroom 7–9 x 6.5–8 x 3–3.6; windows from 0.8–1 to near ceiling on the long side; corridor 2.2–3.2; desk 0.6 x 0.45 (double 1.2), 0.55–0.76 high; chair seat 0.32–0.45; board 1.2 x 3–4 at 0.8; hooks at 0.9–1.3, 15 cm apart; stair 1.5–2, two rails; hall 10–14 x 18–25; tiles 10–15; child's basin at 0.55–0.7.
+3. Colours [P, lived-in classrooms]: red-brown desks 58,24,11 / 139,102,83 / 221,206,193; dark floor 55,33,21 / 88,71,58 / 129,108,93; green board 26,23,21 / 36,53,47 / 75,91,82, chalk veil to 97,98,91; pale walls lit about 210,205,190 with peeled 177,164,143 (ship room). Dado green 112,130,108; cream above; varnish 142,96,50; parquet missing 40 % shows bitumen 38,34,32.
+4. Cause: roof leak → ceiling boards folded, plaster fan, parquet swollen into ridges 10–40 cm high; window side rot, radiator rust skirt; feet polish thresholds; carved desk tops, gum under; chalk dust in ledge; sun-faded notices with dark pin squares; pigeon white below beams.
+5. Logic: spine corridor, classrooms on light side, cloaks between, hall, stairs at ends; infants' part lower scaled; later flat-roofed wing rots first. Places: room with all chairs facing the window; gym floor like waves; 200 pegs, one coat; music store of cracked piano strings; library burst onto stairs; pool drained; lab with taps running dry; clock room; boiler house; corridor with leaves 20 cm; blackboard with an unfinished sum.
+6. In the real rooms every desk carries a different heap, bags hang, books slip, desks 5–15 cm out of line [P]. Abandoned: heaps shoved to walls, middle swept by looters; maps, jars, globe dented, shoes, register.
+7. Light: raking side daylight with grey corners, or torch: chair-leg forests of shadow on wall; gloss dado gives a streak.
+8. Sound: glass crunch; blind cord tapping; 1.5–2.5 s hall; pigeons; dripping into a full bucket; a chair leg somewhere.
