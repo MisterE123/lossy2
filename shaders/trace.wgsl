@@ -55,7 +55,7 @@ fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.
 fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0 - 1.0; let q = sqrt(1.0 - z * z); return normalize(n + vec3f(q * cos(a), z, q * sin(a)) * 0.999); }
 fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
   if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
-  if (u.torch.w > 0.0) { let k = torchAt(p); let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; if (k.w > 1e-4) { L += u.torch.rgb * min(k.w, 6.0) * vis(p, tp) * 0.09; } }
+  if (u.torch.w > 0.0) { let k = torchAt(p); let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; if (k.w > 1e-4) { L += u.torch.rgb * min(k.w, 6.0) * vis(p, tp) * 0.016; } }
   if (u.cnt.y > 0u) { let i = min(u32(r.y * f32(u.cnt.y)), u.cnt.y - 1u); let q = lights[i]; let w = q.pos - p; let rr = length(w); if (rr < q.reach) { var a = 1.0 / (4.0 * PI * (rr * rr + 0.05)); if (q.kind == 1u) { a *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / rr, q.dir)); } L += q.color * a * vis(p, q.pos - w / rr * q.radius * 1.05) * f32(u.cnt.y) * 0.08; } }
   return L * u.fog.rgb * u.fog.w * T * exp(-u.fog.w * s);
 }
