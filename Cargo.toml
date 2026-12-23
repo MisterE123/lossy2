@@ -1,0 +1,20 @@
+[package]
+name = "lossy2"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wgpu = { version = "*", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }
+winit = "0.30"
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+glam = { version = "0.30", features = ["bytemuck"] }
+png = "0.17"
+log = "0.4"
+env_logger = { version = "0.11", default-features = false }
+
+[profile.release]
+opt-level = 2
+debug = false
+codegen-units = 16
+panic = "abort"

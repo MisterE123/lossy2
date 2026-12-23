@@ -1,0 +1,81 @@
+// Reference path tracer over the solids: what the splats must match. Also used to bake them.
+struct U { eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, res: vec4u, torch: vec4f, sky: vec4f, fog: vec4f, org: vec4i, dim: vec4u, cnt: vec4u }
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> prims: array<Prim>;
+@group(0) @binding(2) var<storage, read> cellv: array<vec2u>;
+@group(0) @binding(3) var<storage, read> idx: array<u32>;
+@group(0) @binding(4) var<storage, read> lights: array<Light>;
+@group(0) @binding(5) var<storage, read> waters: array<Water>;
+@group(0) @binding(6) var<storage, read_write> acc: array<vec4f>;
+const CS = 2.0;
+fn map(p: vec3f) -> Hit {
+  var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (u.dim.w == 1u) { h.d = -50.0; } var win = -1;
+  let c = vec3i(floor(p / CS)) - u.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(u.dim.xyz))) { return h; }
+  let cv = cellv[u32(c.x) + u.dim.x * (u32(c.y) + u.dim.y * u32(c.z))];
+  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; if (any(p < prims[k].lo - 1.5) || any(p > prims[k].hi + 1.5)) { continue; } let e = sdPrim(prims[k], p);
+    if (op == 0u) { if (e < h.d) { win = i32(k); } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
+  if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
+  return h;
+}
+fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < u.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
+fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
+fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let l = local(h, p); return h.d + scene_macro(p, l) - scene_micro(p, n, l); }
+fn gradc(p: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e) + vec3f(1e-9)); }
+fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * fine(p + k.xyy * e, n) + k.yyx * fine(p + k.yyx * e, n) + k.yxy * fine(p + k.yxy * e, n) + k.xxx * fine(p + k.xxx * e, n) + vec3f(1e-9)); }
+var<private> rs: vec3u;
+fn rnd() -> vec3f { rs = pcg3(rs); return vec3f(rs >> vec3u(8u)) / 16777216.0; }
+fn march(o: vec3f, d: vec3f, tmax: f32, n: i32) -> f32 { var t = 0.004; for (var i = 0; i < n; i++) { let s = dist(o + d * t); if (s < 0.0008 + t * 0.0006) { return t; } t += min(s * 0.8, 1.2); if (t > tmax) { return -1.0; } } return select(t, -1.0, t > tmax * 0.98); }
+fn vis(o: vec3f, l: vec3f) -> f32 { let v = l - o; let L = length(v); let d = v / L; var t = 0.012; for (var i = 0; i < 72; i++) { let s = dist(o + d * t); if (s < 0.001) { return 0.0; } t += clamp(s * 0.85, 0.006, 1.2); if (t > L - 0.02) { return 1.0; } } return 0.0; }
+fn ggx(n: vec3f, v: vec3f, l: vec3f, m: Mat, soft: f32) -> vec3f { // light leaving toward v per unit irradiance x cos
+  let h = normalize(v + l); let nv = max(dot(n, v), 0.02); let nl = max(dot(n, l), 0.0); let nh = max(dot(n, h), 0.0); let vh = max(dot(v, h), 0.0); let a = max(m.rough * m.rough + soft, 0.002); let a2 = a * a;
+  let D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)); let k = a * 0.5; let G = 1.0 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k) * 4.0); let f0 = mix(vec3f(0.04), m.albedo, m.metal); let F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
+  return (m.albedo * (1.0 - m.metal) * (1.0 - F) / PI + F * D * G) * nl;
+}
+fn torchAt(p: vec3f) -> vec4f { // direction to it, and its strength here
+  let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; let v = tp - p; let r = length(v); let l = v / r; let ax = normalize(u.fwd.xyz * 8.0 - (u.right.xyz * 0.19 - u.up.xyz * 0.27)); let c = dot(-l, ax); let q = acos(clamp(c, -1.0, 1.0));
+  // a real lamp: hot centre, a soft ring from the reflector, a wide dim spill
+  let beam = exp(-q * q * 90.0) * 1.0 + 0.34 * exp(-pow((q - 0.21) * 13.0, 2.0)) + 0.26 * smoothstep(0.42, 0.25, q) + 0.030 * smoothstep(1.15, 0.4, q); return vec4f(l, u.torch.w * beam / (r * r + 0.02));
+}
+fn direct(p: vec3f, n: vec3f, v: vec3f, m: Mat) -> vec3f {
+  var L = vec3f(0.0); if (u.torch.w > 0.0) { let t = torchAt(p); if (t.w > 1e-5 && dot(n, t.xyz) > 0.0) { let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; L += ggx(n, v, t.xyz, m, 0.002) * u.torch.rgb * t.w * vis(p + n * 0.004, tp); } }
+  for (var i = 0u; i < u.cnt.y; i++) { let q = lights[i]; let x = q.pos + (rnd() * 2.0 - 1.0) * q.radius * 0.6; let w = x - p; let r = length(w); if (r > q.reach) { continue; } let l = w / r; if (dot(n, l) <= 0.0) { continue; }
+    var s = 1.0 / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } if (s * lum(q.color) < 2e-5) { continue; }
+    L += ggx(n, v, l, m, q.radius / r * 0.5) * q.color * s * vis(p + n * 0.004, x - l * q.radius * 1.05); }
+  return L;
+}
+struct Surf { p: vec3f, n: vec3f, ng: vec3f, m: Mat }
+fn surface(p0: vec3f, d: vec3f, t: f32) -> Surf {
+  var p = p0; let ng0 = gradc(p, 0.03); let ng = ng0; for (var i = 0; i < 3; i++) { p -= ng * fine(p, ng) * 0.9; } // settle on the finely detailed skin
+  let e = clamp(t * 0.0007, 0.0007, 0.02); let n = gradf(p, ng, e); let h = local(map(p), p);
+  let b = 0.045; let tx = normalize(cross(ng, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(ng.y) > 0.9))); let ty = cross(ng, tx); let d0 = dist(p); let lap = (dist(p + tx * b) + dist(p - tx * b) + dist(p + ty * b) + dist(p - ty * b) - 4.0 * d0) / (b * 2.0);
+  var c = Ctx(sat(lap), sat(-lap), 0.0, 0.0); let op = dist(p + ng * 0.05 + vec3f(0.0, 0.35, 0.0)); c.sky = sat(op / 0.35);
+  var s = Surf(p, n, ng, scene_material(p, n, ng, h, c)); if (dot(s.n, d) > 0.0) { s.n = normalize(s.n - d * dot(s.n, d) * 1.02); } return s;
+}
+fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); if (abs(d.y) < 1e-4) { return best; } for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; let t = (w.level - o.y) / d.y; if (t > 0.01 && t < best.x) { let q = o + d * t; if (all(q.xz > w.lo.xz) && all(q.xz < w.hi.xz)) { best = vec2f(t, f32(i)); } } } return best; }
+fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0 - 1.0; let q = sqrt(1.0 - z * z); return normalize(n + vec3f(q * cos(a), z, q * sin(a)) * 0.999); }
+fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
+  if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
+  if (u.torch.w > 0.0) { let k = torchAt(p); let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; if (k.w > 1e-4) { L += u.torch.rgb * min(k.w, 6.0) * vis(p, tp) * 0.09; } }
+  if (u.cnt.y > 0u) { let i = min(u32(r.y * f32(u.cnt.y)), u.cnt.y - 1u); let q = lights[i]; let w = q.pos - p; let rr = length(w); if (rr < q.reach) { var a = 1.0 / (4.0 * PI * (rr * rr + 0.05)); if (q.kind == 1u) { a *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / rr, q.dir)); } L += q.color * a * vis(p, q.pos - w / rr * q.radius * 1.05) * f32(u.cnt.y) * 0.08; } }
+  return L * u.fog.rgb * u.fog.w * T * exp(-u.fog.w * s);
+}
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {
+  let px = vec2u(g.x, g.y + u.res.z); if (px.x >= u.res.x || px.y >= u.res.y) { return; } rs = vec3u(px, u.res.w * 7919u + 13u); let j = rnd();
+  let uv = (vec2f(px) + j.xy) / vec2f(u.res.xy) * 2.0 - 1.0; let asp = f32(u.res.x) / f32(u.res.y);
+  var o = u.eye.xyz; var d = normalize(u.fwd.xyz + u.right.xyz * uv.x * u.eye.w * asp - u.up.xyz * uv.y * u.eye.w); var T = vec3f(1.0); var L = vec3f(0.0); var depth = 0.0; let bounces = i32(u.fwd.w);
+  for (var b = 0; b <= bounces; b++) {
+    var t = march(o, d, 90.0, select(90, 220, b == 0)); let far = select(t, 90.0, t < 0.0); let w = waterHit(o, d, far); let hitw = w.y >= 0.0; let seg = select(far, w.x, hitw); if (b == 0) { depth = seg; }
+    if (b <= 1) { L += T * min(scatter(o, d, seg), vec3f(select(0.6, 2.5, b == 0))); } T *= exp(-u.fog.w * seg);
+    // are we under water?
+    for (var i = 0u; i < u.cnt.z; i++) { let q = waters[i]; let m = o + d * min(seg, 0.02); if (m.y < q.level && all(m > q.lo) && all(m < q.hi)) { T *= exp(-(1.0 - q.tint) * q.murk * seg); L += T * q.tint * u.sky.rgb * 0.0; break; } }
+    if (hitw) { let q = waters[u32(w.y)]; let p = o + d * w.x; let rp = p.xz; let dn = vec2f(gn(vec3f(rp * 3.1, 2.0)), gn(vec3f(rp * 3.1, 9.0))) * 0.012 * q.flow + vec2f(gn(vec3f(rp * 14.0, 2.0)), gn(vec3f(rp * 14.0, 9.0))) * 0.010 * q.flow; var n = normalize(vec3f(dn.x, 1.0, dn.y)); let up = d.y < 0.0; if (!up) { n = -n; }
+      let ci = max(dot(-d, n), 0.0); let f = 0.02 + 0.98 * pow(1.0 - ci, 5.0); let r = rnd(); if (r.x < f) { d = reflect(d, n); } else { let rf = refract(d, n, select(1.33, 0.752, up)); if (dot(rf, rf) < 0.1) { d = reflect(d, n); } else { d = rf; } } o = p + d * 0.004; continue; }
+    if (t < 0.0) { L += T * u.sky.rgb; break; }
+    let s = surface(o + d * t, d, t); let hot = select(3.0, 60.0, b == 0); L += min(T * s.m.glow, vec3f(hot)); L += min(T * direct(s.p, s.n, -d, s.m), vec3f(hot));
+    if (b == bounces) { L += T * s.m.albedo * u.sky.w; break; }
+    let r = rnd(); let f0 = lum(mix(vec3f(0.04), s.m.albedo, s.m.metal)); let F = f0 + (1.0 - f0) * pow(1.0 - max(dot(-d, s.n), 0.0), 5.0); let ps = clamp(F * (1.0 - s.m.rough * 0.7) + s.m.metal * 0.5, 0.02, 0.95);
+    if (r.z < ps) { let a = s.m.rough * s.m.rough; d = normalize(reflect(d, s.n) + (hemi(s.n, rnd()) - s.n) * a); T *= mix(vec3f(F), max(s.m.albedo, vec3f(F)), s.m.metal) / ps; if (dot(d, s.ng) < 0.0) { break; } } else { d = hemi(s.n, r); T *= s.m.albedo * (1.0 - s.m.metal) / (1.0 - ps); }
+    o = s.p + s.ng * 0.006; if (max(T.x, max(T.y, T.z)) < 0.01) { break; }
+  }
+  L = min(L, vec3f(60.0)); let k = px.x + px.y * u.res.x; var a = acc[k]; if (u.res.w == 0u) { a = vec4f(0.0); } acc[k] = a + vec4f(L, depth);
+}

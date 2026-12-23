@@ -1,0 +1,138 @@
+//! What a scene is made of, before it is splats: solid shapes in continuous space, lights, water, sounds.
+//! A scene never asks "which cell am I in". It answers "what is there, near here?" the same way every time.
+use bytemuck::{Pod, Zeroable};
+pub use glam::{vec2, vec3, vec4, Mat3, Quat, Vec2, Vec3, Vec4};
+
+#[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11 }
+#[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Op { Add = 0, Carve = 1, Paint = 2, Keep = 3 }
+
+/// One solid. 96 bytes, mirrored by shaders/prim.wgsl.
+#[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Prim { pub pos: Vec3, pub kind: u32, pub rot: Vec4, pub size: Vec3, pub round: f32, pub par: Vec4, pub mat: u32, pub op: u32, pub blend: f32, pub seed: u32, pub lo: Vec3, pub layer: u32, pub hi: Vec3, pub id: u32 }
+
+impl Prim {
+    fn new(kind: Kind, pos: Vec3, rot: Quat, size: Vec3, round: f32) -> Self {
+        Prim { pos, kind: kind as u32, rot: vec4(rot.x, rot.y, rot.z, rot.w), size, round, par: Vec4::ZERO, mat: 0, op: 0, blend: 0.0, seed: 0, lo: Vec3::ZERO, layer: 1, hi: Vec3::ZERO, id: 0 }.fit()
+    }
+    /// box: half sizes, edge rounding radius
+    pub fn cuboid(pos: Vec3, rot: Quat, half: Vec3, round: f32) -> Self { Self::new(Kind::Box, pos, rot, half, round) }
+    pub fn ellipsoid(pos: Vec3, rot: Quat, radii: Vec3) -> Self { Self::new(Kind::Ellipsoid, pos, rot, radii, 0.0) }
+    /// round-ended rod from a to b, radius ra at a and rb at b
+    pub fn rod(a: Vec3, b: Vec3, ra: f32, rb: f32) -> Self { let d = b - a; let mut p = Self::new(Kind::Capsule, (a + b) * 0.5, Quat::from_rotation_arc(Vec3::Y, d.normalize_or(Vec3::Y)), vec3(ra, d.length() * 0.5, rb), 0.0); p.par.x = rb; p.fit() }
+    /// upright (local y) cylinder: radius, half height; hollow with inner radius if inner > 0 (open ends)
+    pub fn cylinder(pos: Vec3, rot: Quat, r: f32, half_h: f32, inner: f32, round: f32) -> Self { let mut p = Self::new(Kind::Cylinder, pos, rot, vec3(r, half_h, r), round); p.par.x = inner; p }
+    /// flat-ended cylinder or pipe from a to b
+    pub fn pipe(a: Vec3, b: Vec3, r: f32, inner: f32, round: f32) -> Self { let d = b - a; Self::cylinder((a + b) * 0.5, Quat::from_rotation_arc(Vec3::Y, d.normalize_or(Vec3::Y)), r, d.length() * 0.5, inner, round) }
+    /// cone frustum along local y: r0 at the bottom, r1 at the top
+    pub fn cone(pos: Vec3, rot: Quat, r0: f32, r1: f32, half_h: f32, round: f32) -> Self { let mut p = Self::new(Kind::Cone, pos, rot, vec3(r0.max(r1), half_h, r0.max(r1)), round); p.par = vec4(r0, r1, 0.0, 0.0); p }
+    /// ring in the local xz plane: ring radius, tube radius, half angle of the arc kept (PI = whole), arc centred on local +x
+    pub fn torus(pos: Vec3, rot: Quat, ring: f32, tube: f32, half_arc: f32) -> Self { let mut p = Self::new(Kind::Torus, pos, rot, vec3(ring + tube, tube, ring + tube), 0.0); p.par = vec4(ring, tube, half_arc, 0.0); p }
+    /// tunnel body along local z: half width, half length; walls straight to `spring` above the floor, then an elliptical arch rising `rise`. pos is at floor level.
+    pub fn vault(pos: Vec3, rot: Quat, half_w: f32, spring: f32, rise: f32, half_len: f32) -> Self { let mut p = Self::new(Kind::Vault, pos, rot, vec3(half_w, spring + rise, half_len), 0.0); p.par = vec4(spring, rise, 0.0, 0.0); p.fit() }
+    /// a broken block of rock: box cut by `cuts` (3..8) planes chosen by seed, so no two alike
+    pub fn block(pos: Vec3, rot: Quat, half: Vec3, cuts: u32, seed: u32, round: f32) -> Self { let mut p = Self::new(Kind::Block, pos, rot, half, round); p.par.x = cuts as f32; p.seed = seed; p }
+    /// wedge: right-angled along local x (full height at -x, zero at +x), half depth z
+    pub fn prism(pos: Vec3, rot: Quat, half: Vec3, round: f32) -> Self { Self::new(Kind::Prism, pos, rot, half, round) }
+    /// curved tube through a (radius ra), pulled toward b, ending at c (radius rc). squash < 1 flattens it vertically. The body of passages, cables, roots, hoses.
+    pub fn bezier(a: Vec3, b: Vec3, c: Vec3, ra: f32, rc: f32, squash: f32) -> Self { let mut p = Self::new(Kind::Bezier, a, Quat::IDENTITY, c, rc); p.rot = vec4(b.x, b.y, b.z, ra); p.par.x = squash; p.fit() }
+    /// flight rising along local +z from pos (foot of the flight, floor level): half width, step count, going, rise
+    pub fn stairs(pos: Vec3, rot: Quat, half_w: f32, steps: u32, going: f32, rise: f32) -> Self { let n = steps as f32; let mut p = Self::new(Kind::Stairs, pos, rot, vec3(half_w, n * rise, n * going), 0.0); p.par = vec4(n, going, rise, 0.0); p.fit() }
+    /// everything below the plane through pos whose up is the local y axis (unbounded unless size is given: half extents x,z)
+    pub fn slab(pos: Vec3, rot: Quat, half: Vec3, round: f32) -> Self { Self::new(Kind::Slab, pos, rot, half, round) }
+
+    pub fn mat(mut self, m: u32) -> Self { self.mat = m; self }
+    pub fn carve(mut self) -> Self { self.op = Op::Carve as u32; self.layer = 0; self }
+    /// only change the material of what is already there, within the shape
+    pub fn paint(mut self) -> Self { self.op = Op::Paint as u32; self.layer = 3; self }
+    /// order of building: 0 the space is hollowed out, 1 structure, 2 things, 3 marks. Within a layer order does not matter except by id.
+    pub fn layer(mut self, l: u32) -> Self { self.layer = l; self }
+    /// melt into neighbours over this many metres (flowstone, mortar fillets, clay). 0 = crisp
+    pub fn blend(mut self, k: f32) -> Self { self.blend = k; self.fit() }
+    pub fn seed(mut self, s: u32) -> Self { self.seed = s; self }
+    /// free parameter handed to the material function (wear, paint number, age): 0..1 each
+    pub fn tag(mut self, y: f32, z: f32) -> Self { self.par.y = if self.kind == Kind::Cone as u32 || self.kind == Kind::Torus as u32 || self.kind == Kind::Vault as u32 || self.kind == Kind::Stairs as u32 { self.par.y } else { y }; self.par.w = z; self }
+
+    /// world bounds, with room for blending
+    pub fn fit(mut self) -> Self {
+        let m = self.blend + 0.02;
+        if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round); self.lo = a.min(b).min(c) - r - m; self.hi = a.max(b).max(c) + r + m; return self; }
+        let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w); let k = Mat3::from_quat(q);
+        let (mut c, mut h) = (Vec3::ZERO, self.size);
+        if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }
+        if self.kind == Kind::Vault as u32 { c = vec3(0.0, self.size.y * 0.5, 0.0); h = vec3(self.size.x, self.size.y * 0.5, self.size.z); }
+        if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }
+        if self.kind == Kind::Slab as u32 { c = vec3(0.0, -self.size.y, 0.0); }
+        let e = vec3(k.x_axis.x.abs() * h.x + k.y_axis.x.abs() * h.y + k.z_axis.x.abs() * h.z, k.x_axis.y.abs() * h.x + k.y_axis.y.abs() * h.y + k.z_axis.y.abs() * h.z, k.x_axis.z.abs() * h.x + k.y_axis.z.abs() * h.y + k.z_axis.z.abs() * h.z);
+        let w = self.pos + q * c; self.lo = w - e - m; self.hi = w + e + m; self
+    }
+}
+
+/// kind 0 point (radius = size of the glowing thing), 1 spot (dir, cos of outer angle), 2 daylight shaft (parallel light through a hole: radius of the hole)
+#[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Light { pub pos: Vec3, pub radius: f32, pub color: Vec3, pub kind: u32, pub dir: Vec3, pub cone: f32, pub reach: f32, pub flicker: f32, pub seed: u32, pub _p: u32 }
+impl Light { /// colour in linear light, watts-ish: a 40 W bulb is about (6,3.6,1.8)
+    pub fn point(pos: Vec3, radius: f32, color: Vec3) -> Self { Light { pos, radius, color, kind: 0, dir: Vec3::NEG_Y, cone: -1.0, reach: 25.0, flicker: 0.0, seed: 0, _p: 0 } }
+    pub fn spot(pos: Vec3, dir: Vec3, cone_deg: f32, radius: f32, color: Vec3) -> Self { Light { kind: 1, dir: dir.normalize(), cone: cone_deg.to_radians().cos(), ..Self::point(pos, radius, color) } }
+}
+/// a level surface of water inside a box; the solid world cuts its real outline
+#[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Water { pub lo: Vec3, pub level: f32, pub hi: Vec3, pub murk: f32, pub tint: Vec3, pub flow: f32 }
+/// something that can be heard, read or found
+#[derive(Clone, Debug)] pub struct Sound { pub pos: Vec3, pub kind: &'static str, pub gain: f32, pub seed: u32 }
+#[derive(Clone, Debug)] pub struct Note { pub pos: Vec3, pub title: String, pub text: String }
+
+#[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
+impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
+
+#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub sounds: Vec<Sound>, pub notes: Vec<Note> }
+impl Plan {
+    pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
+    /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
+    pub fn finish(&mut self, a: &Aabb) {
+        self.prims.retain(|p| a.hits(p.lo, p.hi)); for p in &mut self.prims { p.id = hash_prim(p); } self.prims.sort_by_key(|p| ((p.layer as u64) << 32) | p.id as u64); self.prims.dedup_by_key(|p| ((p.layer as u64) << 32) | p.id as u64);
+        self.lights.retain(|l| a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.waters.retain(|w| a.hits(w.lo, w.hi));
+    }
+}
+fn hash_prim(p: &Prim) -> u32 { hash(&[p.kind, p.pos.x.to_bits(), p.pos.y.to_bits(), p.pos.z.to_bits(), p.size.x.to_bits(), p.size.y.to_bits(), p.size.z.to_bits(), p.rot.x.to_bits(), p.rot.y.to_bits(), p.rot.z.to_bits(), p.mat, p.op, p.round.to_bits(), p.seed]) }
+
+// ---- chance, and places without a lattice
+pub fn hash(v: &[u32]) -> u32 { let mut h = 0x9e37_79b9u32; for &x in v { h ^= x; h = h.wrapping_mul(0x85eb_ca6b); h ^= h >> 13; h = h.wrapping_mul(0xc2b2_ae35); h ^= h >> 16; } h }
+#[derive(Clone)] pub struct Rng(u64);
+impl Rng {
+    pub fn new(v: &[u32]) -> Self { let a = hash(v); let b = hash(&[a, 77]); Rng(((a as u64) << 32 | b as u64) | 1) }
+    pub fn u(&mut self) -> u32 { self.0 ^= self.0 << 13; self.0 ^= self.0 >> 7; self.0 ^= self.0 << 17; (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32 }
+    pub fn f(&mut self) -> f32 { (self.u() >> 8) as f32 / 16_777_216.0 }
+    pub fn range(&mut self, a: f32, b: f32) -> f32 { a + (b - a) * self.f() }
+    pub fn int(&mut self, a: i32, b: i32) -> i32 { a + (self.f() * (b - a + 1) as f32) as i32 }
+    pub fn chance(&mut self, p: f32) -> bool { self.f() < p }
+    /// bell curve: mostly near m, now and then far off. Real sizes are like this; use it instead of range for anything built or grown.
+    pub fn about(&mut self, m: f32, sd: f32) -> f32 { let s: f32 = (0..6).map(|_| self.f()).sum::<f32>() - 3.0; m + s * sd * 1.414 }
+    pub fn pick<'a, T>(&mut self, v: &'a [T]) -> &'a T { &v[(self.f() * v.len() as f32) as usize % v.len()] }
+    pub fn dir2(&mut self) -> Vec3 { let a = self.f() * std::f32::consts::TAU; vec3(a.cos(), 0.0, a.sin()) }
+    pub fn dir(&mut self) -> Vec3 { let z = self.range(-1.0, 1.0); let a = self.f() * std::f32::consts::TAU; let r = (1.0 - z * z).sqrt(); vec3(r * a.cos(), z, r * a.sin()) }
+}
+/// Scattered sites over endless ground, none closer than `gap` to another, no rows and no columns to be found in them. Deterministic, and the same whatever area you ask about.
+/// Returns (position with y = 0, key). Average spacing is about 1.35 x gap.
+pub fn sites(seed: u32, gap: f32, a: &Aabb) -> Vec<(Vec3, u32)> {
+    // candidates of falling priority in hash buckets; a candidate stands if no neighbour of higher priority is too close (two rounds settle it)
+    let c = gap; let get = |i: i32, j: i32| -> Vec<(Vec3, u32, u32)> { (0..3u32).map(|n| { let k = hash(&[seed, i as u32, j as u32, n]); (vec3((i as f32 + (hash(&[k, 1]) >> 8) as f32 / 16777216.0) * c, 0.0, (j as f32 + (hash(&[k, 2]) >> 8) as f32 / 16777216.0) * c), k, hash(&[k, 3])) }).collect() };
+    let near = |i: i32, j: i32, r: i32| -> Vec<(Vec3, u32, u32)> { let mut v = vec![]; for y in -r..=r { for x in -r..=r { v.extend(get(i + x, j + y)); } } v };
+    let first = |p: &(Vec3, u32, u32)| -> bool { let (i, j) = ((p.0.x / c).floor() as i32, (p.0.z / c).floor() as i32); near(i, j, 1).iter().all(|q| q.1 == p.1 || q.0.distance_squared(p.0) > gap * gap || q.2 < p.2) };
+    let mut out = vec![]; let (i0, i1, j0, j1) = ((a.lo.x / c).floor() as i32, (a.hi.x / c).floor() as i32, (a.lo.z / c).floor() as i32, (a.hi.z / c).floor() as i32);
+    for j in j0..=j1 { for i in i0..=i1 { for p in get(i, j) {
+        if p.0.x < a.lo.x || p.0.x > a.hi.x || p.0.z < a.lo.z || p.0.z > a.hi.z { continue; }
+        let won = first(&p); let ok = won || { let ns = near(i, j, 1); let close: Vec<_> = ns.iter().filter(|q| q.1 != p.1 && q.0.distance_squared(p.0) <= gap * gap).collect(); close.iter().all(|q| !first(q)) && close.iter().filter(|q| q.2 > p.2).all(|_| false) };
+        if ok { out.push((p.0, p.1)); } } } }
+    out
+}
+/// neighbours joined as nature joins them (relative neighbourhood graph: an edge stands unless a third site is nearer to both ends). Pairs are (a, b) with a.1 < b.1; ask with an area grown by 3 gaps.
+pub fn links(s: &[(Vec3, u32)], max: f32) -> Vec<(usize, usize)> {
+    let mut out = vec![]; for i in 0..s.len() { for j in 0..s.len() { if s[i].1 >= s[j].1 { continue; } let d = s[i].0.distance_squared(s[j].0); if d > max * max { continue; } if (0..s.len()).any(|k| k != i && k != j && s[k].0.distance_squared(s[i].0) < d && s[k].0.distance_squared(s[j].0) < d) { continue; } out.push((i, j)); } } out
+}
+/// smooth value noise in -1..1, continuous over the whole world
+pub fn noise(p: Vec3, seed: u32) -> f32 {
+    let i = p.floor(); let f = p - i; let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); let h = |x: i32, y: i32, z: i32| (hash(&[seed, (i.x as i32 + x) as u32, (i.y as i32 + y) as u32, (i.z as i32 + z) as u32]) >> 8) as f32 / 8388608.0 - 1.0;
+    let l = |a: f32, b: f32, t: f32| a + (b - a) * t; l(l(l(h(0, 0, 0), h(1, 0, 0), w.x), l(h(0, 1, 0), h(1, 1, 0), w.x), w.y), l(l(h(0, 0, 1), h(1, 0, 1), w.x), l(h(0, 1, 1), h(1, 1, 1), w.x), w.y), w.z)
+}
