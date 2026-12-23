@@ -8,23 +8,25 @@ fn h12(p: vec2f) -> f32 { return h33(vec3f(p, 11.0)).x; }
 fn sat(x: f32) -> f32 { return clamp(x, 0.0, 1.0); }
 fn sat3(x: vec3f) -> vec3f { return clamp(x, vec3f(0.0), vec3f(1.0)); }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
-// gradient noise, about -1..1
+// gradient noise, about -1..1. Kept as light as it can be: it is copied into every surface hundreds of times
+fn gcorner(h0: u32, f: vec3f) -> f32 { var h = h0; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = h ^ (h >> 13u); return dot(vec3f(vec3u(h, h >> 10u, h >> 20u) & vec3u(1023u)) * (2.0 / 1023.0) - 1.0, f); }
 fn gn(p: vec3f) -> f32 {
-  let i = floor(p); let f = p - i; let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-  let a = dot(h33(i) * 2.0 - 1.0, f); let b = dot(h33(i + vec3f(1.0, 0.0, 0.0)) * 2.0 - 1.0, f - vec3f(1.0, 0.0, 0.0)); let c = dot(h33(i + vec3f(0.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3f(0.0, 1.0, 0.0)); let d = dot(h33(i + vec3f(1.0, 1.0, 0.0)) * 2.0 - 1.0, f - vec3f(1.0, 1.0, 0.0));
-  let e = dot(h33(i + vec3f(0.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3f(0.0, 0.0, 1.0)); let g = dot(h33(i + vec3f(1.0, 0.0, 1.0)) * 2.0 - 1.0, f - vec3f(1.0, 0.0, 1.0)); let h = dot(h33(i + vec3f(0.0, 1.0, 1.0)) * 2.0 - 1.0, f - vec3f(0.0, 1.0, 1.0)); let k = dot(h33(i + vec3f(1.0)) * 2.0 - 1.0, f - vec3f(1.0));
-  return 1.35 * mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z);
+  let i = floor(p); let f = p - i; let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); let a = bitcast<vec3u>(vec3i(i)) * vec3u(0x27d4eb2du, 0x165667b1u, 0x9e3779b1u); let b = a + vec3u(0x27d4eb2du, 0x165667b1u, 0x9e3779b1u);
+  let yz00 = a.y ^ a.z; let yz10 = b.y ^ a.z; let yz01 = a.y ^ b.z; let yz11 = b.y ^ b.z; let g = f - 1.0;
+  let x0 = vec4f(gcorner(a.x ^ yz00, f), gcorner(a.x ^ yz10, vec3f(f.x, g.y, f.z)), gcorner(a.x ^ yz01, vec3f(f.x, f.y, g.z)), gcorner(a.x ^ yz11, vec3f(f.x, g.y, g.z)));
+  let x1 = vec4f(gcorner(b.x ^ yz00, vec3f(g.x, f.y, f.z)), gcorner(b.x ^ yz10, vec3f(g.x, g.y, f.z)), gcorner(b.x ^ yz01, vec3f(g.x, f.y, g.z)), gcorner(b.x ^ yz11, g));
+  let y = mix(x0, x1, u.x); return 1.35 * mix(mix(y.x, y.y, u.y), mix(y.z, y.w, u.y), u.z);
 }
 fn rot3(p: vec3f) -> vec3f { return vec3f(0.00 * p.x + 0.80 * p.y + 0.60 * p.z, -0.80 * p.x + 0.36 * p.y - 0.48 * p.z, -0.60 * p.x - 0.48 * p.y + 0.64 * p.z); } // turned between octaves so that no axis shows
 fn fbm(p0: vec3f, oct: i32) -> f32 { var p = p0; var a = 0.5; var s = 0.0; for (var i = 0; i < oct; i++) { s += a * gn(p); p = rot3(p) * 2.03 + vec3f(17.1, 3.7, 9.2); a *= 0.5; } return s; }
 // sharp crests (eroded ridges, cracks between clods): 0..1
 fn ridged(p0: vec3f, oct: i32) -> f32 { var p = p0; var a = 0.5; var s = 0.0; var w = 1.0; for (var i = 0; i < oct; i++) { var n = 1.0 - abs(gn(p)); n = n * n * w; w = sat(n * 1.6); s += a * n; p = rot3(p) * 2.07 + vec3f(5.3, 1.7, 8.8); a *= 0.5; } return s; }
 // scattered cells: x = distance to the nearest seed, y = distance to the nearest border, z = hash of the cell
+fn cp(i: vec3f) -> vec3f { let a = bitcast<vec3u>(vec3i(i)) * vec3u(0x27d4eb2du, 0x165667b1u, 0x9e3779b1u); var h = a.x ^ a.y ^ a.z ^ 0x5bd1e995u; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; h = h ^ (h >> 15u); return vec3f(vec3u(h, h >> 10u, h >> 20u) & vec3u(1023u)) / 1023.0; }
 fn cells(p: vec3f) -> vec3f {
-  let i = floor(p); let f = p - i; var d1 = 9.0; var g1 = vec3f(0.0); var c1 = vec3f(0.0);
-  for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = vec3f(f32(x), f32(y), f32(z)); let r = g + h33(i + g) - f; let d = dot(r, r); if (d < d1) { d1 = d; g1 = r; c1 = i + g; } } } }
-  var e = 9.0; for (var z = -1; z <= 1; z++) { for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = vec3f(f32(x), f32(y), f32(z)); let r = g + h33(i + g) - f; let q = r - g1; if (dot(q, q) > 1e-5) { e = min(e, dot(0.5 * (g1 + r), normalize(q))); } } } }
-  return vec3f(sqrt(d1), e, h13(c1 + vec3f(31.0, 5.0, 2.0)));
+  let i = floor(p); let f = p - i; var d1 = 9.0; var g1 = vec3f(0.0); var c1 = vec3f(0.0); var e = 9.0;
+  for (var k = 0; k < 54; k++) { let q = k % 27; let g = vec3f(f32(q % 3), f32((q / 3) % 3), f32(q / 9)) - 1.0; let r = g + cp(i + g) - f; if (k < 27) { let d = dot(r, r); if (d < d1) { d1 = d; g1 = r; c1 = i + g; } } else { let w = r - g1; let l = dot(w, w); if (l > 1e-5) { e = min(e, dot(0.5 * (g1 + r), w / sqrt(l))); } } }
+  return vec3f(sqrt(d1), e, cp(c1 + vec3f(31.0, 5.0, 2.0)).x);
 }
 fn warp(p: vec3f, f: f32, a: f32) -> vec3f { return p + a * vec3f(gn(p * f), gn(p * f + vec3f(31.7, 0.0, 0.0)), gn(p * f + vec3f(0.0, 47.3, 0.0))); }
 // ---- a surface as the light finds it
