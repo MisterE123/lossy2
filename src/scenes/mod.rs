@@ -20,5 +20,6 @@ pub trait Scene: Send + Sync {
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
 mod proof;
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(proof::Proof)] }
+mod sewers;
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(proof::Proof), Box::new(sewers::Sewers)] }
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
