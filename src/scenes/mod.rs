@@ -19,7 +19,6 @@ pub trait Scene: Send + Sync {
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
-mod proof;
-mod sewers;
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(proof::Proof), Box::new(sewers::Sewers)] }
+mod proof; mod sewers; mod bunker; mod caverns; mod dark;
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(proof::Proof)] }
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
