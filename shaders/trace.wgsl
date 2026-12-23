@@ -12,7 +12,9 @@ fn map(p: vec3f) -> Hit {
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (u.dim.w == 1u) { h.d = -50.0; } var win = -1;
   let c = vec3i(floor(p / CS)) - u.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(u.dim.xyz))) { return h; }
   let cv = cellv[u32(c.x) + u.dim.x * (u32(c.y) + u.dim.y * u32(c.z))];
-  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; if (any(p < prims[k].lo - 1.5) || any(p > prims[k].hi + 1.5)) { continue; } let e = sdPrim(prims[k], p);
+  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
+    if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d) || (op == 1u && -bd < h.d) || op == 2u)) { continue; }
+    let e = sdPrim(prims[k], p);
     if (op == 0u) { if (e < h.d) { win = i32(k); } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;

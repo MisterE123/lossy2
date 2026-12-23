@@ -12,16 +12,20 @@ const BMAX = 24000u;
 }
 @compute @workgroup_size(1) fn prep() { args[0] = min(atomicLoad(&ctr.bricks), BMAX); args[1] = 2u; args[2] = 1u; }
 fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9))); return mat3x3f(t, cross(n, t), n); }
+// first: where is there surface? One point for every small cube the surface passes through, moved a little off the lattice
 @compute @workgroup_size(8, 8, 4) fn voxels(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) l: vec3u) {
   let b = blist[w.x]; let v = vec3f(f32((b & 255u) * 8u + l.x), f32(((b >> 8u) & 255u) * 8u + l.y), f32(((b >> 16u) & 255u) * 8u + l.z + w.y * 4u)); let D = ch.delta; let c = ch.lo + (v + 0.5) * D;
-  let d = dist(c); if (abs(d) > D * 1.2) { return; } var n = gradc(c, D * 0.5); var p = c - n * d; p -= n * dist(p); let q = (p - ch.lo) / D - v; if (any(q < vec3f(0.0)) || any(q >= vec3f(1.0))) { return; }
-  let r = h33(c * 977.0 / max(D, 0.001) + vec3f(3.0)); let m = tb(n); p += (m[0] * (r.x - 0.5) + m[1] * (r.y - 0.5)) * D * 0.9; p -= n * dist(p); n = gradc(p, max(D, 0.02));
-  let base = p; let h0 = local(map(p), p); p += n * scene_micro(p, n, h0); let fnn = gradf(p, n, max(D * 0.5, 0.0009));
-  // the shape around here
-  let bb = max(0.045, D); let d0 = dist(p); let lap = (dist(p + m[0] * bb) + dist(p - m[0] * bb) + dist(p + m[1] * bb) + dist(p - m[1] * bb) - 4.0 * d0) / (bb * 2.0); let ctx = Ctx(sat(lap), sat(-lap), sat(dist(p + n * 0.05 + vec3f(0.0, 0.35, 0.0)) / 0.35), 0.0);
-  var mt = scene_material(p, fnn, n, h0, ctx); if (D > 0.007) { for (var i = 1; i < 4; i++) { let o = h33(c * 313.0 / D + f32(i) * 17.0) - 0.5; let p2 = p + (m[0] * o.x + m[1] * o.y) * D * 1.3; let k = scene_material(p2, fnn, n, h0, ctx); mt.albedo += k.albedo; mt.rough += k.rough; mt.metal += k.metal; mt.wet += k.wet; mt.glow += k.glow; } mt.albedo *= 0.25; mt.rough *= 0.25; mt.metal *= 0.25; mt.wet *= 0.25; mt.glow *= 0.25; }
+  let d = dist(c); if (abs(d) > D * 1.2) { return; } let n = gradc(c, D * 0.5); var p = c - n * d; let r = h33(c * 977.0 / max(D, 0.001) + vec3f(3.0)); let m = tb(n);
+  for (var i = 0; i < 2; i++) { p -= n * dist(p); if (i == 0) { let q = (p - ch.lo) / D - v; if (any(q < vec3f(0.0)) || any(q >= vec3f(1.0))) { return; } p += (m[0] * (r.x - 0.5) + m[1] * (r.y - 0.5)) * D * 0.9; } }
+  let at = atomicAdd(&ctr.splats, 1u); if (at < ch.cap) { outs[at] = Splat(p, octE(n), 0u, 0u, 0u, 0u); }
+}
+@compute @workgroup_size(1) fn prep2() { args[0] = (min(atomicLoad(&ctr.splats), ch.cap) + 63u) / 64u; args[1] = 1u; args[2] = 1u; }
+// then: what is it like there?
+@compute @workgroup_size(64) fn dress(@builtin(global_invocation_id) g: vec3u) {
+  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; let n = gradc(c, max(D, 0.02)); let m = tb(n); let h0 = local(map(c), c); let p = c + n * scene_micro(c, n, h0); let fnn = gradf(p, n, max(D * 0.5, 0.0009));
+  let lap = bend(p, m[0], m[1], max(0.045, D)); let ctx = Ctx(sat(lap), sat(-lap), sat(dist(p + n * 0.05 + vec3f(0.0, 0.35, 0.0)) / 0.35), 0.0);
+  var mt = Mat(vec3f(0.0), 0.0, 0.0, 0.0, vec3f(0.0), 0.0); let N = select(1, 4, D > 0.007); for (var i = 0; i < N; i++) { var o = h33(c * 313.0 / D + f32(i) * 17.0) - 0.5; if (i == 0) { o = vec3f(0.0); } let k = scene_material(p + (m[0] * o.x + m[1] * o.y) * D * 1.3, fnn, n, h0, ctx); mt.albedo += k.albedo; mt.rough += k.rough; mt.metal += k.metal; mt.wet += k.wet; mt.glow += k.glow; mt.sss += k.sss; } let iN = 1.0 / f32(N); mt.albedo *= iN; mt.rough *= iN; mt.metal *= iN; mt.wet *= iN; mt.glow *= iN; mt.sss *= iN;
   var ao = 1.0; var k = 1.0; for (var i = 1; i <= 5; i++) { let s = 0.03 * f32(i * i); ao -= k * max(0.0, s - dist(p + n * s)) / s * 0.42; k *= 0.62; } ao = clamp(ao, 0.04, 1.0);
-  let at = atomicAdd(&ctr.splats, 1u); if (at >= ch.cap) { return; }
   let gl = max(mt.glow.x, max(mt.glow.y, mt.glow.z)); if (gl > 0.02) { mt.albedo = mix(mt.albedo, mt.glow / gl, sat(gl * 4.0)); mt.glow = vec3f(gl); }
   let a = sqrt(clamp(mt.albedo, vec3f(0.0), vec3f(1.0))); outs[at] = Splat(p, octE(fnn), pack4x8unorm(vec4f(a, clamp(mt.rough, 0.03, 1.0))), 0u, pack4x8unorm(vec4f(sat(mt.metal), sat(mt.wet), ao, sat(mt.sss))), hdrE(mt.glow));
 }

@@ -11,7 +11,9 @@ fn map(p: vec3f) -> Hit {
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1;
   let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; }
   let cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))];
-  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; if (any(p < prims[k].lo - 1.5) || any(p > prims[k].hi + 1.5)) { continue; } let e = sdPrim(prims[k], p);
+  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
+    if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d) || (op == 1u && -bd < h.d) || op == 2u)) { continue; }
+    let e = sdPrim(prims[k], p);
     if (op == 0u) { if (e < h.d) { win = i32(k); } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;
@@ -19,6 +21,10 @@ fn map(p: vec3f) -> Hit {
 fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
 fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
 fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let l = local(h, p); return h.d + scene_macro(p, l) - scene_micro(p, n, l); }
-fn gradc(p: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e) + vec3f(1e-9)); }
-fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * fine(p + k.xyy * e, n) + k.yyx * fine(p + k.yyx * e, n) + k.yxy * fine(p + k.yxy * e, n) + k.xxx * fine(p + k.xxx * e, n) + vec3f(1e-9)); }
+// one call in a loop, not four: the driver copies the whole scene to every place it is called from
+fn tet(i: i32) -> vec3f { return vec3f(f32(((i + 3) >> 1u) & 1), f32((i >> 1u) & 1), f32(i & 1)) * 2.0 - 1.0; }
+fn gradc(p: vec3f, e: f32) -> vec3f { var g = vec3f(1e-9); for (var i = 0; i < 4; i++) { let k = tet(i); g += k * dist(p + k * e); } return normalize(g); }
+fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { var g = vec3f(1e-9); for (var i = 0; i < 4; i++) { let k = tet(i); g += k * fine(p + k * e, n); } return normalize(g); }
+// how the surface bends round p: > 0 on a corner that sticks out, < 0 in a hollow
+fn bend(p: vec3f, t: vec3f, u: vec3f, b: f32) -> f32 { var s = 0.0; for (var i = 0; i < 5; i++) { var o = vec3f(0.0); var w = -4.0; if (i > 0) { w = 1.0; o = select(t, u, i > 2) * select(1.0, -1.0, (i & 1) == 0); } s += w * dist(p + o * b); } return s / (b * 2.0); }
 fn vis(o: vec3f, l: vec3f, n: i32) -> f32 { let v = l - o; let L = length(v); let d = v / L; var t = 0.015; for (var i = 0; i < n; i++) { let s = dist(o + d * t); if (s < 0.001) { return 0.0; } t += clamp(s * 0.9, 0.008, 1.2); if (t > L - 0.02) { return 1.0; } } return 0.0; }
