@@ -43,7 +43,7 @@ fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
     L = L * (1.0 - F) + hit * F; let tl = torchAt(p); if (tl.w > 0.0) { L += ggx(n, -d, tl.xyz, vec3f(0.0), 0.05, 0.0, 0.001) * vw.torch.rgb * tl.w * lit(p + vec3f(0.0, 0.01, 0.0), 0.02, j.xy, 4); } far = wt;
   } else if (s.ok) { L = radiance(closer(s, d), d, j, true); }
   // dust hanging in the beam
-  let fd = vw.fog.w; if (fd > 0.0) { let T = min(far, 22.0); var A = vec3f(0.0); let N = 14; for (var i = 0; i < N; i++) { let u0 = (f32(i) + j.z) / f32(N); let t = T * u0 * u0; let dt = T * (2.0 * u0 / f32(N) + 0.004); let p = vw.eye.xyz + d * t; let k = torchAt(p); let mote = 0.75 + 0.5 * gn(p * 1.3 + vec3f(0.0, vw.misc.w * 0.02, 0.0)); A += vw.torch.rgb * min(k.w, 5.0) * lit(p, 0.05, j.xy, 1) * dt * mote * 0.035; } L = L * exp(-fd * far) + A * vw.fog.rgb * fd; }
+  let fd = vw.fog.w; if (fd > 0.0) { let T = min(far, 22.0); var A = vec3f(0.0); let N = 24; for (var i = 0; i < N; i++) { let u0 = (f32(i) + j.z) / f32(N); let t = T * u0 * u0; let dt = T * (2.0 * u0 / f32(N) + 0.004); let p = vw.eye.xyz + d * t; let k = torchAt(p); let mote = 0.75 + 0.5 * gn(p * 1.3 + vec3f(0.0, vw.misc.w * 0.02, 0.0)); A += vw.torch.rgb * min(k.w, 5.0) * lit(p, 0.05, j.xy, 1) * dt * mote * 0.016; } L = L * exp(-fd * far) + A * vw.fog.rgb * fd; }
   return vec4f(max(L, vec3f(0.0)), far);
 }
 fn keepw(r: f32, l: f32) -> f32 { return 1.0 - smoothstep(l * 0.15, l * 0.6, r * vw.px.z); }
