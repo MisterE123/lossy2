@@ -12,7 +12,9 @@ fn map(p: vec3f) -> Hit {
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (u.dim.w == 1u) { h.d = -50.0; } var win = -1;
   let c = vec3i(floor(p / CS)) - u.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(u.dim.xyz))) { return h; }
   let cv = cellv[u32(c.x) + u.dim.x * (u32(c.y) + u.dim.y * u32(c.z))];
-  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; if (any(p < prims[k].lo - 1.5) || any(p > prims[k].hi + 1.5)) { continue; } let e = sdPrim(prims[k], p);
+  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
+    if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d) || (op == 1u && -bd < h.d) || op == 2u)) { continue; }
+    let e = sdPrim(prims[k], p);
     if (op == 0u) { if (e < h.d) { win = i32(k); } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;
@@ -55,7 +57,7 @@ fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.
 fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0 - 1.0; let q = sqrt(1.0 - z * z); return normalize(n + vec3f(q * cos(a), z, q * sin(a)) * 0.999); }
 fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
   if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
-  if (u.torch.w > 0.0) { let k = torchAt(p); let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; if (k.w > 1e-4) { L += u.torch.rgb * min(k.w, 6.0) * vis(p, tp) * 0.035; } }
+  if (u.torch.w > 0.0) { let k = torchAt(p); let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; if (k.w > 1e-4) { L += u.torch.rgb * min(k.w, 6.0) * vis(p, tp) * 0.016; } }
   if (u.cnt.y > 0u) { let i = min(u32(r.y * f32(u.cnt.y)), u.cnt.y - 1u); let q = lights[i]; let w = q.pos - p; let rr = length(w); if (rr < q.reach) { var a = 1.0 / (4.0 * PI * (rr * rr + 0.05)); if (q.kind == 1u) { a *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / rr, q.dir)); } L += q.color * a * vis(p, q.pos - w / rr * q.radius * 1.05) * f32(u.cnt.y) * 0.08; } }
   return L * u.fog.rgb * u.fog.w * T * exp(-u.fog.w * s);
 }
