@@ -25,21 +25,21 @@ fn mason(u: f32, v0: f32, s: f32, ch: f32, L0: f32, bond: f32, jit: f32, jw: f32
   let cc = vec2f(cu * L, (row + 0.5) * ch); var nb = cc; if (x.x < x.y) { nb.x += select(-L, L, q > cu); } else { nb.y += select(-ch, ch, lf > 0.5); nb.x += o.c.x * 0.9; } let f0 = gn(vec3f(cc * vec2f(0.42, 0.33), s + 9.0)) - 0.02; let f1 = gn(vec3f(nb * vec2f(0.42, 0.33), s + 9.0)) - 0.02; let gate = smoothstep(0.12, 0.3, gn(vec3f(cc * 0.13, s + 4.0))); o.step = gate * select(0.0, 1.0, f0 * f1 < 0.0); return o;
 }
 struct Skin { uv: vec3f, b: Br, hw: f32, s: f32, kind: f32 } // hw = height above the water that stands or stood here
-fn bricks(uv: vec3f, sd: f32) -> Br { return mason(uv.x, uv.y, sd * 911.0, mix(0.068, 0.079, fract(sd * 37.0)), mix(0.218, 0.236, fract(sd * 91.0)), floor(fract(sd * 53.0) * 3.0), 0.17, 0.0042 + 0.0016 * fract(sd * 71.0), 0.007); }
+fn brickwork(uv: vec3f, sd: f32) -> Br { return mason(uv.x, uv.y, sd * 911.0, mix(0.068, 0.079, fract(sd * 37.0)), mix(0.218, 0.236, fract(sd * 91.0)), floor(fract(sd * 53.0) * 3.0), 0.17, 0.0042 + 0.0016 * fract(sd * 71.0), 0.007); }
 fn isround(h: Hit) -> bool { return (h.tag.y > 0.15 && h.tag.y < 0.25) || (h.tag.y > 0.45 && h.tag.y < 0.55) || (h.tag.y > 0.75 && h.tag.y < 0.85); }
 fn skin(h: Hit, p: vec3f) -> Skin {
   var k: Skin; let sd = sd01(h.seed); k.s = sd; k.hw = 5.0;
   if (h.mat == 1u) { k.uv = vuv(h); k.hw = h.lp.y + 0.24; } else if (h.mat == 2u) { k.uv = vuv(h); k.hw = 0.27 - h.lp.y; if (h.dim.x - h.dim.z > -0.001 && h.tag.y == 0.0 && h.dim.z == h.dim.x) { k.uv = vec3f(atan2(h.lp.z, h.lp.x) * h.dim.x * 0.6, length(h.lp.xz), 0.0); k.hw = h.lp.y + 0.24; } }
   else if (h.mat == 30u || h.mat == 33u) { let t = h.tag.y; let q = vuv(h); let ez = abs(h.lp.z) - h.dim.z; let sp = h.dim.y - h.tag.x; let r = select(h.dim.x - abs(h.lp.x), (1.0 - length(vec2f(h.lp.x / h.dim.x, (h.lp.y - sp) / h.tag.x))) * h.dim.x, h.lp.y > sp); if (q.z == 3.0) { var per = h.lp.y; if (h.lp.y > sp) { per = sp + arcl(atan2((h.lp.y - sp) / h.tag.x, abs(h.lp.x) / h.dim.x), h.dim.x - t * 0.5, h.tag.x - t * 0.5); } k.uv = vec3f(r + 0.004, per + select(0.0, 30.0, h.lp.x > 0.0), 0.0); } else { k.uv = vec3f(h.lp.z, q.y, q.z); } k.hw = h.lp.y + 0.24; }
   else { k.uv = buv(h, isround(h)); if (h.tag.x > -50.0) { k.hw = p.y - h.tag.x; } }
-  k.b = bricks(k.uv, sd); return k;
+  k.b = brickwork(k.uv, sd); return k;
 }
 // where the bricks have come away and the ring behind shows: whole units go, so the edge is toothed
 fn gone(q: vec2f, head: f32, id2: f32, s: f32) -> bool { let c = q * vec2f(select(0.228, 0.113, head > 0.5), 0.074); return gn(vec3f(c * 0.62, s * 77.0)) + 0.16 * (id2 - 0.5) > 0.50 || id2 > 0.9965; }
 fn lost(k: Skin) -> f32 { if (k.uv.z == 2.0) { return 0.0; } return select(0.0, 1.0, gone(k.b.q, k.b.head, k.b.id2, k.s)); }
 // how far into the open the hole is at this point of the wall: distance to the units still standing at its sides
 fn pocket(k: Skin) -> f32 { if (lost(k) < 0.5) { return 0.0; } let b = k.b; let ms = k.s * 911.0; var e = 0.12; if (!gone(b.q - vec2f(1.0, 0.0), b.head, h33(vec3f(b.q.x - 1.0, b.q.y, ms + 87.0)).y, k.s)) { e = min(e, b.sd.x); } if (!gone(b.q + vec2f(1.0, 0.0), b.head, h33(vec3f(b.q.x + 1.0, b.q.y, ms + 87.0)).y, k.s)) { e = min(e, b.sd.y); }
-  let d = bricks(k.uv - vec3f(0.0, b.sd.z + 0.012, 0.0), k.s); if (!gone(d.q, d.head, d.id2, k.s)) { e = min(e, b.sd.z); } let u = bricks(k.uv + vec3f(0.0, b.sd.w + 0.012, 0.0), k.s); if (!gone(u.q, u.head, u.id2, k.s)) { e = min(e, b.sd.w); } return max(e, 0.0); }
+  let d = brickwork(k.uv - vec3f(0.0, b.sd.z + 0.012, 0.0), k.s); if (!gone(d.q, d.head, d.id2, k.s)) { e = min(e, b.sd.z); } let u = brickwork(k.uv + vec3f(0.0, b.sd.w + 0.012, 0.0), k.s); if (!gone(u.q, u.head, u.id2, k.s)) { e = min(e, b.sd.w); } return max(e, 0.0); }
 fn damp(p: vec3f) -> f32 { return smoothstep(-0.12, 0.22, fbm(p * vec3f(0.42, 0.25, 0.42) + 7.0, 3)); }
 fn runs(uv: vec3f, s: f32, f: f32) -> f32 { let q = vec3f(uv.x * f + 0.12 * gn(vec3f(uv.xy * vec2f(1.0, 2.3), s)), uv.y * 0.30, s * 31.0); return smoothstep(0.04, 0.42, gn(q) + 0.45 * gn(q * vec3f(3.1, 1.7, 1.0)) + 0.25 * gn(q * vec3f(9.0, 3.0, 1.0))); }
 fn blown(b: Br, p: vec3f, ag: f32) -> f32 { return smoothstep(0.0, 0.16, 0.8 * gn(vec3f(b.c * 10.0, b.id2 * 70.0)) + 0.9 * fbm(p * 24.0, 4) + (b.id2 - 0.86) * 3.0 + 0.55 * ag); }
