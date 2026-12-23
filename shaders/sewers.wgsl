@@ -29,7 +29,7 @@ fn brickwork(uv: vec3f, sd: f32) -> Br { return mason(uv.x, uv.y, sd * 911.0, mi
 fn isround(h: Hit) -> bool { return (h.tag.y > 0.15 && h.tag.y < 0.25) || (h.tag.y > 0.45 && h.tag.y < 0.55) || (h.tag.y > 0.75 && h.tag.y < 0.85); }
 fn skin(h: Hit, p: vec3f) -> Skin {
   var k: Skin; let sd = sd01(h.seed); k.s = sd; k.hw = 5.0;
-  if (h.mat == 1u) { k.uv = vuv(h); k.hw = h.lp.y + 0.24; } else if (h.mat == 2u) { k.uv = vuv(h); k.hw = 0.27 - h.lp.y; if (h.dim.x - h.dim.z > -0.001 && h.tag.y == 0.0 && h.dim.z == h.dim.x) { k.uv = vec3f(atan2(h.lp.z, h.lp.x) * h.dim.x * 0.6, length(h.lp.xz), 0.0); k.hw = h.lp.y + 0.24; } }
+  if (h.mat == 1u) { k.uv = vuv(h); k.hw = h.lp.y + 0.24; } else if (h.mat == 2u) { k.uv = vuv(h); k.hw = h.dim.y - h.tag.x + 0.24 - h.lp.y; if (h.dim.x - h.dim.z > -0.001 && h.tag.y == 0.0 && h.dim.z == h.dim.x) { k.uv = vec3f(atan2(h.lp.z, h.lp.x) * h.dim.x * 0.6, length(h.lp.xz), 0.0); k.hw = h.lp.y + 0.24; } }
   else if (h.mat == 30u || h.mat == 33u) { let t = h.tag.y; let q = vuv(h); let ez = abs(h.lp.z) - h.dim.z; let sp = h.dim.y - h.tag.x; let r = select(h.dim.x - abs(h.lp.x), (1.0 - length(vec2f(h.lp.x / h.dim.x, (h.lp.y - sp) / h.tag.x))) * h.dim.x, h.lp.y > sp); if (q.z == 3.0) { var per = h.lp.y; if (h.lp.y > sp) { per = sp + arcl(atan2((h.lp.y - sp) / h.tag.x, abs(h.lp.x) / h.dim.x), h.dim.x - t * 0.5, h.tag.x - t * 0.5); } k.uv = vec3f(r + 0.004, per + select(0.0, 30.0, h.lp.x > 0.0), 0.0); } else { k.uv = vec3f(h.lp.z, q.y, q.z); } k.hw = h.lp.y + 0.24; }
   else { k.uv = buv(h, isround(h)); if (h.tag.x > -50.0) { k.hw = p.y - h.tag.x; } }
   k.b = brickwork(k.uv, sd); return k;
