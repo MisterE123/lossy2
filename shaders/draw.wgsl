@@ -1,0 +1,23 @@
+// Splats to picture. 1) every splat as a small solid disc, depth only, set back a little: nothing behind a surface can ever show.
+// 2) the splats that lie on that surface, blended together by their gaussian weights into colour, normal, gloss. 3) light, once per pixel (shade.wgsl).
+struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f }
+@group(0) @binding(0) var<uniform> vw: View;
+@group(0) @binding(1) var<storage, read> splats: array<Splat>;
+struct VO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) i: u32, @location(2) dist: f32 }
+const Q = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
+fn corner(vi: u32, k: f32, back: f32, tor: bool, D: f32) -> VO {
+  let i = vi / 6u; let s = splats[i]; var o: VO; let n = octD(s.n); var e = vw.eye.xyz; if (tor) { e = vw.tpos.xyz; } let v = e - s.p; let r = length(v); if (dot(n, v) < -0.12 * r) { o.pos = vec4f(0.0, 0.0, -1.0, 0.0); return o; }
+  let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9))); let b = cross(n, t); let c = Q[vi % 6u]; var R = D * k; if (!tor) { R = max(R, r * vw.px.z * 0.9 * k); } let p = s.p + (t * c.x + b * c.y) * R - v / r * (back * D + select(0.0, 0.004, tor));
+  if (tor) { o.pos = vw.tvp * vec4f(p, 1.0); } else { o.pos = vw.vp * vec4f(p, 1.0); } o.q = c; o.i = i; o.dist = r; return o;
+}
+// the splat spacing of a piece of the world comes in the instance number: spacing = 1 mm x instance
+@vertex fn vs_solid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 0.95, 1.9, false, f32(ii) * 0.001); }
+@vertex fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 0.95, 0.4, true, f32(ii) * 0.001); }
+@fragment fn fs_solid(v: VO) { if (dot(v.q, v.q) > 1.0) { discard; } }
+@vertex fn vs_soft(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 1.55, 0.0, false, f32(ii) * 0.001); }
+struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f }
+@fragment fn fs_soft(v: VO) -> FO {
+  let r2 = dot(v.q, v.q); if (r2 > 1.0) { discard; } let w = exp(-r2 * 4.2) - 0.015; let s = splats[v.i]; let a = unpack4x8unorm(s.alb); let m = unpack4x8unorm(s.mr); var o: FO;
+  o.a = vec4f(a.rgb * a.rgb * w, w); o.b = vec4f(octD(s.n) * w, a.a * w); o.c = vec4f((hdrD(s.irr)) * w, v.dist * w); o.d = vec4f(m.x * w, m.y * w, m.z * w, lum9(s.glow) * w); return o;
+}
+fn lum9(g: u32) -> f32 { let c = hdrD(g); return max(c.x, max(c.y, c.z)); }
