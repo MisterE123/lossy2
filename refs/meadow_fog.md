@@ -1,0 +1,11 @@
+# MEADOW IN FOG
+Marks: [P] pixels of a real capture's preview picture (display sRGB incl. its lighting); [T] page/scene text in CREDITS; everything unmarked is an experienced estimate, unchecked. Metres unless said.
+
+1. Real: fog brightens and *whitens* with distance; ground contrast is strong at 3 m and gone by 60; dew greys the grass; horizon does not exist. Giveaways: grey screen overlay; fog darker than sky; hard cut-off; grass of one height and direction; flowers sprinkled like confetti; far trees still green.
+2. Grass 0.1–0.9, tussocks 20–50 cm wide, 30–80 apart, lying in swirls where wind or animals pressed; ditches 0.8–2 wide, 0.3–1 deep, straight in reclaimed land; posts 1.1–1.3 high, 2.5–4 apart, leaning; molehills 15–25; path single 25–35 or two ruts 1.4–1.6 apart. Visibility 25–120, drift patches 10–40.
+3. Colours [P, real foggy park]: sky 172,164,146 / 227,227,227 / 238,237,233; trees at about 40 m 118,107,76 / 163,157,134 / 215,211,203; same species near 80,71,35 / 125,117,73; path 108,84,68. Wet pasture under cloud: near 69,82,42, far 97,130,74; duckweed ditch 71,79,44 / 128,146,89 / 139,154,103; winter grass 62,46,17 / 111,85,45 / 164,131,85. So by 40 m blacks rise from about 40 to 110 and hue is a third of what it was.
+4. Cause: greener strips over damp and dung, seed heads bleached, ditch banks undercut, trampled mud at gates, wool on wire, cobwebs white with dew (10–25 cm), rust below staples.
+5. Logic: land falls 0.5–3 % to ditches; fields meet at gates; islands: barn, lone oak, trough, pylon, pump, mound. A low wood-and-iron weir in the capture: plank crossing, raised gate, still green water one side, open the other [P]. Places: gate without fence; chairs set in a mown square; line of poplars entering white; bathtub trough; phone pole humming; flooded hollow, fence under water; bales; a door frame; footbridge to unseen bank; the same tree, now on the other hand.
+6. Few, wide apart, half-sunk by years, with grass grown *round* them.
+7. Light: shadowless, top slightly brighter; torch makes a white wall at 3–5 m, better held low; sun a pale disc for a minute.
+8. Sound: near sounds clear, far none; drip from wire; crow unseen; cattle breath; distant road as sea; own wet boots.

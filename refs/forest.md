@@ -1,0 +1,11 @@
+# FOREST — walking for an hour under real trees
+Marks: [P] pixels of a real capture's preview picture (display sRGB incl. its lighting); [T] page/scene text in CREDITS; everything unmarked is an experienced estimate, unchecked. Metres unless said.
+
+1. Real: chaos with causes: dead lower twigs, leaning and fallen stems, light only in holes, most leaves *not* green-bright; ground is litter, not grass. Giveaways (a synthetic park scene on SuperSplat shows them all): single symmetric trees on lawn, flowers evenly spread, saturated green, one leaf size, trunks entering flat ground like poles, no dead wood, no understorey, same tree rotated.
+2. Stems 0.05–0.9 thick, many thin few thick; 3–8 apart, clumped, gaps of 10–25; first live branch 4–15; root flare to 2–3 x at foot; litter 3–10 cm; path 0.8–2.5, edges ragged, worn 5–15 deep; leaves 3–12, twigs 1–4 mm; logs each 10–20 m in three states: barked, mossy, crumbling.
+3. Colours [P]: sunlit foliage 23,24,13 / 95,101,66 / 186,198,129; shaded grass 35,41,15 / 69,82,42 / 110,124,80; understorey 37,33,18 / 73,74,37; autumn foliage in mist 80,71,35 / 125,117,73; leaf-strewn earth path 81,58,43 / 108,84,68 / 136,110,88; lichen 37,32,26 / 112,109,97 / 194,188,176. Backlit leaf yellow-green 150,170,60. Note how low the saturation is.
+4. Cause: moss on damp side and tops of stones, bark plates split by growth, north/wet darker; fungus on dead; bramble in gaps where light falls; water makes gullies; deer paths; stumps in a felled block of equal age beside old trees.
+5. Logic: soil and water set species: alder in wet, beech with bare floor, spruce block dark, birch at edges. Places: sunken lane with roots at eye height; wall lost in trees; clearing with one apple tree; pond of black leaves; ring of stones; wind-thrown row; fence through trunks; steps to nothing; car grown in; quarry; bridge with no stream; hut.
+6. Branch falls by crown, leaves drift against logs, cones by spruce, rusted wire swallowed by bark.
+7. Light: sky 200+, floor 20–80; patches 5–60 cm soft-edged; distance fades to grey-blue; at night the torch lights trunks edge-on, nothing behind; eyeshine none.
+8. Sound: leaves differ by species; one bird, answer far; creak of two rubbing stems; own feet; water; absolute stop now and then.
