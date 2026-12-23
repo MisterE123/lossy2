@@ -176,11 +176,14 @@ fn skin(p: vec3f, n: vec3f, h: Hit, col: bool) -> Sk {
   if (m == 128u) { let g = vec2f(l.x, l.z) / 0.052; let dia = min(abs(fract(g.x + g.y) - 0.5), abs(fract(g.x - g.y) - 0.5)); let wire = smoothstep(0.10, 0.045, dia); return sk(-0.004 + 0.004 * wire, mix(c3(0.035, 0.03, 0.028), c3(0.30, 0.20, 0.13) * (1.0 + gn(p * 60.0)), wire), 0.85); }
   return sk(0.0, vec3f(0.3), 0.8);
 }
-fn scene_macro(p: vec3f, h: Hit) -> f32 {
+// the broad shape lies this much below the skin, so that every hollow of the skin is still outside it
+fn sunk(m: u32) -> f32 { if (m < 100u) { return 0.016; } switch (m) { case 101u, 110u: { return 0.010; } case 108u: { return 0.012; } case 125u: { return 0.011; } case 129u: { return 0.009; } case 116u, 128u: { return 0.005; } case 100u, 105u, 111u: { return 0.006; } default: { return 0.0012; } } }
+fn scene_macro(p: vec3f, h: Hit) -> f32 { return sunk(h.mat) + sway(p, h); }
+fn sway(p: vec3f, h: Hit) -> f32 {
   let m = h.mat; if (m < 100u) { return 0.004 * gn(p * 0.85) + 0.0015 * gn(p * 3.1); } // nothing in an old house is flat
   if (m == 106u) { return -0.011 * gn(vec3f(h.lp.x * 9.0 + 0.9 * h.lp.y, p.y * 1.5, h.lp.z * 5.0)) - 0.005 * gn(p * vec3f(17.0, 4.0, 17.0)); } if (m == 107u) { return -0.007 * sin(h.lp.x * 52.0 + 2.0 * gn(vec3f(h.lp.x * 6.0, h.lp.y * 0.7, 2.0)) + 1.2 * h.lp.y); } if (m == 127u) { return -0.010 * gn(vec3f(h.lp.x * 12.0, p.y * 1.8, h.lp.z * 5.0)); } if (m == 108u) { return -0.006 * gn(p * 4.0); } return 0.0;
 }
-fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 { return skin(p, n, h, false).h; }
+fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 { return skin(p, n, h, false).h + sunk(h.mat); }
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   let k = skin(p, ng, h, true); var m = mat0(max(k.a, vec3f(0.004)), clamp(k.r, 0.03, 1.0)); m.metal = k.m; if (h.mat == 121u) { m.glow = vec3f(40.0, 19.0, 6.5); return m; }
   if (h.mat >= 100u && h.mat != 119u && h.mat != 123u) { // dust on whatever faces up, dirt in the corners, corners rubbed
