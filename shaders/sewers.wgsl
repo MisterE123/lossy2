@@ -13,14 +13,14 @@ fn vuv(h: Hit) -> vec3f {
 // a box or a round shaft
 fn buv(h: Hit, round: bool) -> vec3f { let l = h.lp; if (round) { return vec3f(atan2(l.z, l.x) * h.dim.x, l.y, 0.0); } let q = abs(l) - h.dim; if (q.x > q.y && q.x > q.z) { return vec3f(l.z, l.y, 0.0); } if (q.z > q.y) { return vec3f(l.x + 7.3, l.y, 0.0); } return vec3f(l.x, l.z, 2.0); }
 // ---- masonry: one course and one unit at a time, none the same length, none quite level
-struct Br { e: f32, id: f32, id2: f32, c: vec2f, q: vec2f, head: f32, step: f32 }
+struct Br { sd: vec4f, e: f32, id: f32, id2: f32, c: vec2f, q: vec2f, head: f32, step: f32 }
 fn mason(u: f32, v0: f32, s: f32, ch: f32, L0: f32, bond: f32, jit: f32, jw: f32, rad: f32) -> Br {
   let v = v0 + ch * (0.11 * gn(vec3f(u * 0.31, v0 * 0.5, s)) + 0.055 * gn(vec3f(u * 1.9, v0 * 1.7, s + 3.0))); let row = floor(v / ch); var hd = 0.0;
   if (bond < 0.5) { hd = abs(row) % 2.0; } else if (bond < 1.5) { hd = select(0.0, 1.0, abs(row) % 4.0 > 2.5); } let L = select(L0, L0 * 0.495, hd > 0.5);
   let q = u / L + 0.5 * row + (h12(vec2f(row, s)) - 0.5) * 0.5; var i = floor(q); let jj = select(jit, jit * 1.5, hd > 0.5); var a = i + (h33(vec3f(i, row, s)).x - 0.5) * jj; var b = i + 1.0 + (h33(vec3f(i + 1.0, row, s)).x - 0.5) * jj;
   if (q < a) { b = a; i -= 1.0; a = i + (h33(vec3f(i, row, s)).x - 0.5) * jj; } else if (q > b) { a = b; i += 1.0; b = i + 1.0 + (h33(vec3f(i + 1.0, row, s)).x - 0.5) * jj; }
   let r = h33(vec3f(i, row, s + 51.0)); let cu = (a + b) * 0.5; let lf = v / ch - row; let sk = (r.x - 0.5) * 0.10 * (q - cu); let up = (1.0 - lf + sk + (r.y - 0.5) * 0.05) * ch; let dn = (lf - sk + (r.z - 0.5) * 0.05) * ch; let du = min(q - a, b - q) * L + (r.y - 0.5) * 0.10 * (lf - 0.5) * ch;
-  let x = vec2f(du, min(up, dn)) - jw; let e = min(min(x.x, x.y), rad - length(max(vec2f(rad) - x, vec2f(0.0)))); var o: Br; o.e = e; o.id = r.x; o.id2 = h33(vec3f(i, row, s + 87.0)).y; o.c = vec2f((q - cu) * L, (lf - 0.5) * ch); o.q = vec2f(i, row); o.head = hd;
+  let dl = (q - a) * L; let dr = (b - q) * L; let x = vec2f(du, min(up, dn)) - jw; let e = min(min(x.x, x.y), rad - length(max(vec2f(rad) - x, vec2f(0.0)))); var o: Br; o.sd = vec4f(dl, dr, dn, up); o.e = e; o.id = r.x; o.id2 = h33(vec3f(i, row, s + 87.0)).y; o.c = vec2f((q - cu) * L, (lf - 0.5) * ch); o.q = vec2f(i, row); o.head = hd;
   // cracks run through the joints in steps: a joint is open where the two units lie on different sides of the break
   let cc = vec2f(cu * L, (row + 0.5) * ch); var nb = cc; if (x.x < x.y) { nb.x += select(-L, L, q > cu); } else { nb.y += select(-ch, ch, lf > 0.5); nb.x += o.c.x * 0.9; } let f0 = gn(vec3f(cc * vec2f(0.42, 0.33), s + 9.0)) - 0.02; let f1 = gn(vec3f(nb * vec2f(0.42, 0.33), s + 9.0)) - 0.02; let gate = smoothstep(0.12, 0.3, gn(vec3f(cc * 0.13, s + 4.0))); o.step = gate * select(0.0, 1.0, f0 * f1 < 0.0); return o;
 }
@@ -35,15 +35,19 @@ fn skin(h: Hit, p: vec3f) -> Skin {
   k.b = bricks(k.uv, sd); return k;
 }
 // where the bricks have come away and the ring behind shows: whole units go, so the edge is toothed
-fn lost(k: Skin) -> f32 { if (k.uv.z == 2.0) { return 0.0; } let c = k.b.q * vec2f(select(0.228, 0.113, k.b.head > 0.5), 0.074); let f = gn(vec3f(c * 0.62, k.s * 77.0)) + 0.16 * (k.b.id2 - 0.5); return select(0.0, 1.0, f > 0.50 || k.b.id2 > 0.9965); }
+fn gone(q: vec2f, head: f32, id2: f32, s: f32) -> bool { let c = q * vec2f(select(0.228, 0.113, head > 0.5), 0.074); return gn(vec3f(c * 0.62, s * 77.0)) + 0.16 * (id2 - 0.5) > 0.50 || id2 > 0.9965; }
+fn lost(k: Skin) -> f32 { if (k.uv.z == 2.0) { return 0.0; } return select(0.0, 1.0, gone(k.b.q, k.b.head, k.b.id2, k.s)); }
+// how far into the open the hole is at this point of the wall: distance to the units still standing at its sides
+fn pocket(k: Skin) -> f32 { if (lost(k) < 0.5) { return 0.0; } let b = k.b; let ms = k.s * 911.0; var e = 0.12; if (!gone(b.q - vec2f(1.0, 0.0), b.head, h33(vec3f(b.q.x - 1.0, b.q.y, ms + 87.0)).y, k.s)) { e = min(e, b.sd.x); } if (!gone(b.q + vec2f(1.0, 0.0), b.head, h33(vec3f(b.q.x + 1.0, b.q.y, ms + 87.0)).y, k.s)) { e = min(e, b.sd.y); }
+  let d = bricks(k.uv - vec3f(0.0, b.sd.z + 0.012, 0.0), k.s); if (!gone(d.q, d.head, d.id2, k.s)) { e = min(e, b.sd.z); } let u = bricks(k.uv + vec3f(0.0, b.sd.w + 0.012, 0.0), k.s); if (!gone(u.q, u.head, u.id2, k.s)) { e = min(e, b.sd.w); } return max(e, 0.0); }
 fn damp(p: vec3f) -> f32 { return smoothstep(-0.12, 0.42, fbm(p * vec3f(0.42, 0.25, 0.42) + 7.0, 3)); }
 fn runs(uv: vec3f, s: f32, f: f32) -> f32 { let q = vec3f(uv.x * f, uv.y * 0.28, s * 31.0); return smoothstep(0.12, 0.55, gn(q) + 0.35 * gn(q * vec3f(3.1, 1.6, 1.0))); }
 fn brickh(p: vec3f, k: Skin) -> f32 {
-  let b = k.b; let e = b.e + 0.0016 * gn(p * 75.0) + 0.0011 * gn(p * 170.0); let ag = fbm(p * 1.3 + 11.0, 3); let ag2 = fbm(p * 2.4 + 31.0, 3); let los = lost(k);
+  let b = k.b; let e = b.e + 0.0018 * gn(p * 62.0); let ag = fbm(p * 1.3 + 11.0, 3); let ag2 = fbm(p * 2.4 + 31.0, 3); let los = lost(k);
   let wash = smoothstep(0.02, 0.35, ag); let smear = smoothstep(0.16, 0.38, ag2); let r1 = fract(b.id * 57.3); let r2 = fract(b.id * 191.7);
-  var f = (b.id - 0.5) * 0.0052 + (r1 - 0.5) * 0.045 * b.c.x + (r2 - 0.5) * 0.07 * b.c.y; f += 0.0011 * fbm(p * 62.0, 3) - 0.0022 * smoothstep(0.38, 0.62, gn(p * 118.0)) - 0.0012 * abs(gn(vec3f(k.uv.xy * vec2f(28.0, 130.0), b.id * 40.0)));
+  var f = (b.id - 0.5) * 0.0052 + (r1 - 0.5) * 0.045 * b.c.x + (r2 - 0.5) * 0.07 * b.c.y; f += 0.0016 * fbm(p * 40.0, 2) - 0.0024 * smoothstep(0.30, 0.6, gn(p * 71.0)) - 0.0012 * abs(gn(vec3f(k.uv.xy * vec2f(18.0, 80.0), b.id * 40.0)));
   let sp = smoothstep(0.02, 0.10, gn(vec3f(b.c * 9.0, b.id2 * 70.0)) + (b.id2 - 0.80) * 2.6 + 0.35 * ag) ; f -= sp * (0.0085 + 0.0045 * fbm(p * 38.0, 3)); // faces blown off by salt and frost
-  let m = -0.0045 - 0.013 * wash + 0.0065 * smear + 0.0016 * fbm(p * 88.0, 3); let edge = smoothstep(-0.0012, 0.0042, e); var o = mix(m, f, edge); o = max(o, mix(-1.0, 0.0008 + 0.0014 * gn(p * 34.0), smoothstep(0.30, 0.40, ag2)));
+  let m = -0.0045 - 0.013 * wash + 0.0065 * smear + 0.0018 * fbm(p * 45.0, 2); let edge = smoothstep(-0.0012, 0.0042, e); var o = mix(m, f, edge); o = max(o, mix(-1.0, 0.0008 + 0.0014 * gn(p * 34.0), smoothstep(0.30, 0.40, ag2)));
   if (los > 0.5) { o = -0.006 + 0.007 * fbm(p * 22.0, 4) - 0.008 * smoothstep(0.42, 0.5, abs(fract(k.uv.y / 0.074 + 0.3) - 0.5)); }
   o -= b.step * 0.018 * smoothstep(0.0045, -0.001, e + 0.0015 * gn(p * 50.0)); return o;
 }
@@ -66,7 +70,7 @@ fn sdSkull(q0: vec3f, s: f32) -> f32 {
 }
 fn skullh(q: vec3f, p: vec3f, s: f32) -> f32 { // sutures, pits, flaking
   let zig = 0.0035 * gn(vec3f(q.xy * 170.0, 1.0)) + 0.0022 * gn(vec3f(q.zx * 340.0, 4.0)); let cor = abs(q.z - 0.018 + 0.18 * abs(q.x) * abs(q.x) * 4.0 + zig); let sag = abs(q.x + zig) + select(1.0, 0.0, q.z < 0.018 && q.z > -0.066); let lam = abs(q.z + 0.066 + 0.55 * (0.045 - q.y) * 0.4 + zig); let top = smoothstep(-0.01, 0.02, q.y);
-  return -0.0011 * top * smoothstep(0.0013, 0.0003, min(cor, min(sag, lam))) + 0.0005 * fbm(p * 110.0, 3) - 0.0011 * smoothstep(0.35, 0.6, gn(p * 190.0)) - 0.0016 * smoothstep(0.2, 0.35, fbm(p * 28.0 + s * 20.0, 3));
+  return -0.0011 * top * smoothstep(0.0013, 0.0003, min(cor, min(sag, lam))) + 0.0006 * gn(p * 60.0) - 0.0016 * smoothstep(0.2, 0.35, fbm(p * 28.0 + s * 20.0, 3));
 }
 // a thigh bone along z, 45 cm: knee end at -z, hip at +z
 fn sdFemur(q0: vec3f, s: f32) -> f32 { let r = h33(vec3f(s * 311.0, 2.0, 6.0)); var q = q0; let t = q.z / 0.2; q.y += 0.010 - 0.017 * (1.0 - t * t); let rr = 0.0132 + 0.0022 * r.x + 0.006 * pow(abs(t), 5.0) ; let zc = clamp(q.z, -0.195, 0.180); var d = length(vec3f(q.x * 0.94, q.y, q.z - zc)) - rr; d = min(d, length(vec3f(q.x, q.y + rr, (q.z - clamp(q.z, -0.12, 0.13)) )) - 0.0028);
@@ -76,7 +80,7 @@ struct Bw { g: f32, d: f32, id: f32, c: vec2f, sk: f32, sq: vec3f, ss: f32 }
 fn boneends(x: vec2f, s: f32) -> vec4f { // height, hash, offset from the middle of the nearest end
   let w = vec2f(x.x + 0.02 * gn(vec3f(x * 3.0, s * 90.0)), x.y + 0.016 * gn(vec3f(x.x * 2.1, x.y * 1.2, s * 70.0))); let sc = vec2f(0.060, 0.049); let row = floor(w.y / sc.y); var bh = -0.055; var o = vec4f(-0.055, 0.0, 0.0, 0.0);
   for (var j = -1; j <= 1; j++) { let ry = row + f32(j); let cx = floor(w.x / sc.x - 0.5 * ry); for (var i = -1; i <= 1; i++) { let c = vec2f(cx + f32(i), ry); let r = h33(vec3f(c, s * 811.0)); let ce = vec2f(c.x + 0.5 + 0.5 * ry + (r.x - 0.5) * 0.42, c.y + 0.5 + (r.y - 0.5) * 0.40) * sc; let v = w - ce; let an = (h13(vec3f(c, s * 97.0)) - 0.5) * 1.5; let q = vec2f(v.x * cos(an) + v.y * sin(an), -v.x * sin(an) + v.y * cos(an)); let rr = 0.0255 + 0.0095 * r.z; var z = 0.0;
-      if (r.z > 0.36) { let a = length((abs(q) - vec2f(rr * 0.52, 0.0)) / vec2f(0.72, 1.06)); z = sqrt(max(rr * rr - a * a * 1.35, 0.0)) * 0.95; if (a * a * 1.35 > rr * rr) { z = -9.0; } } else { let a = length(q); z = select(-9.0, sqrt(max(rr * rr * 0.92 - a * a, 0.0)), a < rr * 0.96); } // two condyles, or the round head
+      if (r.z > 0.36) { let a = length((abs(q) - vec2f(rr * 0.52, 0.0)) / vec2f(0.72, 1.06)); z = sqrt(max(rr * rr - a * a * 1.35, 0.0)) * 0.95; let ra = a * 1.162; if (ra > rr) { z = -(ra - rr) * 2.2; } } else { let a = length(q); z = select(-(a - rr * 0.96) * 2.2, sqrt(max(rr * rr * 0.92 - a * a, 0.0)), a < rr * 0.96); } // two condyles, or the round head
       let hgt = z - 0.032 + (h13(vec3f(c, s * 13.0)) - 0.5) * 0.030; if (hgt > bh) { bh = hgt; o = vec4f(hgt, h13(vec3f(c, s * 29.0)), q); } } } return o;
 }
 fn shafts(x: vec2f, s: f32) -> vec3f { var bh = -0.05; var id = 0.0; for (var l = 0; l < 4; l++) { let a = f32(l) * 0.83 + s * 9.0; let q = vec2f(x.x * cos(a) + x.y * sin(a), -x.x * sin(a) + x.y * cos(a)); let row = floor(q.y / 0.075); let i = floor(q.x / 0.36 + h12(vec2f(row, f32(l) + s))); let r = h33(vec3f(i, row, f32(l) * 7.0 + s * 100.0)); if (r.x < 0.45) { continue; } let k = fract(q.x / 0.36 + h12(vec2f(row, f32(l) + s))) - 0.5; let y = (fract(q.y / 0.075) - 0.5) * 0.075 - (r.y - 0.5) * 0.10 * k * 0.36; let rr = 0.012 + 0.006 * r.z + 0.012 * smoothstep(0.34, 0.47, abs(k)); if (abs(y) < rr && abs(k) < 0.485) { let z = sqrt(rr * rr - y * y) - 0.03 + 0.022 * r.z; if (z > bh) { bh = z; id = r.y; } } } return vec3f(bh, id, 0.0); }
@@ -93,7 +97,9 @@ fn drystone(h: Hit) -> Br { let q = buv(h, false); return mason(q.x, q.y + 3.0, 
 
 fn scene_macro(p: vec3f, h: Hit) -> f32 {
   switch (h.mat) {
-    case 1u, 3u: { if (h.mat == 3u && h.tag.y > 0.25 && h.tag.y < 0.35) { return 0.0; } let k = skin(h, p); if (k.uv.z == 2.0) { return 0.018 * fbm(p * 1.1, 2); } return 0.030 * gn(p * 0.55) + 0.010 * gn(p * 1.9) + select(0.0, select(0.095, -0.0, h.mat == 3u && h.tag.y > 0.55 && h.tag.y < 0.65), lost(k) > 0.5); }
+    case 1u, 3u: { if (h.mat == 3u && h.tag.y > 0.25 && h.tag.y < 0.35) { return 0.0; } let k = skin(h, p); if (k.uv.z == 2.0) { return 0.018 * fbm(p * 1.1, 2); } var m = 0.030 * gn(p * 0.55) + 0.010 * gn(p * 1.9);
+      if (h.mat == 1u) { let x = k.uv.x / 3.9 + 0.35 * k.s; let i = floor(x); let t = smoothstep(0.0, 0.008, x - i); m += 0.014 * mix(h11(i - 1.0 + k.s * 90.0), h11(i + k.s * 90.0), t); } // each length of centring set by eye
+      if (h.mat == 3u && h.tag.y > 0.55 && h.tag.y < 0.65) { return m; } let d = h.d + m; let e = pocket(k); return max(d, min(d + 0.095, e)) - h.d; }
     case 2u: { return 0.018 * gn(p * 0.9) + 0.008 * gn(p * 2.7); }
     case 4u: { return 0.022 * gn(p * 0.8) + 0.008 * gn(p * 2.3); }
     case 5u: { let t = 1.0 - smoothstep(0.1, 0.3, h.lp.y); let bed = floor(p.y / 0.31 + 0.35 * gn(vec3f(p.xz * 0.2, 3.0))); let ns = 0.085 * gn(p * vec3f(0.8, 1.1, 0.8)) + 0.05 * gn(p * vec3f(2.3, 2.9, 2.3)) + 0.022 * ridged(p * 3.3, 2) + 0.030 * (h11(bed) - 0.5); let tidy = select(1.0, 0.42, h.dim.x < 1.05); return mix(ns * tidy, 0.028 * fbm(p * 1.4, 3), t); }
@@ -108,8 +114,8 @@ fn scene_macro(p: vec3f, h: Hit) -> f32 {
 fn pick(p: vec3f, n: vec3f, s: f32) -> f32 { // rows of short slanting strokes, one man's arm wide, the next row the other way
   let t = normalize(vec3f(-n.z, 0.0, n.x) + vec3f(1e-4)); let x = vec2f(dot(p, t), p.y) + 0.02 * vec2f(gn(p * 5.0), gn(p * 5.0 + 9.0)); let v = x.y / 0.145 + 0.25 * gn(vec3f(x.x * 0.9, x.y, s)); let row = floor(v); let sl = select(-0.55, 0.65, h12(vec2f(row, s)) > 0.45) * (0.7 + 0.6 * h12(vec2f(row, s + 2.0))); let k = (x.x + sl * (v - row) * 0.145) / 0.027; let i = floor(k); let r = h33(vec3f(i, row, s)); let f = abs(fract(k) - 0.5 - (r.x - 0.5) * 0.4); return -(0.0035 + 0.005 * r.y) * smoothstep(0.24, 0.02, f) * smoothstep(0.0, 0.2, v - row) * smoothstep(1.0, 0.75 - 0.3 * r.z, v - row) * step(0.12, r.z);
 }
-fn rockh(p: vec3f, n: vec3f, s: f32) -> f32 { let w = smoothstep(0.75, 0.45, abs(n.y)); let tool = smoothstep(-0.18, 0.15, gn(p * 0.8 + 3.0)); return 0.0045 * fbm(p * 13.0, 4) + 0.0013 * gn(p * 95.0) - 0.004 * smoothstep(0.34, 0.6, gn(p * 33.0)) + w * tool * pick(p, n, s) - 0.012 * smoothstep(0.035, 0.0, abs(gn(p * vec3f(0.7, 1.9, 0.7) + 5.0))) * smoothstep(0.0, 0.3, gn(p * 0.5)); }
-fn earthh(p: vec3f) -> f32 { let c = cells(p * vec3f(24.0, 24.0, 24.0)); let g = smoothstep(0.42, 0.2, c.x) * step(0.66, c.z); return 0.005 * fbm(p * 7.0, 4) + 0.0055 * g + 0.0014 * gn(p * 150.0); }
+fn rockh(p: vec3f, n: vec3f, s: f32) -> f32 { let w = smoothstep(0.75, 0.45, abs(n.y)); let tool = smoothstep(-0.18, 0.15, gn(p * 0.8 + 3.0)); return 0.0045 * fbm(p * 13.0, 4) + - 0.004 * smoothstep(0.34, 0.6, gn(p * 33.0)) + w * tool * pick(p, n, s) - 0.012 * smoothstep(0.035, 0.0, abs(gn(p * vec3f(0.7, 1.9, 0.7) + 5.0))) * smoothstep(0.0, 0.3, gn(p * 0.5)); }
+fn earthh(p: vec3f) -> f32 { let c = cells(p * vec3f(24.0, 24.0, 24.0)); let g = smoothstep(0.42, 0.2, c.x) * step(0.66, c.z); return 0.005 * fbm(p * 7.0, 4) + 0.0055 * g ; }
 fn siltf(p: vec3f, n: vec3f, hw: f32) -> f32 { return smoothstep(0.5, 0.92, n.y) * smoothstep(-0.28, 0.12, fbm(p * 1.6 + 2.0, 4)); }
 fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
   let s = sd01(h.seed);
@@ -120,11 +126,11 @@ fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
     case 5u: { return mix(rockh(p, n, s), earthh(p), smoothstep(0.72, 0.9, n.y)); }
     case 6u: { let j = abs(fract((h.tag.y + h.lp.y) / 2.44) - 0.5) * 2.44; let g = select(smoothstep(0.011, 0.007, 1.22 - j), 0.0, h.tag.x < -50.0); let seam = smoothstep(0.004, 0.001, abs(abs(h.lp.x) - 0.35 * h.dim.x)) * 0.0016; return -0.016 * g + 0.0006 * fbm(p * 40.0, 3) + seam - 0.0022 * smoothstep(0.52, 0.62, gn(p * 70.0)) - 0.003 * smoothstep(0.3, 0.5, fbm(p * 5.0, 5)) - 0.004 * smoothstep(0.006, 0.0, abs(gn(p * 1.1) + 0.02 * gn(p * 12.0))) * smoothstep(0.1, 0.3, gn(p * 0.6 + 8.0)); }
     case 7u: { let r = smoothstep(-0.2, 0.3, fbm(p * 9.0, 4)); var x = r * (0.0016 * fbm(p * 60.0, 4) + 0.0010 * ridged(p * 33.0, 3)) - 0.0014 * r * smoothstep(0.2, 0.3, fbm(p * 24.0, 3)); if (h.tag.x == 7.0) { x += 0.003 * abs(fract(h.lp.y / 0.012) - 0.5); } return x; }
-    case 8u: { let c = cells(p * 21.0); return 0.0035 * fbm(p * 9.0, 4) + 0.006 * smoothstep(0.42, 0.2, c.x) * step(0.80, c.z) + 0.0012 * gn(p * 160.0) + 0.0035 * sin(p.x * 34.0 + p.z * 27.0 + 6.0 * gn(p * 2.3)) * smoothstep(0.0, 0.3, gn(p * 1.1)); }
-    case 9u: { let b = drystone(h); return mix(-0.014, 0.0035 * fbm(p * 19.0, 4) + 0.006 * (b.id2 - 0.5) + 0.001 * gn(p * 110.0), smoothstep(-0.004, 0.010, b.e + 0.005 * gn(p * 21.0))); }
-    case 32u: { return 0.0004 * fbm(p * vec3f(130.0), 3) - 0.0008 * smoothstep(0.38, 0.6, gn(p * 170.0)) - 0.0014 * smoothstep(0.18, 0.3, fbm(p * 26.0 + s * 9.0, 3)); }
+    case 8u: { let c = cells(p * 21.0); return 0.0035 * fbm(p * 9.0, 4) + 0.006 * smoothstep(0.42, 0.2, c.x) * step(0.80, c.z) + 0.0035 * sin(p.x * 34.0 + p.z * 27.0 + 6.0 * gn(p * 2.3)) * smoothstep(0.0, 0.3, gn(p * 1.1)); }
+    case 9u: { let b = drystone(h); return mix(-0.014, 0.0035 * fbm(p * 19.0, 4) + 0.006 * (b.id2 - 0.5), smoothstep(-0.004, 0.010, b.e + 0.005 * gn(p * 21.0))); }
+    case 32u: { return 0.0005 * gn(p * 60.0) - 0.0014 * smoothstep(0.18, 0.3, fbm(p * 26.0 + s * 9.0, 3)); }
     case 11u, 12u: { let q = skullq(h); return skullh(q.xyz, p, s); }
-    case 13u: { let o = ossuary(h); if (o.sk > 0.5) { return skullh(o.sq, p, o.ss); } let brk = step(0.86, o.id) * smoothstep(0.017, 0.012, length(o.c)); return 0.0009 * fbm(p * 90.0, 3) - 0.0012 * smoothstep(0.36, 0.6, gn(p * 160.0)) - 0.016 * brk; }
+    case 13u: { let o = ossuary(h); if (o.sk > 0.5) { return skullh(o.sq, p, o.ss); } let brk = step(0.86, o.id) * smoothstep(0.017, 0.012, length(o.c)); return 0.0010 * fbm(p * 50.0, 2) - 0.016 * brk; }
     case 15u: { return rockh(p, n, s) * 0.55 + select(0.0, -0.0045 * script(h.lp.xy), h.tag.x == 3.0); }
     case 16u: { return 0.0004 * gn(p * 90.0); } case 17u: { return 0.0009 * fbm(p * 90.0, 3); }
     case 19u: { return select(0.00008 * gn(p * vec3f(30.0, 400.0, 30.0)), 0.0005 * fbm(p * 60.0, 3), h.tag.y > 0.5); }
@@ -152,7 +158,7 @@ fn rockcol(p: vec3f, n: vec3f, s: f32) -> vec3f { let bed = 0.5 + 0.5 * gn(vec3f
 fn bonecol(p: vec3f, id: f32) -> vec3f { var a = mix(srgb(vec3f(0.56, 0.455, 0.31)), srgb(vec3f(0.42, 0.315, 0.205)), id); a = mix(a, srgb(vec3f(0.65, 0.58, 0.455)), smoothstep(0.62, 0.95, fract(id * 5.7)) * 0.75); a *= 0.84 + 0.5 * fbm(p * 17.0, 4) + 0.12 * gn(p * 120.0); a = mix(a, srgb(vec3f(0.235, 0.19, 0.14)), smoothstep(0.08, 0.42, fbm(p * 7.0 + id * 30.0, 4)) * 0.65); return a; }
 fn rust(p: vec3f, n: vec3f, h: Hit, c: Ctx) -> Mat { let r = smoothstep(-0.32, 0.10, fbm(p * 8.0, 4)); let o = fbm(p * 42.0, 4); var a = mix(srgb(vec3f(0.255, 0.155, 0.11)), srgb(vec3f(0.455, 0.265, 0.145)), sat(0.45 + 1.3 * o)); a = mix(a, srgb(vec3f(0.17, 0.135, 0.12)), smoothstep(0.0, 0.4, fbm(p * 19.0 + 9.0, 3)) * 0.7); let pa = srgb(vec3f(0.20, 0.215, 0.205)); var m = mat0(mix(pa, a, r), mix(0.5, 0.92, r)); m.albedo = mix(m.albedo, srgb(vec3f(0.33, 0.30, 0.25)), smoothstep(0.55, 0.95, n.y) * 0.45); return wetten(m, 0.45 * damp(p)); }
 fn masonry(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx, k: Skin) -> Mat {
-  let b = k.b; let e = b.e + 0.0016 * gn(p * 75.0) + 0.0011 * gn(p * 170.0); let ag2 = fbm(p * 2.4 + 31.0, 3); let br = smoothstep(0.0, 0.0035, e); let los = lost(k); var col = brickcol(b, k.s, p); let sp = smoothstep(0.02, 0.10, gn(vec3f(b.c * 9.0, b.id2 * 70.0)) + (b.id2 - 0.80) * 2.6 + 0.35 * fbm(p * 1.3 + 11.0, 3)); col = mix(col, srgb(vec3f(0.565, 0.33, 0.23)) * (0.75 + 0.6 * fbm(p * 33.0, 3)), sp * 0.6);
+  let b = k.b; let e = b.e + 0.0018 * gn(p * 62.0); let ag2 = fbm(p * 2.4 + 31.0, 3); let br = smoothstep(0.0, 0.0035, e); let los = lost(k); var col = brickcol(b, k.s, p); let sp = smoothstep(0.02, 0.10, gn(vec3f(b.c * 9.0, b.id2 * 70.0)) + (b.id2 - 0.80) * 2.6 + 0.35 * fbm(p * 1.3 + 11.0, 3)); col = mix(col, srgb(vec3f(0.565, 0.33, 0.23)) * (0.75 + 0.6 * fbm(p * 33.0, 3)), sp * 0.6);
   var mo = mix(srgb(vec3f(0.50, 0.465, 0.40)), srgb(vec3f(0.36, 0.325, 0.275)), sat(0.5 + 1.4 * fbm(p * 3.0, 4))); mo *= 0.8 + 0.5 * gn(p * 90.0) + 0.3 * gn(p * 260.0); mo = mix(mo, srgb(vec3f(0.55, 0.55, 0.53)), smoothstep(0.24, 0.32, fbm(p * 0.9 + 53.0, 3)) * 0.7); var a = mix(mo, col, br); a = mix(a, mo, smoothstep(0.29, 0.40, ag2) * 0.88);
   if (los > 0.5) { a = mix(mo * 0.75, srgb(vec3f(0.40, 0.25, 0.195)) * (0.7 + 0.5 * gn(p * 30.0)), smoothstep(-0.1, 0.25, fbm(p * 9.0, 3))); }
   // what a century leaves: grey-brown film, soot under the crown, lime where water has come through, rust weeping
