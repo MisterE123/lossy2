@@ -8,20 +8,25 @@ struct U { eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, res: vec4u, torch: v
 @group(0) @binding(5) var<storage, read> waters: array<Water>;
 @group(0) @binding(6) var<storage, read_write> acc: array<vec4f>;
 const CS = 2.0;
+var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
+fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
 fn map(p: vec3f) -> Hit {
+  based = false; var grown = false;
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (u.dim.w == 1u) { h.d = -50.0; } var win = -1;
   let c = vec3i(floor(p / CS)) - u.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(u.dim.xyz))) { return h; }
   let cv = cellv[u32(c.x) + u.dim.x * (u32(c.y) + u.dim.y * u32(c.z))];
   for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
-    if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d) || (op == 1u && -bd < h.d) || op == 2u)) { continue; }
+    if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
     let e = sdPrim(prims[k], p);
-    if (op == 0u) { if (e < h.d) { win = i32(k); } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
+    // solids of layer 4 and up are set on the finished surface: what lies under them is shaped first, so that no hollow opens round their feet
+    if (!grown && prims[k].layer >= 4u) { grown = true; if (win >= 0 && abs(h.d) < 0.5) { h.d += scene_macro(p, local(hitOf(h.d, win), p)); based = true; } }
+    if (op == 0u) { if (e < h.d) { win = i32(k); based = false; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = false; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;
 }
 fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < u.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
-fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
-fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let l = local(h, p); return h.d + scene_macro(p, l) - scene_micro(p, n, l); }
+fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5 && !based) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
+fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let b = based; let l = local(h, p); return h.d + select(scene_macro(p, l), 0.0, b) - scene_micro(p, n, l); }
 fn gradc(p: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e) + vec3f(1e-9)); }
 fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * fine(p + k.xyy * e, n) + k.yyx * fine(p + k.yyx * e, n) + k.yxy * fine(p + k.yxy * e, n) + k.xxx * fine(p + k.xxx * e, n) + vec3f(1e-9)); }
 var<private> rs: vec3u;
