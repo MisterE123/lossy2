@@ -9,7 +9,7 @@ pub struct Sewers;
 // materials: shaders/sewers.wgsl uses the same numbers
 const BRICK: u32 = 1; const INVERT: u32 = 2; const BRICKBOX: u32 = 3; const ASHLAR: u32 = 4; const ROCK: u32 = 5; const CONC: u32 = 6; const IRON: u32 = 7; const SILT: u32 = 8; const DRY: u32 = 9;
 const SKULLC: u32 = 11; const SKULLF: u32 = 12; const OSS: u32 = 13; const PLASTER: u32 = 14; const STONE: u32 = 15; const CALC: u32 = 16; const ROOT: u32 = 17; const BRASS: u32 = 19;
-const ENAMEL: u32 = 20; const WAX: u32 = 21; const FLAME: u32 = 22; const SKY: u32 = 23; const FALL: u32 = 24; const RAG: u32 = 25; const STEP: u32 = 26; const PAINT: u32 = 27; const LBRICK: u32 = 28; const CLAY: u32 = 29; const RING: u32 = 30; const EMBER: u32 = 31; const LBONE: u32 = 32;
+const ENAMEL: u32 = 20; const WAX: u32 = 21; const FLAME: u32 = 22; const SKY: u32 = 23; const FALL: u32 = 24; const RAG: u32 = 25; const STEP: u32 = 26; const PAINT: u32 = 27; const LBRICK: u32 = 28; const CLAY: u32 = 29; const RING: u32 = 30; const EMBER: u32 = 31; const LBONE: u32 = 32; const SRING: u32 = 33;
 
 const GS: f32 = 34.0; const MS: f32 = 78.0; const GQ: f32 = 19.0; const MQ: f32 = 44.0;
 /// water stands this far below the walking level everywhere round one site
@@ -111,7 +111,7 @@ fn root_mass(o: &mut Plan, c: Vec3, key: u32) { let mut r = Rng::new(&[key, 81])
 fn straws(o: &mut Plan, c: Vec3, u: Vec3, key: u32) { let mut r = Rng::new(&[key, 82]); for _ in 0..r.int(4, 9) { let a = c + u * r.range(-0.6, 0.6) + side(u) * r.about(0.0, 0.03) + Vec3::Y * 0.05; let l = r.about(0.07, 0.07).abs() + 0.06; let t = r.range(0.0022, 0.0055); o.add(Prim::rod(a, a - Vec3::Y * l, t * 2.2, t).mat(CALC).seed(key).layer(3)); } }
 
 /// an arch that was closed: its ring still shows, the filling is another man's brick, set back a hand
-fn blocked(o: &mut Plan, c: Vec3, into: Vec3, key: u32, stone: bool) { let mut r = Rng::new(&[key, 83]); let q = yq(into); let hw = r.about(0.55, 0.12).clamp(0.35, 0.9); let sp = r.range(0.55, 1.15); let t = 0.225; let ri = hw * r.range(0.55, 1.0); let deep = r.range(0.03, 0.2); o.add(raw(Prim::vault(c - Vec3::Y * 0.05, q, hw + t, sp + 0.05, ri + t, 0.022).mat(if stone { ASHLAR } else { RING }).seed(key), t)); o.add(raw(Prim::vault(c + into * (deep - 0.4), q, hw, sp, ri, 0.4).mat(BRICK).seed(key ^ 21).carve().layer(2), 0.0)); if r.chance(0.3) { rubble(o, c - into * 0.35 + Vec3::Y * 0.01, 0.4, 5, 0.05, LBRICK, key); } }
+fn blocked(o: &mut Plan, c: Vec3, into: Vec3, key: u32, stone: bool) { let mut r = Rng::new(&[key, 83]); let q = yq(into); let hw = r.about(0.55, 0.12).clamp(0.35, 0.9); let sp = r.range(0.55, 1.15); let t = 0.225; let ri = hw * r.range(0.55, 1.0); let deep = r.range(0.03, 0.2); o.add(raw(Prim::vault(c - Vec3::Y * 0.05, q, hw + t, sp + 0.05, ri + t, 0.03 + 0.02 * r.f()).mat(if stone { SRING } else { RING }).seed(key), t).blend(0.035)); o.add(raw(Prim::vault(c + into * (deep - 0.4), q, hw, sp, ri, 0.4).mat(BRICK).seed(key ^ 21).carve().layer(2), 0.0)); if r.chance(0.3) { rubble(o, c - into * 0.35 + Vec3::Y * 0.01, 0.4, 5, 0.05, LBRICK, key); } }
 /// what stands, hangs and lies along a sewer
 fn dress_sewer(o: &mut Plan, a: &Aabb, w: &Way) {
     let mut r = Rng::new(&[w.key, 21]); let l = w.len(); let in_a = |p: Vec3, m: f32| a.grow(m).has(p);
@@ -162,7 +162,7 @@ fn bone_wall(o: &mut Plan, foot: Vec3, q: Quat, hl: f32, h: f32, hd: f32, key: u
 fn mouth(o: &mut Plan, w: &Way, site: u32, rooms: &[Prim], key: u32) -> Option<f32> {
     let mut s = 0.5; while s < 20.0 && s < w.len() * 0.5 { let (p, _) = w.from(site, s); if rooms.iter().all(|c| sdf::prim(c, p + Vec3::Y * 1.0) > 0.0) { break; } s += 0.2; } if s >= 20.0 || s >= w.len() * 0.5 || w.on_flight(if w.a == site { s } else { w.len() - s }, 1.2) { return None; }
     let (p, d) = w.from(site, s); let q = yq(d); let t = 0.225 + 0.11 * (key % 2) as f32; if w.k == K::Pipe { let c = p + Vec3::Y * (w.w - w.inv); o.add(Prim::pipe(c - d * 0.32, c + d * 0.5, w.w + 0.13, w.w, 0.012).mat(CONC).seed(key).tag(p.y - WL, 0.0)); return Some(s); }
-    o.add(raw(Prim::vault(p - d * 0.05 - Vec3::Y * 0.05, q, w.w + t, w.sp + 0.05, w.ri + t, 0.34).mat(if w.k == K::Culvert || w.k == K::Lined { ASHLAR } else { RING }).seed(key), t)); o.add(raw(Prim::vault(p, q, w.w, w.sp, w.ri, 0.8).mat(BRICK).seed(w.key).carve().layer(2), s)); Some(s)
+    o.add(raw(Prim::vault(p - d * 0.05 - Vec3::Y * 0.05, q, w.w + t, w.sp + 0.05, w.ri + t, 0.34).mat(if w.k == K::Culvert || w.k == K::Lined { SRING } else { RING }).seed(key), t)); o.add(raw(Prim::vault(p, q, w.w, w.sp, w.ri, 0.8).mat(BRICK).seed(w.key).carve().layer(2), s)); Some(s)
 }
 /// a hole to the street: a brick shaft, bars, and whatever grey day there is
 fn grating(o: &mut Plan, c: Vec3, y0: f32, top: f32, key: u32) {
@@ -258,7 +258,7 @@ fn mains(o: &mut Plan, seed: u32, a: &Aabb) { let s = sites(hash(&[seed, 5003]),
 
 impl Scene for Sewers {
     fn id(&self) -> &'static str { "sewers" } fn title(&self) -> &'static str { "The Undercity" } fn shader(&self) -> &'static str { "sewers.wgsl" }
-    fn env(&self) -> Env { Env { ambient: 0.0015, fog: vec3(0.93, 0.95, 1.0), fog_density: 0.016, torch: vec3(1.0, 0.92, 0.80), ..Env::default() } }
+    fn env(&self) -> Env { Env { ambient: 0.0015, fog: vec3(0.93, 0.95, 1.0), fog_density: 0.009, torch: vec3(1.0, 0.92, 0.80), ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); (v[0].1, v[0].2) }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
         let n = net(seed, a); for w in n.sw.iter().chain(&n.qw).chain(&n.cw) { if a.grow(1.0).hits(w.lo, w.hi) { hollow(o, a, w); match w.k { K::Link => {} K::Quarry | K::Lined | K::Loculi | K::Ossuary => dress_quarry(o, a, w), _ => dress_sewer(o, a, w) } } }
@@ -268,7 +268,7 @@ impl Scene for Sewers {
     }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> {
         let mut v = vec![]; let look = |d: Vec3| (-d.x).atan2(-d.z); let n = net(seed, &Aabb::around(Vec3::ZERO, vec3(130.0, 20.0, 130.0))); let far = net(seed, &Aabb::around(vec3(500.0, 0.0, -300.0), vec3(90.0, 20.0, 90.0)));
-        let eye = |w: &Way, s: f32| { let (p, d) = w.at(s); (p + Vec3::Y * (1.62 - if w.k == K::Collector || !w.wet() { 0.0 } else { w.inv - 0.05 }) + if w.k == K::Collector { side(d) * w.w * 0.76 } else { Vec3::ZERO }, d) };
+        let eye = |w: &Way, s: f32| { let (p, d) = w.at(s); (p + Vec3::Y * (1.62 - if w.k == K::Collector || !w.wet() { 0.0 } else { w.inv - 0.05 }) + if w.k == K::Collector { side(d) * w.w * 0.6 } else { Vec3::ZERO }, d) };
         for (nm, net, k, f) in [("collector", &n, K::Collector, 0.25f32), ("egg", &n, K::Egg, 0.3), ("barrel", &n, K::Barrel, 0.3), ("culvert", &n, K::Culvert, 0.3), ("pipe", &n, K::Pipe, 0.25), ("quarry", &n, K::Quarry, 0.4), ("lined", &n, K::Lined, 0.4), ("loculi", &n, K::Loculi, 0.35), ("ossuary", &n, K::Ossuary, 0.35), ("far-collector", &far, K::Collector, 0.7), ("far-egg", &far, K::Egg, 0.7), ("far-ossuary", &far, K::Ossuary, 0.6), ("far-loculi", &far, K::Loculi, 0.6)] {
             let c = if nm.starts_with("far") { vec3(500.0, 0.0, -300.0) } else { Vec3::ZERO }; let ws = if matches!(k, K::Quarry | K::Lined | K::Loculi | K::Ossuary) { &net.qw } else { &net.sw }; let Some(w) = ws.iter().filter(|w| w.k == k).min_by(|x, y| flat(x.p[0] - c).length().total_cmp(&flat(y.p[0] - c).length()).then(x.key.cmp(&y.key))) else { continue }; let s = w.len() * f; let (p, d) = eye(w, s); v.push((nm.into(), p, look(d), -0.06));
             if ["egg", "collector", "ossuary", "loculi", "lined"].contains(&nm) { let sd = side(d); let x = if nm == "collector" { p + sd * (w.w * 0.24 - 0.7) } else { p + sd * (if nm == "ossuary" { w.w - 0.36 } else { w.w } - 0.75).max(-0.3) }; v.push((format!("{nm}-close"), x, look((sd + d * 0.25).normalize()), if nm == "egg" { -0.1 } else { -0.25 })); } if nm == "egg" || nm == "collector" { v.push((format!("{nm}-up"), p, look(d), 0.75)); v.push((format!("{nm}-floor"), p, look(d), -0.85)); } if let Some((i, _)) = w.flight { if nm == "collector" || nm == "egg" { let up = w.p[i].y > w.p[i + 1].y; let (s, sg) = if up { (w.s[i + 1] + 3.0, -1.0) } else { (w.s[i] - 3.0, 1.0) }; let (p, d) = eye(w, s); v.push((format!("{nm}-steps"), p, look(d * sg), 0.05)); } } }
