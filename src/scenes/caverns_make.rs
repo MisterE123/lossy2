@@ -70,7 +70,8 @@ fn eats(rock: u32) -> f32 { [1.0, 1.10, 0.84, 1.10, 1.28, 0.95, 1.10, 1.0, 0.92,
 fn make_edge(a: Node, b: Node, seed: u32, flow: f32) -> Edge {
     let key = hash(&[a.key, b.key, 5]); let mut r = Rng::new(&[seed, key]); let ramp = a.net != b.net; let tight = a.room == Room::Jewel || b.room == Room::Jewel; let vast = a.room == Room::Giant || b.room == Room::Giant; let u = r.f(); let mid = (a.p + b.p) * 0.5; let k = prov(seed, mid).0.kind;
     let way = if ramp { Way::Ramp } else if k == Prov::Lava { Way::Lava } else if tight { Way::Crawl } else if vast { if u < 0.4 { Way::Trunk } else if u < 0.75 { Way::Keyhole } else { Way::Crawl } } else { way_of(k, a.net, flow, strata::strata(mid + Vec3::Y * 1.2).rock, u) };
-    let (w, sq, sd, step, lo, hi) = build(way, k, flow, &mut r); let d = b.p - a.p; let l = flat(d).length(); let dir = flat(d) / l; let side = dir.cross(Vec3::Y); let n = ((l / (step * r.range(0.8, 1.25))) as usize).clamp(3, 16); let (fa, fb) = ((a.r * 1.25).min(l * 0.42), (b.r * 1.25).min(l * 0.42));
+    let (w, sq, sd, step, lo, hi) = build(way, k, flow, &mut r); let sq = if way == Way::Canyon { sq.min(5.6 / w) } else { sq }; // no canyon saws its way up into the storey above
+    let d = b.p - a.p; let l = flat(d).length(); let dir = flat(d) / l; let side = dir.cross(Vec3::Y); let n = ((l / (step * r.range(0.8, 1.25))) as usize).clamp(3, 16); let (fa, fb) = ((a.r * 1.25).min(l * 0.42), (b.r * 1.25).min(l * 0.42));
     // where cracks lead the water it runs along one, then steps over to the other family: the line is a stair of the two directions
     let det = J1.x * J2.z - J1.z * J2.x; let (g, f) = ((d.x * J2.z - d.z * J2.x) / det, (J1.x * d.z - J1.z * d.x) / det); let steps = if l > 30.0 { 3 } else { 2 }; let mut cor = vec![Vec3::ZERO]; let first = r.chance(0.5); let (mut sa, mut sb) = (0.0, 0.0); for i in 0..steps { let (ta, tb) = if i == steps - 1 { (1.0 - sa, 1.0 - sb) } else { (r.range(0.7, 1.3) / steps as f32, r.range(0.7, 1.3) / steps as f32) }; sa += ta; sb += tb; let c = *cor.last().unwrap(); let (p, q) = (J1 * g * ta, J2 * f * tb); if first { cor.push(c + p); cor.push(c + p + q); } else { cor.push(c + q); cor.push(c + q + p); } }
     let total: f32 = cor.windows(2).map(|q| q[0].distance(q[1])).sum(); let zig = |t: f32| { let mut s = t * total; for q in cor.windows(2) { let e = q[0].distance(q[1]); if s <= e { return q[0].lerp(q[1], s / e.max(0.01)); } s -= e; } *cor.last().unwrap() }; let jointed = if ramp || vast { 0.0 } else { (match way { Way::Slot => 0.95, Way::Canyon => 0.35, Way::Trunk => 0.25, Way::Tube | Way::Keyhole | Way::Crawl => 0.4, _ => 0.1f32 }) * if total > l * 1.5 { 0.4 } else { 1.0 } };
@@ -91,7 +92,7 @@ fn crack(p: Vec3, key: u32, net: u8, seed: u32, k: Prov) -> Edge {
 
 /// void with a level bed of sediment: a chamber lobe standing on floor point p
 fn lobe(o: &mut Vec<Prim>, p: Vec3, rx: f32, rz: f32, h: f32, yaw: f32, mat: u32, bed: u32) {
-    let b = h * 0.62; o.push(Prim::ellipsoid(p + Vec3::Y * (h - b), yawq(yaw), vec3(rx, b, rz)).mat(mat).carve().blend(0.7)); let ty = h * 0.15 + 0.45; o.push(Prim::ellipsoid(p - Vec3::Y * ty, yawq(yaw), vec3(rx * 1.4, ty, rz * 1.4)).mat(bed).layer(L_FILL).blend(0.35));
+    let b = h * 0.62; o.push(Prim::ellipsoid(p + Vec3::Y * (h - b), yawq(yaw), vec3(rx, b, rz)).mat(mat).carve().blend(0.7)); let ty = (h * 0.15 + 0.45).min(1.25); o.push(Prim::ellipsoid(p - Vec3::Y * ty, yawq(yaw), vec3(rx * 1.4, ty, rz * 1.4)).mat(bed).layer(L_FILL).blend(0.35));
 }
 fn body_node(n: &Node, ways: &[Vec3], o: &mut Plan) {
     let mut r = Rng::new(&[n.key, 21]); let rm = rockmat(n.prov); let v = &mut o.prims;
