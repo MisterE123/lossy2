@@ -229,7 +229,7 @@ fn trace(o: &mut Plan, t: &Trace) {
 impl Scene for Beach {
     fn id(&self) -> &'static str { "beach" } fn title(&self) -> &'static str { "The Shore" } fn shader(&self) -> &'static str { "beach.wgsl" }
     fn env(&self) -> Env { Env { solid: false, fog: Vec3::ONE, fog_density: 0.0115, haze: Vec3::splat(1.0), torch_power: 4.0, ..Env::default() } }
-    fn spawn(&self, seed: u32) -> (Vec3, f32) { let p = on_beach(seed, 236.0, 0.0, 9.5); let i = inward(p); let d = i.cross(Vec3::Y) - i * 0.55; (p, (-d.x).atan2(-d.z)) }
+    fn spawn(&self, seed: u32) -> (Vec3, f32) { let p = on_beach(seed, 318.0, 0.0, 5.5); let i = inward(p); let d = i.cross(Vec3::Y) - i * 0.30; (p, (-d.x).atan2(-d.z)) }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
         let mut sun = Light::sun(vec3(-0.40, -0.44, 0.80), 0.07, vec3(6.6, 5.2, 3.5)); sun.reach = 1e9; o.lights.push(sun); // the engine only bakes light into pieces within reach of the lamp, and a sun stands at the origin
         ground(a, o); waters(a, o); rocks(seed, a, o); shore(seed, a, o); plants(seed, a, o); for t in traces(seed, &a.grow(26.0)) { trace(o, &t); }
