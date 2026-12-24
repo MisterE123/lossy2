@@ -56,7 +56,7 @@ fn joint(p: vec3f, w1: f32, w2: f32, w3: f32, on: f32, m: f32) -> vec3f {
 }
 fn tone(x: f32) -> f32 { return h33(vec3f(floor(x * 971.0), 7.0, 3.0)).x; }
 fn skinR(p: vec3f, h: Hit) -> f32 { let r = length(h.lp / h.dim); return r; }
-fn skinK(p: vec3f, h: Hit, a: f32, b: f32) -> f32 { return smoothstep(1.0, 0.72, length(h.lp / h.dim)) * sat(h.tag.x * smoothstep(1.0, 0.45, length(h.lp / h.dim) + 0.34 * a + 0.16 * b) * 1.3); }
+fn skinK(p: vec3f, h: Hit, a: f32, b: f32) -> f32 { return smoothstep(1.0, 0.72, length(h.lp / h.dim)) * sat((h.tag.x - 2.0 * floor(h.tag.x * 0.5)) * smoothstep(1.0, 0.45, length(h.lp / h.dim) + 0.34 * a + 0.16 * b) * 1.3); }
 // a boot sole in its own frame: x = how surely inside the print, y = the rim it pushed up
 fn boot(h: Hit) -> vec2f { let z = h.lp.z; let w = 0.043 + 0.010 * smoothstep(-0.02, 0.07, z) - 0.006 * smoothstep(-0.04, -0.02, z) * smoothstep(0.02, 0.0, z); let k = vec2f(h.lp.x - 0.012 * h.tag.y * smoothstep(-0.05, 0.12, z), max(abs(z + 0.0) - 0.095, 0.0)); let d = length(vec2f(k.x, k.y)) - w; return vec2f(smoothstep(0.004, -0.004, d), smoothstep(0.0, 0.006, d) * smoothstep(0.03, 0.008, d)); }
 // cells() of the toolbox, but the border (y) only where it is wanted: twice as cheap without
@@ -114,7 +114,7 @@ const PITS = array<f32, 18>(0.25, -0.7, -0.55, -0.9, -0.4, 0.0, 0.1, 0.1, 0.35, 
 const ROUG = array<f32, 18>(1.0, 0.45, 0.9, 0.40, 0.35, 0.8, 0.55, 0.6, 0.9, 0.5, 0.7, 0.45, 0.35, 0.6, 0.55, 0.16, 0.7, 0.10);
 var<private> LYU: vec3f; var<private> LYH: vec3f; var<private> LYR: f32; var<private> LYP: f32; var<private> FLT: f32; // FLT: 0 on roofs and floors, which follow one bed and are not ruled with the lines of many
 const LAMT = array<f32, 18>(0.03, 0.014, 0.02, 0.007, 0.010, 0.02, 0.009, 0.03, 0.05, 0.05, 0.012, 0.02, 0.008, 0.03, 0.022, 0.085, 0.05, 0.05);
-fn look(p: vec3f, h: Hit, w1: f32, w2: f32) { Q += 0.022 * w1 + 0.009 * w2; if (h.mat == 20u || h.mat == 5u) { Q = h.lp.y + f32(h.seed % 997u) * 3.1 + 0.02 * w1; } LYR = relief(Q); if (h.mat >= 24u && h.mat <= 27u && (h.mat == 27u || 0.5 + 0.9 * w1 + 0.25 * w2 < 2.0 * h.tag.y || h.tag.x > 0.5)) { LYB.rock = h.mat - 10u; } let n = max(1.0, floor(SUBN[LYB.rock] * (0.55 + 0.9 * LYB.h) + 0.5)); LYU = split(Q, LYB.lo, LYB.hi, n, LYB.m * 11.0 + LYB.b * 3.0 + 2.0); LYH = cp(vec3f(LYB.m * 9.0 + LYB.b, LYU.x, 50.0)); LYP = smoothstep(-0.05, 0.20, B[2] + 0.35 * PITS[LYB.rock]); }
+fn look(p: vec3f, h: Hit, w1: f32, w2: f32) { Q += 0.022 * w1 + 0.009 * w2; if (h.mat == 20u || h.mat == 5u) { Q = h.lp.y + f32(h.seed % 997u) * 3.1 + 0.02 * w1; } LYR = relief(Q); if (h.mat >= 24u && h.mat <= 27u && (h.mat == 27u || 0.5 + 0.9 * w1 + 0.25 * w2 < 2.0 * h.tag.y || h.tag.x > 0.5)) { LYB.rock = h.mat - 10u; } if (h.mat == 9u && h.tag.x >= 2.0) { LYB.rock = select(15u, 14u, h.tag.x >= 4.0); } let n = max(1.0, floor(SUBN[LYB.rock] * (0.55 + 0.9 * LYB.h) + 0.5)); LYU = split(Q, LYB.lo, LYB.hi, n, LYB.m * 11.0 + LYB.b * 3.0 + 2.0); LYH = cp(vec3f(LYB.m * 9.0 + LYB.b, LYU.x, 50.0)); LYP = smoothstep(-0.05, 0.20, B[2] + 0.35 * PITS[LYB.rock]); }
 // flint: lumps strung along one level of the bed, here and there run together into a band. > 0 inside, about 0..1
 fn flint(p: vec3f, w1: f32, w2: f32) -> f32 { if (LYB.rock != 5u || LYH.y < 0.30) { return -1.0; } let mid = mix(LYU.y, LYU.z, 0.35 + 0.3 * LYH.z); let y = Q - mid + 0.010 * w1; if (LYH.y > 0.86) { return 1.0 - abs(y) / (0.018 + 0.016 * sat(0.5 + w1)); }
   let u = vec2f(p.x * 0.83 + p.z * 0.56, p.z * 0.83 - p.x * 0.56) / 0.27; let c = floor(u); let r = cp(vec3f(c, LYB.m * 5.0 + LYB.b + LYU.x * 13.0)); if (r.x > 0.62) { return -1.0; } let r2 = cp(vec3f(c, 90.0 + LYU.x)); let l = (u - c - 0.5 - (vec2f(r.y, r.z) - 0.5) * 0.34) * 0.27; let k = length(vec3f(l.x / (0.030 + 0.062 * r2.x), y / (0.013 + 0.024 * r2.y), l.y / (0.030 + 0.062 * r2.z))); return 1.0 - k + 0.55 * w1 + 0.35 * w2; }
@@ -127,7 +127,7 @@ fn LYQ() -> f32 { return Q; }
 fn pebble(c: vec3f) -> f32 { let r = 0.40 + 0.22 * tone(c.z * 0.7); return min(1.0 - c.x * c.x / (r * r), c.y * 5.0) * step(0.10, tone(c.z * 0.93)) * PBE; }
 fn rich(c: f32) -> f32 { return 2.2 * smoothstep(0.35, 0.95, LYB.h) * smoothstep(0.0, 0.38, c); }
 fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
-  let id = f32(h.seed % 977u); let r = MIC_I[m]; if (m == 1u) { FT = fault(p); } let o = select(0.0, id * 0.37, m == 6u || m == 5u || m == 14u); for (var i = 0u; i < r.y; i++) { bank(MIC_T[r.x + i], i, p, h.lp, o); }
+  let id = f32(h.seed % 977u); let r = MIC_I[m]; if (m == 1u) { FT = fault(p); TT = table(p); } let o = select(0.0, id * 0.37, m == 6u || m == 5u || m == 14u); for (var i = 0u; i < r.y; i++) { bank(MIC_T[r.x + i], i, p, h.lp, o); }
   // two looks at scattered cells, each wherever this material needs it
   var c0 = p; var c1 = p; var nc = 0; let w = vec3f(B[2], B[3], B[2] - B[3]);
   if (m == 1u) { look(p, h, B[3], B[11]); FLT = (1.0 - smoothstep(0.72, 0.93, abs(n.y))) * step(f32(LYB.rock), 15.5); } let ph = LYP;
@@ -140,6 +140,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
     case 5u: { nc = 1; c0 = (h.lp + id * 0.37 + 0.07 * vec3f(B[0], B[5], B[1])) * vec3f(5.0, 8.0, 6.5); }
     default: {}
   }
+  var pop = 0.0; if (m == 1u && h.mat != 27u && LYB.rock < 14u) { let z = p.y - TT; pop = smoothstep(1.36, 1.46, z + 0.03 * B[4]) * smoothstep(2.7, 1.9, z + 0.3 * B[3]) * smoothstep(0.16, 0.34, B[14] + 0.12 * B[13]) * smoothstep(0.85, 0.5, abs(n.y)); if (pop > 0.02) { c1 = (p + 0.004 * vec3f(B[11], B[7], B[13])) / 0.019; } else if (LYB.rock == 2u && B[14] < -0.22) { c1 = (p + 0.012 * vec3f(B[11], B[4], B[13])) / 0.055; } }
   var c = array<vec3f, 2>(vec3f(0.5, 0.5, 0.5), vec3f(0.5, 0.5, 0.5)); for (var k = 0; k < nc; k++) { c[k] = cellsn(select(c1, c0, k == 0), select(54, 27, (m == 1u && ph > 0.5 && LYB.rock != 9u) || m == 5u || (k == 1 && (m == 3u || m == 20u)))); }
   switch (m) {
     case 1u: { let rk = LYB.rock; let gr = ROUG[rk]; let fz = smoothstep(0.02, 0.30, FT.y); var d = gr * (0.0050 * B[4] + 0.0034 * B[5]) + (0.35 + 0.65 * gr) * (0.0020 * B[6] + 0.0014 * B[7] + 0.0009 * B[8]) + 0.0006 * B[9];
@@ -155,6 +156,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
       let jq = step(f32(rk), 15.5); let j = jq * joint(p, B[3], B[10], B[11] + 0.8 * B[4], B[12], LYB.m); let jo = sat(1.2 * B[11] + 0.7); if (j.z > 0.70) { d += 0.0016 * smoothstep(0.0035 + 0.005 * j.y, 0.002, j.x) * fz; } else { d -= 0.018 * j.y * jo * smoothstep(0.002 + 0.013 * j.y * jo, 0.0, j.x + 0.002 * B[5]) + 0.010 * smoothstep(0.35, 0.8, jo) * smoothstep(0.10, 0.02, j.x + 0.03 * B[5]) * j.y; }
       // ground rock in a fault, and the skin of a slipped face
       if (FT.y < 0.40) { let k = smoothstep(0.38, 0.10, FT.y + 0.10 * B[13] + 0.06 * B[4]); d += k * (0.014 * (c[1].z - 0.5) * smoothstep(0.0, 0.2, c[1].y)) - 0.012 * smoothstep(0.03, 0.0, FT.y + 0.008 * B[4]); }
+      if (pop > 0.02) { let r1 = 0.36 + 0.2 * tone(c[1].z); d = mix(d, d * 0.8 + 0.0085 * sqrt(max(1.0 - c[1].x * c[1].x / (r1 * r1), 0.0)), pop); } else if (rk == 2u && B[14] < -0.22 && ph <= 0.5) { d += smoothstep(-0.22, -0.34, B[14]) * (0.013 * smoothstep(0.075, 0.03, c[1].y) - 0.006); }
       return clamp(d, -0.036, 0.026); }
     case 8u: { let slope = smoothstep(0.985, 0.90, n.y); let v = p.y * 52.0 + 0.9 * B[0] + 0.6 * B[1]; let s = fract(v); let ter = smoothstep(0.0, 0.75, s) * smoothstep(1.0, 0.86, s); let on = slope * smoothstep(-0.05, 0.35, B[2] + 0.4 * B[1]); return 0.0020 * ter * on + (1.0 - slope) * 0.0036 * smoothstep(0.14, 0.02, c[0].y) + 0.0075 * B[3] + 0.0035 * B[4] + 0.0006 * B[5] + 0.0007 * B[6]; }
     case 2u: { let grit = step(0.90 - 0.6 * B[1] - 0.5 * B[5], c[0].z) * smoothstep(0.0, 0.34, c[0].y - 0.20 * (1.0 - tone(c[0].z))) * (0.003 + 0.007 * tone(c[0].z)); let base = 0.0055 * B[1] + 0.003 * B[2] + 0.0018 * B[3] + 0.0006 * B[4]; let lip = 0.010 * smoothstep(0.0, 0.02, SD) + 0.004 * smoothstep(0.0, 0.02, SD) * smoothstep(0.14, 0.02, SD); if (DRY < 0.02) { return base + lip + grit * smoothstep(0.0, -0.1, B[0]); }
