@@ -26,9 +26,9 @@ pub trait Scene: Send + Sync {
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
-#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod library;
+#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod library; mod castle;
 // keys 1 to 9 and 0 in the game, in this order; page up and page down go through all of them
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(library::Library), Box::new(school::School), Box::new(proof::Proof), Box::new(sample::Sample)] }
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(library::Library), Box::new(castle::Castle), Box::new(school::School), Box::new(proof::Proof), Box::new(sample::Sample)] }
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself
