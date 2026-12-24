@@ -78,3 +78,8 @@ Small previews in search lists only, scene page not opened, so licence not read:
 
 ## Night Aquarium scene
 Built from refs/aquarium.md (its sources are listed above) and from general knowledge of the anatomy of Aurelia, Chrysaora, Periphylla, Cyanea and comb jellies. No photograph, model or text was copied; label texts are our own.
+
+## The High Meadow and More Forest Than Fits: looked at while building (study only, nothing copied)
+- refs/meadow_fog.md and refs/forest.md: colours in fog, distances, sizes (their sources are listed above)
+- Search pictures seen small, for the palette and density of autumn grass in fog and of old mountain woods; the authors' pages were not opened: "Mystery Meadow, Shenandoah National Park" and "Autumn Breathing, Shenandoah National Park" (Joseph Rossbach), "Big Meadows in Fall, Shenandoah National Park, VA", "Shenandoah Fall Snow 2017" (Ed Fuhr Photography), "Smoky Mountains, old growth hemlock & tulip tree"
+- Everything else (worm fences, farm ponds with dams, broomsedge, goldenrod, milkweed, bark of oak, tulip tree, hemlock and beech, rhododendron) is from general knowledge; every shape is made by our own rules
