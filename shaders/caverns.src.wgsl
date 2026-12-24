@@ -5,10 +5,10 @@ fn table(p: vec3f) -> f32 { return 9.0 * gn(vec3f(p.x / 210.0, 0.5, p.z / 210.0)
 fn isRock(m: u32) -> bool { return m == 1u || m == 9u || m == 10u || m == 15u || m == 16u || m == 22u; }
 fn scene_macro(p: vec3f, h: Hit) -> f32 {
   let r = isRock(h.mat); var n = 0; var s1 = vec2f(0.0); var s2 = vec2f(0.0);
-  if (r) { n = 6; } else { switch (h.mat) { case 2u, 19u: { n = 2; s1 = vec2f(0.8, 0.05); s2 = vec2f(2.3, 0.03); } case 3u: { n = 1; s1 = vec2f(0.9, 0.05); } case 4u: { n = 1; s1 = vec2f(0.7, 0.03); } case 20u: { n = 2; s1 = vec2f(1.6, 0.08); s2 = vec2f(3.25, 0.04); } case 21u: { n = 1; s1 = vec2f(1.3, 0.03); } default: { return 0.0; } } }
+  if (r) { n = 8; } else { switch (h.mat) { case 2u, 19u: { n = 2; s1 = vec2f(0.8, 0.07); s2 = vec2f(2.3, 0.04); } case 3u: { n = 1; s1 = vec2f(0.9, 0.05); } case 4u: { n = 1; s1 = vec2f(0.7, 0.03); } case 20u: { n = 2; s1 = vec2f(1.6, 0.08); s2 = vec2f(3.25, 0.04); } case 21u: { n = 1; s1 = vec2f(1.3, 0.03); } default: { return 0.0; } } }
   var q = p.y + 0.07 * p.x - 0.045 * p.z; var d = 0.0; var o = p * 0.62; var a = 0.10;
-  for (var i = 0; i < n; i++) { var w = p * select(s2.x, s1.x, i == 0); if (r) { if (i == 0) { w = p * 0.17; } else if (i == 1) { w = vec3f(p.x * 0.16, q * 1.9, p.z * 0.16 + 7.0); } else if (i == 2) { w = vec3f(p.x * 0.5, q * 5.1, p.z * 0.5); } else { w = o; o = rot3(o) * 2.03 + vec3f(17.1, 3.7, 9.2); } }
-    let v = gn(w); if (!r) { d += v * select(s2.y, s1.y, i == 0); } else if (i == 0) { q += 0.35 * v; } else if (i == 1) { let b = clamp(v * 4.5, -1.0, 1.0); d += 0.10 * b * (1.5 - 0.5 * b * b); } else if (i == 2) { let b = clamp(v * 4.0, -1.0, 1.0); d += 0.030 * b * (1.5 - 0.5 * b * b); } else { d += a * v; a *= 0.5; } }
+  for (var i = 0; i < n; i++) { var w = p * select(s2.x, s1.x, i == 0); if (r) { if (i == 0) { w = p * 0.17; } else if (i == 1) { w = vec3f(p.x * 0.16, q * 1.9, p.z * 0.16 + 7.0); } else if (i == 2) { w = vec3f(p.x * 0.5, q * 5.1, p.z * 0.5); } else if (i == 6) { w = rot3(p) * 2.9; } else if (i == 7) { w = p * 6.3; } else { w = o; o = rot3(o) * 2.03 + vec3f(17.1, 3.7, 9.2); } }
+    let v = gn(w); if (!r) { d += v * select(s2.y, s1.y, i == 0); } else if (i == 0) { q += 0.35 * v; } else if (i == 1) { let b = clamp(v * 2.2, -1.0, 1.0); d += 0.10 * b * (1.5 - 0.5 * b * b); } else if (i == 2) { let b = clamp(v * 2.5, -1.0, 1.0); d += 0.018 * b * (1.5 - 0.5 * b * b); } else if (i > 5) { d += v * select(0.022, 0.045, i == 6); } else { d += a * v; a *= 0.5; } }
   return d;
 }
 var<private> B: array<f32, 24>; // the layers of the last bank
@@ -31,7 +31,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
   switch (m) {
     case 1u: { nc = 2; let q = vec3f(B[14], B[13], B[4]); if (ph > 0.5) { c0 = (p + 0.035 * q) / mix(0.10, 0.17, smoothstep(-0.1, 0.1, B[2])); c1 = (p + 0.012 * q) / 0.052; } else { c0 = (p + 0.03 * q) * vec3f(4.0, 7.5, 4.0); c1 = (p + 0.02 * q) * vec3f(13.0, 19.0, 13.0); } }
     case 8u: { nc = 1; c0 = (p + 0.02 * vec3f(B[1], 0.0, B[4])) * vec3f(24.0, 4.0, 24.0); }
-    case 2u: { nc = 1; c0 = (p + 0.05 * vec3f(B[7], 0.0, B[1])) * vec3f(8.0, 0.8, 8.0); }
+    case 2u: { nc = 2; c0 = (p + 0.05 * vec3f(B[7], 0.0, B[1])) * vec3f(8.0, 0.8, 8.0); c1 = (p + 0.02 * vec3f(B[7], 0.0, B[1])) * 19.0; }
     case 19u: { nc = 2; c0 = (p + 0.03 * vec3f(B[0], 0.0, B[1])) * vec3f(4.6, 0.5, 4.6); c1 = c0 * 1.4 + 9.0; }
     case 3u: { nc = 2; let q = 0.04 * w; c0 = (p + q) / mix(0.10, 0.21, smoothstep(-0.2, 0.3, B[0])); c1 = (p + q * 0.3 + 4.0) / 0.034; }
     case 20u: { nc = 2; let q = 0.04 * vec3f(B[1], B[2], B[1] - B[2]); c0 = (p + q) / 0.16; c1 = (p + 0.3 * q + 7.0) / 0.05; }
@@ -44,13 +44,13 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
       if (ph > 0.5) { d += e * (0.021 * (min(c[0].x * c[0].x, 0.75) - 0.3) + 0.0045 * (min(c[1].x * c[1].x, 0.75) - 0.3)); } else { d += e * (0.022 * (c[0].z - 0.5) * smoothstep(0.0, 0.05, c[0].y) + 0.0065 * (c[1].z - 0.5) * smoothstep(0.0, 0.07, c[1].y) - 0.003 * smoothstep(0.03, 0.0, c[0].y)) - 0.009 * (1.0 - ph) * smoothstep(0.32, 0.62, B[9]); }
       d += 0.0065 * clamp(B[10] * 2.5, -1.0, 1.0) * (1.0 - 0.6 * ph); let j = joint(p, B[11], B[12], B[13], B[15]); return d - 0.020 * j.y * smoothstep(0.004 + 0.012 * j.y, 0.0, j.x) - 0.006 * j.y * smoothstep(0.07, 0.0, j.x); }
     case 8u: { let slope = smoothstep(0.985, 0.90, n.y); let v = p.y * 46.0 + 1.5 * B[0] + 0.5 * B[1]; let s = fract(v); let ter = smoothstep(0.0, 0.75, s) * smoothstep(1.0, 0.86, s); let on = slope * smoothstep(-0.25, 0.2, B[2]); return 0.0034 * ter * on + (1.0 - slope) * 0.0036 * smoothstep(0.14, 0.02, c[0].y) + 0.0075 * B[3] + 0.0035 * B[4] + 0.0006 * B[5] + 0.0007 * B[6]; }
-    case 2u: { let dry = smoothstep(0.0, 0.18, B[0]) * step(0.6, n.y); let y = step(4.5, p.y - table(p)) * dry; return 0.0055 * B[1] + 0.003 * B[2] + 0.0018 * B[3] - 0.008 * smoothstep(0.40, 0.64, B[4]) + 0.0016 * B[5] + 0.0006 * B[6] + y * (0.006 * smoothstep(0.0, 0.25, c[0].y) - 0.017 * smoothstep(0.045, 0.005, c[0].y)); }
+    case 2u: { let dry = smoothstep(0.0, 0.18, B[0]) * step(0.6, n.y); let y = step(4.5, p.y - table(p)) * dry; let grit = step(0.74 - 0.5 * B[1] - 0.4 * B[7], c[1].z) * smoothstep(0.02, 0.26, c[1].y); return 0.017 * grit * (0.4 + 0.6 * c[1].z) + 0.0055 * B[1] + 0.003 * B[2] + 0.0018 * B[3] - 0.008 * smoothstep(0.40, 0.64, B[4]) + 0.0016 * B[5] + 0.0006 * B[6] + y * (0.006 * smoothstep(0.0, 0.25, c[0].y) - 0.017 * smoothstep(0.045, 0.005, c[0].y)); }
     case 19u: { let sole = smoothstep(0.42, 0.34, c[0].x); let lug = step(0.5, fract(dot(p.xz, vec2f(cos(c[0].z * 6.28), sin(c[0].z * 6.28))) * 52.0)); return -0.013 * sole + 0.004 * sole * lug - 0.009 * smoothstep(0.38, 0.30, c[1].x) + 0.007 * smoothstep(0.36, 0.44, c[0].x) * smoothstep(0.56, 0.46, c[0].x) + 0.003 * B[2] + 0.002 * B[3] + 0.0012 * B[4]; }
     case 3u: { let big = smoothstep(0.0, 0.30, c[0].y) * (0.45 + 0.75 * c[0].z); let sm = smoothstep(0.0, 0.34, c[1].y) * (0.45 + 0.75 * c[1].z); let silt = smoothstep(0.05, 0.40, B[1]); return mix(0.032 * big - 0.018, 0.003 * B[4], silt) + mix(0.007, 0.004, silt) * sm + 0.0015 * B[4] + 0.001 * B[5] + 0.0007 * B[6]; }
     case 4u: { let a = 0.8 + 1.2 * B[0]; let u = dot(p.xz, vec2f(cos(a), sin(a))) * 11.0 + 1.6 * B[1] + 0.5 * B[2]; let on = smoothstep(-0.05, 0.25, B[3]); let s = fract(u); let q = select(1.0 - (s - 0.68) / 0.32, s / 0.68, s < 0.68); return on * 0.009 * q * q * (3.0 - 2.0 * q) + 0.005 * B[4] - 0.004 * smoothstep(0.45, 0.65, B[5]) + 0.0009 * B[6]; }
     case 5u: { if (h.tag.x > 0.5) { return 0.0022 * B[1] + 0.0012 * B[2] + 0.0007 * B[6]; } return 0.012 * (c[0].z - 0.5) * smoothstep(0.0, 0.08, c[0].y) + 0.0055 * B[0] + 0.0035 * B[1] + 0.002 * B[2] + 0.0045 * clamp(B[3] * 2.0, -1.0, 1.0) + 0.0008 * B[4] + 0.0006 * B[6] - 0.010 * smoothstep(0.0, 0.5, B[5]) * sat(0.5 - n.y); }
     case 20u: { let clay = smoothstep(-0.15, 0.25, B[0]); let big = smoothstep(0.0, 0.16, c[0].y) * (0.35 + 0.8 * c[0].z); let sm = smoothstep(0.0, 0.18, c[1].y) * (0.35 + 0.8 * c[1].z); return mix(0.030 * big - 0.014, 0.005 * B[3], clay * 0.85) + mix(0.011, 0.005, clay) * sm + 0.002 * B[4] + 0.0014 * B[5]; }
-    case 6u: { if (h.tag.x > 0.5) { return 0.0; } let k = sat(max(h.dim.x, 0.004) * 14.0); return k * (0.0065 * B[0] + 0.0030 * B[1] + 0.0032 * clamp(B[3] * 2.0 + 0.4 * B[2], -1.0, 1.0) + 0.0022 * (1.0 - abs(B[4]) * 2.0)) + 0.0005 * B[5]; }
+    case 6u: { if (h.tag.x > 0.5) { return 0.0; } let k = sat(max(h.dim.x, 0.004) * 14.0); return k * (0.0120 * B[0] + 0.0055 * B[1] + 0.0042 * clamp(B[3] * 2.0 + 0.4 * B[2], -1.0, 1.0) + 0.0022 * (1.0 - abs(B[4]) * 2.0)) + 0.0005 * B[5]; }
     case 7u: { return 0.0014 * B[0] + 0.0004 * B[1]; }
     case 11u: { return 0.0011 * abs(sin((p.x + p.z) * 260.0 + p.y * 330.0)); }
     case 12u: { return 0.0006 * B[0] + 0.0003 * B[1]; }
@@ -63,7 +63,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
 fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
   let rk = isRock(h.mat); var d = 0.0; var k = 1.0; var m = h.mat; if (rk) { m = 1u; }
   for (var pass_ = 0; pass_ < 2; pass_++) { d = mix(d, microOf(m, p, n, h), k); if (h.mat == 9u && pass_ == 0) { k = skinK(p, h, B[11], B[3]); if (k < 0.01) { break; } m = 8u; } else { break; } }
-  if (h.mat == 10u) { d = d * 0.6 + 0.02 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } return d;
+  if (h.mat == 10u) { d = d * 0.6 + 0.02 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } if (h.mat <= 10u || h.mat >= 19u) { d += 0.012; } return d; // raised a little, so that hollows do not lie behind the broad shape the shadows know
 }
 fn lineSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let v = b - a; let t = clamp(dot(p - a, v) / dot(v, v), 0.0, 1.0); return length(p - a - v * t); }
 fn matOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
