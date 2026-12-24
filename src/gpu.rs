@@ -22,7 +22,10 @@ impl Gpu {
     }
 }
 /// shader text: from the shaders folder next to the program or the project if it is there (so it can be edited while running), else built in
-pub fn shader(name: &str) -> String {
+/// for measuring: which of several ways the light pass goes about it (0 to 9 instead of what the shader says)
+pub static TRY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(99);
+pub fn shader(name: &str) -> String { let t = TRY.load(std::sync::atomic::Ordering::SeqCst); let s = shader0(name); if name == "shade.wgsl" && t < 10 { s.replace("const TRY = 1u;", &format!("const TRY = {t}u;")) } else { s } }
+fn shader0(name: &str) -> String {
     for d in ["shaders", concat!(env!("CARGO_MANIFEST_DIR"), "/shaders")] { if let Ok(s) = std::fs::read_to_string(format!("{d}/{name}")) { return s; } }
     if let Ok(e) = std::env::current_exe() { if let Some(d) = e.parent() { if let Ok(s) = std::fs::read_to_string(d.join("shaders").join(name)) { return s; } } } if let Some(s) = built_in(name) { return s.into(); } panic!("shader {name} is missing")
 }

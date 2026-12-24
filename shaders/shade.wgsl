@@ -23,7 +23,7 @@ fn fetch(c: vec2i, d: vec3f) -> Px { let a = textureLoad(ga, c, 0); var o: Px; o
 fn around(c: vec2i, behind: f32) -> f32 { // the nearest splat depth near this pixel that lies beyond a given distance
   var best = 1e9; let sz = vec2i(textureDimensions(ga)); for (var i = 0; i < 24; i++) { let a = f32(i) * 2.399963; let o = vec2i(vec2f(cos(a), sin(a)) * (1.0 + f32(i) * 0.75)); let q = clamp(c + o, vec2i(0), sz - 1); let w = textureLoad(ga, q, 0).w; if (w > 0.004) { let r = textureLoad(gc, q, 0).w / w; if (r > behind && r < best) { best = r; } } } return best; }
 fn nearestPx(c: vec2i, r: f32) -> vec2i { var best = 1e9; var o1 = c; let sz = vec2i(textureDimensions(ga)); for (var i = 0; i < 24; i++) { let a = f32(i) * 2.399963; let o = vec2i(vec2f(cos(a), sin(a)) * (1.0 + f32(i) * 0.75)); let q = clamp(c + o, vec2i(0), sz - 1); let w = textureLoad(ga, q, 0).w; if (w > 0.004) { let e = abs(textureLoad(gc, q, 0).w / w - r); if (e < best) { best = e; o1 = q; } } } return o1; }
-fn closer(s0: Px, d: vec3f, c: vec2i) -> Px {
+fn closerA(s0: Px, d: vec3f, c: vec2i) -> Px {
   var s = s0; if (!s.ok) { let r = around(c, 0.0); if (r > 1e8) { return s; } s = fetch(nearestPx(c, r), d); s.r = r; s.p = vw.eye.xyz + d * r; } if (s.r > vw.px.w) { return s; }
   let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); var t = max(s.r - 0.035, 0.03); gather(vw.eye.xyz + d * s.r, 0.16); var far = false; let r0 = s.r;
   // one loop, one question to the field: 0 along the line of sight, 1 which way the surface faces, 2 its fine height, 3 which way the fine surface faces
@@ -38,6 +38,24 @@ fn closer(s0: Px, d: vec3f, c: vec2i) -> Px {
   nn = -1; if (ph == 0) { let r = around(c, r0 + 0.08); if (r < 1e8) { let z = fetch(nearestPx(c, r), d); if (z.ok) { return z; } } return s; } if (ph != 4 || off) { return s; }
   n = normalize(n + vec3f(1e-9)); let m = scene_material(p, n, ng, h, Ctx(sat(s.bend), sat(-s.bend), s.sky, 0.0)); if (max(m.glow.x, max(m.glow.y, m.glow.z)) > 0.02) { return s; }
   s.alb = mix(s.alb, clamp(m.albedo, vec3f(0.0), vec3f(1.0)), k); s.rough = mix(s.rough, clamp(m.rough, 0.04, 1.0), k); s.metal = mix(s.metal, sat(m.metal), k); s.n = normalize(mix(s.n, n, k) + vec3f(1e-6)); return s; }
+fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9))); return mat3x3f(t, cross(n, t), n); }
+const TRY = 1u;
+// Close to the eye, the short way: the splat's depth is a good first guess, so the surface is found by stepping back and forth along the line of sight, and its fine shape is asked for along the surface only.
+fn closerB(s0: Px, d: vec3f, c: vec2i) -> Px {
+  var s = s0; if (!s.ok) { let r = around(c, 0.0); if (r > 1e8) { return s; } s = fetch(nearestPx(c, r), d); s.r = r; s.p = vw.eye.xyz + d * r; } if (s.r > vw.px.w) { return s; }
+  let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); let r0 = s.r; var t = max(s.r - 0.012, 0.03); gather(vw.eye.xyz + d * s.r, 0.11); var far = false; let e = max(r0 * vw.px.z * 1.5, 0.003);
+  var ph = 0; var g = vec3f(0.0); var pt = 0.0; var pv = 0.0; var v0 = 0.0; var hh = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0));
+  for (var i = 0; i < 40; i++) { var q = vw.eye.xyz + d * t; if (ph > 0) { q = s.p; q[ph - 1] += e; } let H = map(q); let v = H.d;
+    if (ph == 0) { if (abs(v) < 0.0004 + t * 0.0004) { ph = 1; hh = H; v0 = v; if (abs(t - r0) > 0.06) { let z = fetch(nearestPx(c, t), d); if (z.ok) { s = z; } } s.r = t; s.p = q; continue; }
+      var st = v; let dv = v - pv; if (i > 0 && abs(dv) > 1e-6) { let w = -v * (t - pt) / dv; if (w * v > 0.0) { st = clamp(w, -3.0 * abs(v), 3.0 * abs(v)); } } st = max(st, -0.05); pt = t; pv = v; t += st; if (!far && abs(t - r0) > 0.06) { far = true; nn = -1; } if (t > vw.px.w * 1.3 || t < 0.02 || i > 34) { break; } }
+    else { g[ph - 1] = v - v0; ph++; if (ph == 4) { break; } } }
+  nn = -1; if (ph == 0) { let r = around(c, r0 + 0.08); if (r < 1e8) { let z = fetch(nearestPx(c, r), d); if (z.ok) { return z; } } return s; } if (ph != 4) { return s; }
+  let ng = normalize(g + vec3f(1e-9)); let m3 = tb(ng); let e2 = max(s.r * vw.px.z, 0.0006); var mm = vec3f(0.0); var h = hh;
+  for (var i = 0; i < 3; i++) { var q = s.p; if (i > 0) { q += m3[i - 1] * e2; } let L = local(hh, q); if (i == 0) { h = L; } mm[i] = scene_micro(q, ng, L); if (i == 0 && abs(v0 - mm.x) > 0.04) { return s; } }
+  let p = s.p + ng * (mm.x - v0); var n = normalize(ng - (m3[0] * (mm.y - mm.x) + m3[1] * (mm.z - mm.x)) / e2); if (TRY == 3u) { s.n = n; return s; }
+  let m = scene_material(p, n, ng, h, Ctx(sat(s.bend), sat(-s.bend), s.sky, 0.0)); if (max(m.glow.x, max(m.glow.y, m.glow.z)) > 0.02) { return s; }
+  s.alb = mix(s.alb, clamp(m.albedo, vec3f(0.0), vec3f(1.0)), k); s.rough = mix(s.rough, clamp(m.rough, 0.04, 1.0), k); s.metal = mix(s.metal, sat(m.metal), k); s.n = normalize(mix(s.n, n, k) + vec3f(1e-6)); return s; }
+fn closer(s0: Px, d: vec3f, c: vec2i) -> Px { if (TRY == 0u) { return closerA(s0, d, c); } if (TRY == 2u) { return s0; } return closerB(s0, d, c); }
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI; let bias = 0.012 + s.r * 0.004;
   if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { L += ggx(n, v, t.xyz, s.alb, s.rough, s.metal, 0.002) * vw.torch.rgb * t.w * lit(s.p + n * 0.01, bias, j.xy, select(5, 10, full)); }
