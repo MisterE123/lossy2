@@ -1,0 +1,28 @@
+# Lossy 2
+Every place, thing, sound and splat here is made by the program itself, from rules. No capture, photograph, model or recording is used as a source.
+# Gaussian-splat captures we learned from
+Seen as preview pictures on SuperSplat (superspl.at). Nothing was copied. Thank you.
+Grotta Di Matermania; Palatine Neronian Cryptoporticus Tunnel; St Olave's Church Crypt — artfletch
+Dittrich's tomb, Krásná Lípa — zenta (Daniel Dworschak)
+SS United States: Laundry, Tailor Room, Pilot House, Engine Room, Lines Room; Fort Gaines Latrine — seventysevenguy, scans Anatum Geomobile
+Villa Badam — al1zade
+City ruins inside a metro station, Venizelou — deybacsi
+Garage, High Detail Test — ethan3111, images Simon Bethke
+Root Cellar +; Hammersta Castle Ruins — overblickstudio
+University of Washington Suzzallo Library — lukeshea
+Salmon Hatchery Aquarium Exhibit; Georgetown Trailer Park Mall — tosolini
+okinawa_sunabe_diving — kakimohana
+Underwater Plane Wreck — seeget3d, images OpenHeritage3D
+Manica SkyView Hotel pool — jindantesparda
+Classroom of Class 6 Grade 9 — hite404
+Public Playground — drs_vfx
+Zoo Leipzig, Gondwanaland — hollmar
+Arboretum Heemtuin, Delft; Drijverstuw, Pijnacker — roelof
+close to 830 meters south of Hug Point — ksyker
+Dilapidated Parking Lot — bneg
+# Read along the way
+National Speleological Society; US National Park Service; LibreTexts (S. Earle); Subterranea Britannica; Bunkermuseum Antwerpen; Bunkermuseum Hanstholm; Catacombes de Paris; 28DaysLater; Wikipedia and Wikimedia Commons, and many others: the full list is in refs/CREDITS.md
+# Books in the library
+Titles and authors of works published before 1929. Open pages: Herman Melville, Moby-Dick; Charles Dickens, A Tale of Two Cities; Henry David Thoreau, Walden.
+# Tools
+Rust, wgpu, winit, glam, cpal, ab_glyph. Lettering: DejaVu Serif Condensed (Bitstream Vera licence).
