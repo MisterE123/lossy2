@@ -4,11 +4,12 @@
 //! Order of making: `tile` (where everything is) -> `Feat.body` (the voids and the sediment in them) -> `dress` (all that is set upon those surfaces, found by casting rays at them).
 use super::*;
 use std::{collections::HashMap, f32::consts::PI, sync::{Arc, Mutex, OnceLock}};
+#[path = "strata.rs"] mod strata;
 pub struct Caverns;
 
 // materials: the same numbers are used in shaders/caverns.wgsl
 const LIME: u32 = 1; const MUD: u32 = 2; const COBBLE: u32 = 3; const SAND: u32 = 4; const BLOCK: u32 = 5; const DRIP: u32 = 6; const CURTAIN: u32 = 7; const FLOW: u32 = 8; const SKIN: u32 = 9; const SHAFT: u32 = 10;
-const ROPE: u32 = 11; const IRON: u32 = 12; const WAX: u32 = 13; const WOOD: u32 = 14; const CHALK: u32 = 15; const SOOT: u32 = 16; const FALL: u32 = 17; const CRYSTAL: u32 = 18; const BOOTS: u32 = 19; const RUBBLE: u32 = 20; const WORN: u32 = 21; const ARROW: u32 = 22;
+const ROPE: u32 = 11; const IRON: u32 = 12; const WAX: u32 = 13; const WOOD: u32 = 14; const CHALK: u32 = 15; const SOOT: u32 = 16; const FALL: u32 = 17; const CRYSTAL: u32 = 18; const BOOTS: u32 = 19; const RUBBLE: u32 = 20; const WORN: u32 = 21; const ARROW: u32 = 22; const FOSSIL: u32 = 23;
 // building order
 const L_SKIN: u32 = 1; const L_FILL: u32 = 4; const L_DUG: u32 = 5; const L_GROWN: u32 = 6; const L_THING: u32 = 7; const L_MARK: u32 = 8; // from 4 on, solids are set on the finished rock
 
@@ -22,8 +23,8 @@ fn rot3(p: Vec3) -> Vec3 { vec3(0.8 * p.y + 0.6 * p.z, -0.8 * p.x + 0.36 * p.y -
 fn fbm(p0: Vec3, oct: i32) -> f32 { let (mut p, mut a, mut s) = (p0, 0.5, 0.0); for _ in 0..oct { s += a * gn(p); p = rot3(p) * 2.03 + vec3(17.1, 3.7, 9.2); a *= 0.5; } s }
 /// height of the old water table: the whole cave drapes over it
 fn table(p: Vec3) -> f32 { 9.0 * gn(vec3(p.x / 210.0, 0.5, p.z / 210.0)) }
-fn rock(p: Vec3) -> f32 { let q = p.y + 0.07 * p.x - 0.045 * p.z + 0.35 * gn(p * 0.17); let s = |b: f32| { let b = b.clamp(-1.0, 1.0); b * (1.5 - 0.5 * b * b) }; 0.20 * fbm(p * 0.62, 3) + 0.10 * s(2.2 * gn(vec3(p.x * 0.16, q * 1.9, p.z * 0.16 + 7.0))) + 0.018 * s(2.5 * gn(vec3(p.x * 0.5, q * 5.1, p.z * 0.5))) + 0.045 * gn(rot3(p) * 2.9) + 0.022 * gn(p * 6.3) }
-fn macro_of(q: &Prim, p: Vec3) -> f32 { match q.mat { WORN if q.par.y == 0.5 => { let k = (((p.y - q.par.w).abs() - 0.10) / 0.7).clamp(0.0, 1.0); 1.2 * rock(p) * k * k * (3.0 - 2.0 * k) } LIME | SKIN | SHAFT => rock(p), BLOCK if q.par.y < 0.5 => { let b = (q.size.min_element() * 0.22).min(0.075); let o = p + (q.seed % 61) as f32; b * (0.5 * gn(o * 2.7) + 0.2 * gn(o * 6.1)) } _ => 0.0 } }
+fn rock(p: Vec3) -> f32 { 0.20 * fbm(p * 0.62, 3) + strata::shape(p) + 0.045 * gn(rot3(p) * 2.9) + 0.020 * gn(p * 6.3) }
+fn macro_of(q: &Prim, p: Vec3) -> f32 { match q.mat { WORN if q.par.y == 0.5 => { let k = (((p.y - q.par.w).abs() - 0.10) / 0.7).clamp(0.0, 1.0); 1.2 * rock(p) * k * k * (3.0 - 2.0 * k) } LIME | SKIN | SHAFT | FOSSIL => rock(p), BLOCK if q.par.y < 0.5 => { let b = (q.size.min_element() * 0.22).min(0.075); let o = p + (q.seed % 61) as f32; b * (0.5 * gn(o * 2.7) + 0.2 * gn(o * 6.1)) } _ => 0.0 } }
 
 /// bodies near a place, for casting rays at
 struct Field { ps: Vec<Prim> }
@@ -198,6 +199,13 @@ impl Scene for Caverns {
 }
 
 #[cfg(test)] mod tests { use super::*;
+    /// shader and program must agree on the broad shape of the rock, or things set on it float
+    #[test] fn mirror() { let (g, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None); let n = 640usize; let mut r = Rng::new(&[5]); let ps: Vec<Vec4> = (0..n).map(|_| vec4(r.range(-700.0, 700.0), r.range(-15.0, 45.0), r.range(-700.0, 700.0), 0.0)).collect();
+        let src = Caverns.source() + "\n@group(0) @binding(0) var<storage, read_write> tp: array<vec4f>; @group(0) @binding(1) var<storage, read_write> to: array<vec4f>;\n@compute @workgroup_size(64) fn tm(@builtin(global_invocation_id) g: vec3u) { let p = tp[g.x].xyz; var h: Hit; h.mat = 1u; let m = scene_macro(p, h); let q = lay(p) + fault(p).x + 4.0 * gn(vec3f(p.x * 0.007, 0.0, p.z * 0.007) + 3.5) + 0.1 * gn(p * 0.17); to[g.x] = vec4f(m, q, f32(bedAt(q).rock), fault(p).y); }";
+        let pl = g.compute(&src, "tm").unwrap(); let u = wgpu::BufferUsages::STORAGE; let (a, b) = (g.buf(&ps, u), g.zeros(n as u64 * 16, u)); let bg = g.bind(&pl.get_bind_group_layout(0), &[&a, &b]); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); c.set_pipeline(&pl); c.set_bind_group(0, &bg, &[]); c.dispatch_workgroups(n as u32 / 64, 1, 1); } g.queue.submit([e.finish()]);
+        let o: Vec<Vec4> = bytemuck::cast_slice(&g.read(&b)).to_vec(); let (mut bad, mut worst) = (0, 0f32); let mut kinds = [0; 14]; for (p, o) in ps.iter().zip(&o) { let p = p.truncate(); let m = rock(p); let b = strata::strata(p); kinds[b.rock as usize] += 1; worst = worst.max((m - o.x).abs()); if (m - o.x).abs() > 0.004 { bad += 1; if bad < 6 { println!("{p} rust {m} {} {} shader {o}", strata::height(p), b.rock); } } } println!("{bad} of {n} differ, worst {worst}; rocks {kinds:?}"); assert!(bad < 4); }
+    /// how steep the broad shape is: over about 0.6 the splats tear
+    #[test] fn slope() { let mut r = Rng::new(&[6]); let mut v: Vec<f32> = (0..200_000).map(|_| { let p = vec3(r.range(-700.0, 700.0), r.range(-15.0, 45.0), r.range(-700.0, 700.0)); let e = 0.004; vec3(rock(p + Vec3::X * e) - rock(p), rock(p + Vec3::Y * e) - rock(p), rock(p + Vec3::Z * e) - rock(p)).length() / e }).collect(); v.sort_by(f32::total_cmp); println!("slope median {:.2} 90% {:.2} 99% {:.2} 99.9% {:.2} worst {:.2}", v[100_000], v[180_000], v[198_000], v[199_800], v[199_999]); }
     #[test] fn count() { let a = Aabb::around(vec3(0.0, 14.0, 0.0), vec3(90.0, 45.0, 90.0)); let p = crate::trace::plan(&Caverns, 7, &a); let mut m = [0; 24]; for q in &p.prims { m[q.mat as usize] += 1; } println!("kinds {m:?}"); }
     /// how long a piece of country takes to lay out
     #[test] fn time() { let t = std::time::Instant::now(); for i in 0..6 { make_tile(7, i * 3, 40); } println!("tile {:?}", t.elapsed() / 6); let t = std::time::Instant::now(); let a = Aabb::around(vec3(900.0, 14.0, 900.0), vec3(40.0, 30.0, 40.0)); let fs = feats(9, &a); println!("tiles {:?}", t.elapsed()); let t = std::time::Instant::now(); for f in &fs { dressed(9, f); } println!("dress {} in {:?}", fs.len(), t.elapsed()); let s = std::time::Instant::now(); sites(5, 23.0, &Aabb::around(Vec3::ZERO, Vec3::splat(400.0))); println!("sites {:?}", s.elapsed()); }
