@@ -60,6 +60,9 @@ Small previews in search lists only, scene page not opened, so licence not read:
 - Kaushik Patowary, "Project Riese: The Secret Nazi Tunnels in Poland", Amusing Planet 2018, https://www.amusingplanet.com/2018/03/project-riese-secret-nazi-tunnels-in.html : rock open above a half-made lining (photographs by Przykuta/Wikimedia; licence not checked)
 - Martin Dixon, "Osówka Underground City (Project Riese)", Subterranea Britannica 2014, https://www.subbrit.org.uk/sites/osowka-underground-city-project-riese/ : stair between levels, great shaft, stacked cement, abandoned work
 - Jan Bommes, "Tour Report: Soviet Fighter Command P.", arcanum. urban exploration 2022, https://arcanumphoto.blogspot.com/2022/06/tour-report-soviet-fighter-command-p.html : soot, two-tone paint, rusted switchboards, filter room
+## Undercity scene: read while building (study only, nothing copied)
+- Subterranea Britannica, "Brighton Sewers", https://www.subbrit.org.uk/sites/brighton-sewers/ : bores, chamber under the gardens, shaft, hand rails
+- The Local France, "Dry bone walls: Paris rebuilds its Catacombs", 2023, https://www.thelocal.fr/20231215/dry-bone-walls-paris-rebuilds-its-catacombs : how a front of bones is laid, wedges, bulges
 
 ## Photographs studied for The Caverns (Wikimedia Commons; seen as small pictures in the search and category pages, licence and author stand on each file page and were not read)
 | File | Link | Taught |
