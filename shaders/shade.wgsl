@@ -8,6 +8,8 @@ struct Bounce { p: vec4f, n: vec4f, c: vec4f }
 @group(1) @binding(5) var shad: texture_depth_2d;
 @group(1) @binding(6) var<storage, read> bnc: array<Bounce>;
 @group(1) @binding(7) var<storage, read> tl: array<u32>;
+// where feet and hands have been (src/prints.rs): a ball round them all, their number, then four each
+@group(1) @binding(8) var<storage, read> feet: array<vec4f>;
 var<private> tn: u32; // where this pixel's square keeps its list; 0: no list
 fn noted(i: u32) -> u32 { if (tn > 0u) { return tl[tn + i]; } return nl[i]; }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
@@ -87,9 +89,9 @@ fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
         var fo = sat(sea.w); if (fo > 0.01) { let q = p.xz + 0.16 * vec2f(gn(vec3f(p.xz * 1.7, T0 * 0.13)), gn(vec3f(p.zx * 1.7, 5.0 + T0 * 0.13))); let c1 = cells(vec3f(q * 3.1, T0 * 0.10)); let near = keepw(wt, 0.10); var net = 1.0 - smoothstep(fo * 0.16, fo * 0.16 + 0.10, c1.y); if (near > 0.01) { let c2 = cells(vec3f(q * 15.0, T0 * 0.16 + 9.0)); net = max(net * (0.55 + 0.45 * smoothstep(0.02 + 0.3 * fo, 0.0, c2.y - 0.02)), 1.0 - smoothstep(fo * 0.22, fo * 0.22 + 0.07, c2.y + (1.0 - fo) * 0.25)); } let lump = 0.5 * gn(vec3f(q * 2.3, 2.0 + T0 * 0.2)) + 0.35 * gn(vec3f(q * 7.0, 4.0 + T0 * 0.3)) + 0.25 * gn(vec3f(q * 23.0, 6.0)) * near; let solid = smoothstep(0.80, 1.0, fo + 0.35 * lump); froth = clamp(0.80 + 0.45 * lump, 0.45, 1.1); fo = mix(mix(fo * fo * 0.6, net * smoothstep(0.0, 0.25, fo), keepw(wt, 0.5)), 1.0, solid); } cover = fo * 0.93; }
       n = normalize(vec3f(-dn.x, 1.0, -dn.y)); if (d.y > 0.0) { n = -n; }
       let off = vec2i(vec2f(dot(dn, vw.right.xz), -dot(dn, vw.fwd.xz)) * min((far - wt) * 2.0, 1.0) / (vw.px.z * wt)); let cu = clamp(c + off, vec2i(0), vec2i(textureDimensions(ga)) - 1); if (s.ok && s.r > wt + 0.2) { let ru = ray(vec2f(cu) + 0.5); let u = fetch(cu, ru); if (u.ok && u.r > wt) { s = u; c1 = cu; d1 = ru; } } }
-  s = closer(s, d1, c1); none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (wi < 0 && iW >= 0 && wW < wt - 0.05) { wi = iW; wt = wW; } if (none) { L = scene_sky(d); }
+  s = closer(s, d1, c1); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (wi < 0 && iW >= 0 && wW < wt - 0.05) { wi = iW; wt = wW; } if (none) { L = scene_sky(d); }
   for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } let t = dot(g.c.xyz - vw.eye.xyz, n) / k; if (t > 0.03 && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
-  if (s.ok && wi < 0) { shE = 1.0; if (vw.torch.w > 0.0) { let tq = torchAt(s.p); if (tq.w > 1e-5) { shE = lit(s.p, s.g, 0.009 + s.r * 0.003, j.xy, 10); if (part > 0.01 && gap > 0.05 && s.r < 14.0 && s.metal > -0.2 && (fld.dim.w == 1u || fld.more.y == 0u)) { shE = edge(s.p, s.g); } } } L = radiance(s, d, j, true); }
+  if (s.ok && wi < 0) { shE = 1.0; if (vw.torch.w > 0.0) { let tq = torchAt(s.p); if (tq.w > 1e-5) { shE = lit(s.p, s.g, 0.009 + s.r * 0.003, j.xy, 10); if (part > 0.01 && gap > 0.05 && s.r < 14.0 && s.metal > -0.2 && (fld.dim.w == 1u || fld.more.y == 0u)) { shE = edge(s.p, s.g); } } } shE *= footL; L = radiance(s, d, j, true); }
   if (wi >= 0 || pi >= 0) { let p = vw.eye.xyz + d * wt;
     if (wi >= 0) { let w = waters[wi];
       // below: bent a little, dimmed by the depth it was seen through
@@ -110,6 +112,50 @@ fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   // dust hanging in the beam
   let fd = vw.fog.w; if (fd > 0.0) { let T = min(far, 22.0); var A = vec3f(0.0); let N = 14; for (var i = 0; i < N; i++) { let u0 = (f32(i) + j.z) / f32(N); let t = T * u0 * u0; let dt = T * (2.0 * u0 / f32(N) + 0.004); let p = vw.eye.xyz + d * t; let k = torchAt(p); A += vw.torch.rgb * min(k.w, 5.0) * lit(p, vec3f(0.0), 0.05, j.xy, 1) * dt * 0.016; } L = L * select(exp(-fd * far), 1.0, none || vw.haze.x + vw.haze.y + vw.haze.z > 0.0) + A * vw.fog.rgb * fd; }
   return vec4f(max(L, vec3f(0.0)), far);
+}
+// ---- prints
+var<private> footL: f32; // what a print's own edge leaves of the torch
+fn h21(p: vec2f) -> f32 { var q = fract(p * vec2f(123.34, 456.21)); q += dot(q, q + 45.32); return fract(q.x * q.y); }
+fn egg(p: vec2f, r: vec2f) -> f32 { let k = length(p / r); let l = length(p / (r * r)); return select(k * (k - 1.0) / max(l, 1e-4), -min(r.x, r.y), k < 1e-3); }
+fn rodd(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 { let v = b - a; return length(p - a - v * sat(dot(p - a, v) / dot(v, v))) - r; }
+fn sminf(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+// (metres to its outline, negative inside; how hard this bit of it presses, 0..1). q: across (+ to the outer side of the foot, the little finger), along (+ to the toes)
+fn outline(q0: vec2f, k: u32, slide: f32) -> vec2f {
+  var q = q0; if (slide > 0.0 && q.y < 0.0) { q.y = min(q.y + slide, 0.0); }
+  if (k == 0u) { q.x -= 0.10 * max(q.y, 0.0) * max(q.y, 0.0) * 4.0; let ball = egg(q - vec2f(0.004, 0.058), vec2f(0.050, 0.092)); let heel = egg(q - vec2f(0.0, -0.106), vec2f(0.036, 0.047)); let waist = rodd(q, vec2f(0.006, -0.10), vec2f(0.006, 0.04), 0.027); let d = sminf(sminf(ball, waist, 0.03), heel, 0.02);
+    // lugs: bars that bend forward, a row of blocks along the rim, a breast to the heel
+    let y = q.y + 0.35 * abs(q.x); let t = fract(y / 0.0165); let bar = smoothstep(0.10, 0.22, t) * smoothstep(0.80, 0.66, t); let u = fract(q.y / 0.021 + 0.3 * sign(q.x)); let block = smoothstep(0.08, 0.2, u) * smoothstep(0.86, 0.72, u); let rim = smoothstep(-0.0175, -0.0145, d); let inner = smoothstep(-0.0195, -0.0225, d); let arch = smoothstep(-0.066, -0.054, q.y) * smoothstep(-0.018, -0.032, q.y); return vec2f(d, mix(max(bar * inner, block * rim), 0.0, arch) * (0.80 + 0.20 * smoothstep(-0.02, 0.12, abs(q.y - 0.0)))); }
+  if (k == 1u) { var d = sminf(egg(q - vec2f(0.004, -0.030), vec2f(0.041, 0.050)), egg(q - vec2f(0.0, 0.012), vec2f(0.040, 0.022)), 0.02); var press = 0.55 + 0.45 * smoothstep(-0.03, -0.06, q.y);
+    for (var i = 0; i < 5; i++) { var a = vec2f(-0.030 + 0.021 * f32(i), 0.020 - 0.004 * abs(f32(i) - 1.3)); var l = 0.070 - 0.008 * abs(f32(i) - 1.2) * abs(f32(i) - 1.2) * 0.8; var ang = (f32(i) - 1.3) * 0.13; if (i == 4) { a = vec2f(-0.030, -0.030); l = 0.062; ang = -0.95; } let e = a + vec2f(sin(ang), cos(ang)) * l; let f = rodd(q, a, e, select(0.0078, 0.0098, i == 4)); d = sminf(d, f, 0.008); press = mix(press, 1.0, smoothstep(0.016, 0.006, length(q - e))); } return vec2f(d, press); }
+  if (k == 2u) { return vec2f(egg(q, vec2f(0.055, 0.080)), smoothstep(1.1, 0.2, length(q / vec2f(0.055, 0.08)))); }
+  return vec2f(egg(q, vec2f(0.075, 0.085)), 0.6 + 0.4 * sin(q.x * 190.0 + 3.0 * sin(q.y * 31.0)));
+}
+fn trod(s0: Px) -> Px {
+  var s = s0; let N = s0.g; let n0 = s0.n; var G = vec3f(0.0); var dark = 1.0; var hollow = 0.0; var press = 0.0; var wetc = 0.0; var stain = 0.0; var pale = 0.0; var dryr = 0.0; let px = max(s.r * vw.px.z, 0.0004); var hit = false; var shT = 1.0; var shS = 1.0;
+  // what light of the standing lamps comes from where: the strongest of them
+  var ls = vec3f(0.0); var best = 1e-5; var sumE = 0.0; for (var i = 0u; i < min(u32(vw.misc.y), 24u); i++) { let q = lights[i]; var l = -q.dir; var e = lum(q.color); if (q.kind != 3u) { let w = q.pos - s.p; let r2 = dot(w, w); if (r2 > q.reach * q.reach) { continue; } l = w / sqrt(r2 + 1e-6); e /= 4.0 * PI * (r2 + 0.01); if (q.kind == 1u) { e *= smoothstep(q.cone - 0.05, q.cone + 0.1, dot(-l, q.dir)) * 4.0; } } let f = e * max(dot(N, l), 0.0); if (f > best) { best = f; ls = l; } }
+  let lt = normalize(vw.tpos.xyz - s.p);
+  let m = u32(feet[1].x); for (var i = 0u; i < m; i++) {
+    let a = feet[2u + i * 4u]; let w = s.p - a.xyz; if (dot(w, w) > 0.12) { continue; } let b = feet[3u + i * 4u]; let c = feet[4u + i * 4u]; if (abs(dot(w, c.xyz)) > 0.085 || dot(N, c.xyz) < 0.35) { continue; } let e = feet[5u + i * 4u];
+    let code = u32(a.w); let kind = code & 7u; let take = (code >> 3u) & 7u; let U = cross(b.xyz, c.xyz) * select(1.0, -1.0, code >= 64u); let q = vec2f(dot(w, U), dot(w, b.xyz)) / max(e.w, 0.5); if (abs(q.x) > 0.15 || abs(q.y) > 0.26 + c.w) { continue; }
+    let soft = select(select(0.0065, 0.017, take == 1u), 0.0042, take == 0u); let rough = select(0.0012, 0.0055, take == 1u); let eps = max(0.0016, px * 0.9); let keep = smoothstep(0.0065, 0.0025, px) * select(1.0, 0.16, take == 1u); let D = b.w * e.y;
+    let tt = vec2f(dot(lt, U), dot(lt, b.xyz)); let ts = vec2f(dot(ls, U), dot(ls, b.xyz)); var h = array<f32, 7>(); var d0 = 0.0; var t0 = 0.0;
+    let cnt = select(7, 1, take >= 3u); for (var k = 0; k < cnt; k++) { var o = q; if (k == 1) { o.x += eps; } if (k == 2) { o.y += eps; } if (k == 3) { o += tt * 0.012; } if (k == 4) { o += tt * 0.032; } if (k == 5) { o += ts * 0.012; } if (k == 6) { o += ts * 0.032; }
+      let r0 = outline(o, kind, c.w); let g1 = floor(o * 210.0 + e.x); let g2 = fract(o * 210.0 + e.x); let gw = g2 * g2 * (3.0 - 2.0 * g2); let nz = mix(mix(h21(g1), h21(g1 + vec2f(1.0, 0.0)), gw.x), mix(h21(g1 + vec2f(0.0, 1.0)), h21(g1 + 1.0), gw.x), gw.y) - 0.5; let sd = r0.x + nz * rough * 2.0; let ins = smoothstep(soft, -soft, sd);
+      let rim = exp(-pow((sd - soft * 1.5) / (soft * 1.7), 2.0)) * select(0.30, 0.42, take == 1u); let uneven = 0.86 + 0.28 * smoothstep(-0.12, 0.15, o.y + 0.02 * sin(e.x)); h[k] = D * (rim * (1.0 - ins) - ins * (uneven * (0.70 + 0.30 * mix(0.6, r0.y, keep))) + nz * ins * select(0.03, 0.16, take == 1u)); if (k == 0) { d0 = sd; t0 = r0.y; } }
+    if (d0 > 0.05) { continue; } hit = true; let ins = smoothstep(soft, -soft, d0);
+    if (take == 3u) { let bl = smoothstep(0.25, 0.75, h21(floor(q * 130.0) + e.x) * 0.5 + 0.5 * h21(floor(q * 47.0) + e.x) + 0.45 * e.y); stain = max(stain, mix(0.35, t0, smoothstep(0.0065, 0.0025, px)) * smoothstep(0.002, -0.002, d0) * bl * e.y); continue; }
+    if (take == 4u) { let bl = 0.35 + 0.65 * smoothstep(0.15, 0.6, h21(floor(q * 60.0) + e.x) * 0.4 + e.y * 0.8); wetc = max(wetc, mix(0.6, 0.35 + 0.65 * t0, smoothstep(0.0065, 0.0025, px)) * smoothstep(0.004, -0.003, d0) * bl * e.y); continue; }
+    let g = vec2f(h[1] - h[0], h[2] - h[0]) / eps; let wipe = smoothstep(soft * 2.5, 0.0, d0); G = G * (1.0 - wipe) + U * g.x + b.xyz * g.y; hollow = mix(hollow, 0.0, wipe) + ins * exp(min(d0, 0.0) / (D * 1.1 + 0.004)) * sat(D / 0.012); press = mix(press, ins * t0 * e.y, wipe);
+    let nt = max(dot(lt, c.xyz), 0.05); let ns = max(dot(ls, c.xyz), 0.05); shT = min(shT, 1.0 - 0.9 * smoothstep(0.0, 0.0035, max(h[3] - h[0] - nt * 0.012, h[4] - h[0] - nt * 0.032))); shS = min(shS, 1.0 - 0.9 * smoothstep(0.0, 0.0035, max(h[5] - h[0] - ns * 0.012, h[6] - h[0] - ns * 0.032)));
+    if (take == 0u) { dark = mix(dark, 0.74, ins * e.y); wetc = max(wetc * (1.0 - wipe), ins * e.y * (0.55 + 0.45 * smoothstep(-0.55, -0.95, h[0] / max(D, 1e-4)))); }
+    if (take == 1u) { dark = mix(dark, 0.95, ins * e.y); dryr = max(dryr, ins); pale = max(pale, 0.05 * smoothstep(0.03, 0.0, abs(d0 - soft))); }
+    if (take == 2u) { dark = mix(dark, 0.84, ins * e.y); wetc = max(wetc * (1.0 - wipe), 0.30 * ins * e.y); pale = max(pale, 0.22 * e.z * smoothstep(0.045, 0.006, d0) * (1.0 - ins)); } }
+  if (!hit) { return s0; }
+  let sl = length(G); if (sl > 1.6) { G *= 1.6 / sl; } let pool = smoothstep(0.80, 1.0, wetc) * step(dark, 0.80); s.n = normalize(n0 - G * (1.0 - 0.6 * pool)); footL = mix(shT, 1.0, 0.0);
+  s.alb = s.alb * dark * (1.0 + pale) * mix(1.0, 0.66, wetc * step(0.90, dark)); s.alb = mix(s.alb, vec3f(0.085, 0.066, 0.046), stain * 0.85); s.rough = mix(mix(s.rough, 0.95, dryr * 0.8), mix(0.30, 0.09, pool), wetc); s.rough = mix(s.rough, 0.85, stain); s.ao *= 1.0 - 0.55 * sat(hollow);
+  // the standing light was laid on before anyone walked here: turn it with the ground
+  if (best > 1e-4 && sl > 0.01) { let e0 = max(dot(n0, ls), 0.05); let e1 = max(dot(s.n, ls), 0.0) * shS; let part = sat(best / max(lum(s.irr), 1e-5)) * smoothstep(0.25, 0.7, lum(s.irr) / best); s.irr *= mix(1.0, clamp(e1 / e0, 0.12, 1.9), part * 0.92); } s.irr *= 1.0 - 0.40 * sat(hollow); return s;
 }
 fn keepw(r: f32, l: f32) -> f32 { return 1.0 - smoothstep(l * 0.15, l * 0.6, r * vw.px.z); }
 

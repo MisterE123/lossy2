@@ -4,7 +4,8 @@ use super::{dsp::*, field::Ground, places::*};
 use crate::plan::Rng;
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Gait { Walk, Run, /// one foot set beside the other
-    Halt, Crawl, Land }
+    Halt, Crawl, Land, /// a hand on the rock; afloat (no foot on anything)
+    Climb, Swim }
 /// what one ground answers. knock: Hz, seconds to -60 dB, strength; give: the soft body of the contact (lo, hi, strength, seconds); skin: what little is heard above it; grit: fewest, most, lo, hi Hz, seconds each rings, strength; drag: how often the sole drags, lo, hi, strength
 struct Way { knock: [f32; 3], give: [f32; 4], skin: [f32; 4], grit: [f32; 6], drag: [f32; 4], /// how long the grains go on falling after the weight has come
     spread: f32 }
@@ -55,6 +56,7 @@ pub fn footfall(g: Ground, gait: Gait, speed: f32, left: bool, wade: f32, r: &mu
         // the whole weight comes down on the ball of the foot: deeper and longer, not faster copies of a walk
         Gait::Run => { let f = 1.75 * side * (speed / 4.6).clamp(0.6, 1.4); let mut p = knock(g, f, 1.35, wade, tone * 0.84, r); p.modes[0][1] *= 1.35; p.air[0].env.d *= 1.4; o.push((p, 0.0, 0.10)); if loose(g) > 2.0 && wade < 0.02 { for t in [0.012, 0.07] { o.push((roll(g, f, r), t * r.range(0.7, 1.4), 0.1)); } } o.push((knock(g, f * 0.28, 1.2, wade, tone, r), r.range(0.022, 0.05), 0.0)); if r.chance(w.drag[0] * 1.5) && wade < 0.05 { o.push((drag(g, &w, 1.3, r), r.range(0.11, 0.19), 0.15)); } if r.chance(0.05) && w.grit[1] > 5.0 { o.push((stone(g, r), r.range(0.06, 0.3), 0.3)); } }
         Gait::Crawl => { let mut p = knock(g, 0.20, 1.6, wade, 1.5, r); p.air[1].amp *= 1.5; o.push((p, 0.0, 0.0)); o.push((knock(g, 0.42, 2.2, wade, 0.8, r), r.range(0.15, 0.28), -0.6)); if r.chance(0.6) { o.push((drag(g, &w, 0.9, r), r.range(0.2, 0.36), -0.75)); } }
+        Gait::Climb => { let mut p = knock(g, 0.16, 1.7, 0.0, 1.55, r); p.air[1].amp *= 1.6; o.push((p, 0.0, 0.0)); if r.chance(0.45) { o.push((drag(g, &w, 0.7, r), r.range(0.15, 0.5), 0.0)); } if r.chance(0.12) && w.grit[1] > 2.0 { o.push((stone(g, r), r.range(0.2, 0.7), 0.0)); } } Gait::Swim => {}
         Gait::Land => { let f = 1.2 + speed * 0.5; let mut p = knock(g, f, 1.4, wade, 0.80, r); p.modes[0][1] *= 1.6; p.air[0].env.d *= 1.5; o.push((p, 0.0, 0.0)); o.push((knock(g, f * r.range(0.5, 0.85), 1.3, wade, 0.88, r), r.range(0.015, 0.06), 0.05)); if r.chance(0.7) { o.push((drag(g, &w, 1.4, r), r.range(0.06, 0.14), 0.1)); } }
     } o }
 fn drag(g: Ground, w: &Way, f: f32, r: &mut Rng) -> Patch { let h = r.range(0.03, 0.10); let mut p = Patch { len: 0.7, gain: STEP * f.min(1.5).sqrt() * r.range(0.4, 1.2), ..Default::default() }; p.air[0] = Air { pink: 0.5, bend: r.range(-1.5, 1.0), ..AIR(w.drag[1] * r.range(0.8, 1.3), w.drag[2] * r.range(0.7, 1.2), w.drag[3] * 2.2, Env3 { a: h, h: 0.0, d: h * 2.6 }) }; let n = (w.grit[1] * r.f() * 0.5) as usize; grit(&mut p, n, h * 0.4, h * 1.6, w.grit[2], w.grit[3], w.grit[4], w.grit[5] * 2.6 * loose(g), r); p }
