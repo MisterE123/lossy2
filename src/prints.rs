@@ -1,0 +1,64 @@
+//! Where the walker has been: a boot, a hand, a knee or a scuff left in ground that takes it. The steps are those that are heard (sound.rs says when and where a foot came down); shade.wgsl turns them into relief, damp and dirt on whatever surface lies there. The splats know nothing of them.
+use crate::{engine::Feel, plan::*, sound::{Gait, Ground, Trod}};
+pub const SHOWN: usize = 64; const KEPT: usize = 400;
+#[derive(Clone, Copy, PartialEq, Debug)] #[repr(u32)] pub enum Shape { Boot = 0, Hand = 1, Knee = 2, Scuff = 3 }
+/// what the ground does under it. Dirt and Wet are no dents: what a dirty or a wet sole leaves on hard floor
+#[derive(Clone, Copy, PartialEq, Debug)] #[repr(u32)] pub enum Take { Mud = 0, Dry = 1, Damp = 2, Dirt = 3, Wet = 4 }
+impl Take { /// from the name of a picture: ...-prints-mud and so on
+    pub fn named(n: &str) -> Option<Take> { let k = n.split("prints-").nth(1)?; Some(if k.starts_with("dry") { Take::Dry } else if k.starts_with("damp") { Take::Damp } else if k.starts_with("dirt") { Take::Dirt } else if k.starts_with("wet") { Take::Wet } else { Take::Mud }) } }
+/// as the light pass reads it. a: middle on the ground, shape + 8 * take + 64 for the left one. b: the way the toes point (along the ground), depth in m. c: up out of the ground, how far it slid (m). d: seed, strength 0..1, freshness 0..1, size
+#[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Debug)] pub struct Print { pub a: Vec4, pub b: Vec4, pub c: Vec4, pub d: Vec4 }
+impl Print { fn at(&self) -> Vec3 { self.a.truncate() } pub fn take(&self) -> u32 { (self.a.w as u32 >> 3) & 7 } fn sound(&self) -> bool { self.a.is_finite() && self.b.is_finite() && self.c.is_finite() && self.d.is_finite() && self.b.truncate().length() > 0.5 && self.c.truncate().length() > 0.5 } }
+pub struct Prints { pub v: Vec<Print>, r: Rng, /// what still sticks to the soles, what still runs from them
+    dirt: f32, wet: f32, file: Option<std::path::PathBuf>, changed: bool, since: f32, tick: f32 }
+fn takes(g: Ground) -> Option<Take> { match g { Ground::Silt => Some(Take::Mud), Ground::Sand => Some(Take::Dry), Ground::WetSand => Some(Take::Damp), _ => None } }
+fn hard(g: Ground) -> bool { !matches!(g, Ground::Silt | Ground::Sand | Ground::WetSand | Ground::Litter | Ground::Grass | Ground::Gravel | Ground::Carpet | Ground::Cloth | Ground::Grating | Ground::Water) }
+/// the surface under p as the body feels it (with all the unevenness the solids alone do not tell), and which way is out of it
+fn settle(f: &Feel, p: Vec3, up: Vec3) -> Option<(Vec3, Vec3)> { let mut t = 0.0; for _ in 0..40 { let d = f.at(p + up * (0.35 - t)); if d < 0.004 { let q = p + up * (0.35 - t); let n = f.grad(q); let n = (n.normalize_or(up) + up * 0.25).normalize_or(up); return Some((q, n)); } t += d.max(0.004); if t > 0.8 { return None; } } None }
+impl Prints {
+    pub fn new() -> Self { Prints { v: vec![], r: Rng::new(&[std::process::id(), 41]), dirt: 0.0, wet: 0.0, file: None, changed: false, since: 0.0, tick: 0.0 } }
+    /// into another place: what was left in this one is kept, what was left there before is there again
+    pub fn enter(&mut self, id: &str, seed: u32) { self.save(); let new = Self::new(); *self = new; let Ok(e) = std::env::current_exe() else { return }; let f = e.with_file_name("Lossy 2 prints").join(format!("{id}-{seed}.bin")); if let Ok(b) = std::fs::read(&f) { self.v = Self::read(&b); } self.file = Some(f); }
+    fn read(b: &[u8]) -> Vec<Print> { if b.len() < 8 || &b[..8] != b"PRINTS_1" { return vec![]; } let n = (b.len() - 8) / 64; bytemuck::pod_collect_to_vec::<u8, Print>(&b[8..8 + n * 64]).into_iter().filter(|p| p.sound()).take(KEPT).collect() }
+    pub fn save(&mut self) { if !self.changed { return; } let Some(f) = &self.file else { return }; if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); } let mut o = b"PRINTS_1".to_vec(); o.extend(bytemuck::cast_slice::<Print, u8>(&self.v)); let t = f.with_extension("new"); if std::fs::write(&t, o).is_ok() && std::fs::rename(&t, f).is_ok() { self.changed = false; } }
+    fn put(&mut self, f: &Feel, p: Vec3, up: Vec3, toe: Vec3, shape: Shape, take: Take, left: bool, depth: f32, slide: f32, strength: f32, size: f32) {
+        let Some((q, n)) = settle(f, p, up) else { return }; let toe = (toe - n * toe.dot(n)).normalize_or(Vec3::ZERO); if toe == Vec3::ZERO || !q.is_finite() { return; } let seed = self.r.f() * 90.0; self.v.push(Print { a: q.extend((shape as u32 + 8 * take as u32 + 64 * left as u32) as f32), b: toe.extend(depth), c: n.extend(slide), d: vec4(seed, strength, 1.0, size) }); self.changed = true;
+        if self.v.len() > KEPT { let k = (0..self.v.len() - 40).max_by(|a, b| self.v[*a].at().distance_squared(q).total_cmp(&self.v[*b].at().distance_squared(q))).unwrap_or(0); self.v.remove(k); } }
+    /// one touch of the ground, as sound.rs reports it
+    pub fn trod(&mut self, t: &Trod, f: &Feel) {
+        let fall = f.grad(t.at + t.up * 0.05).normalize_or(t.up); let tilt = fall - t.up * fall.dot(t.up); let steep = tilt.length(); let right = t.ahead.cross(t.up); let side = if t.left { 1.0 } else { -1.0 }; let r = |s: &mut Self, a: f32, b: f32| s.r.range(a, b);
+        if t.wade > 0.03 { self.wet = 1.0; self.dirt *= 0.4; } if t.gait == Gait::Swim { return; }
+        let Some(k) = takes(t.ground) else { // hard floor: whatever the soles bring along
+            if hard(t.ground) && t.wade < 0.01 && !matches!(t.gait, Gait::Crawl | Gait::Climb) { let toe = t.ahead + right * side * r(self, 0.06, 0.20); if self.dirt > 0.06 { let s = self.dirt * r(self, 0.6, 1.0); self.put(f, t.at, t.up, toe, Shape::Boot, Take::Dirt, t.left, 0.0, 0.0, s, 1.0); self.dirt *= 0.80; } else if self.wet > 0.08 { let s = self.wet; self.put(f, t.at, t.up, toe, Shape::Boot, Take::Wet, t.left, 0.0, 0.0, s, 1.0); self.wet *= 0.86; } } return };
+        if k == Take::Mud { self.dirt = 1.0; } else if k == Take::Damp { self.dirt = self.dirt.max(0.35); } if k == Take::Dry { self.wet *= 0.5; }
+        let d = match k { Take::Mud => 0.019, Take::Dry => 0.017, _ => 0.009 } * r(self, 0.8, 1.2); let turn = r(self, 0.05, 0.22) * side;
+        match t.gait {
+            Gait::Crawl => { let toe = t.ahead + right * side * r(self, 0.1, 0.4); let z = r(self, 0.96, 1.04); self.put(f, t.at, t.up, toe, Shape::Hand, k, t.left, d * 0.65, 0.0, 1.0, z); let knee = t.at - t.ahead * r(self, 0.55, 0.68) - right * side * 0.17; let s = r(self, 0.02, 0.10); self.put(f, knee, t.up, t.ahead, Shape::Knee, k, !t.left, d * 1.1, s, 1.0, 1.0); }
+            Gait::Climb => { let toe = t.ahead + right * side * r(self, -0.1, 0.35); let s = if self.r.chance(0.35) { r(self, 0.03, 0.12) } else { 0.0 }; self.put(f, t.at, t.up, toe, Shape::Hand, k, t.left, d * 0.8, s, 1.0, 1.0); }
+            Gait::Land => { for s in [1.0, -1.0] { let p = t.at + right * (s * side * 0.11 - side * 0.09) + t.ahead * r(self, -0.06, 0.06); let slide = (t.speed * 0.012).min(0.10) * r(self, 0.4, 1.3); let toe = t.ahead + right * s * r(self, 0.08, 0.25); self.put(f, p, t.up, toe, Shape::Boot, k, s * side > 0.0, d * (1.2 + t.speed * 0.10).min(1.9), slide, 1.0, 1.0); } if t.speed > 3.5 { let p = t.at + t.ahead * 0.16; self.put(f, p, t.up, t.ahead, Shape::Scuff, k, t.left, d * 0.6, 0.10, 0.8, 1.0); } }
+            _ => { let run = t.gait == Gait::Run; // on a slope the foot goes from under one, more so in mud and at a run
+                let slip = ((steep - 0.22) * if k == Take::Mud { 0.30 } else { 0.16 } + if run { 0.02 } else { 0.0 }).clamp(0.0, 0.16) * r(self, 0.3, 1.5); let slip = if self.r.chance(0.04) && k == Take::Mud { slip + 0.06 } else { slip }; let toe = t.ahead + right * turn; let z = r(self, 0.985, 1.015); self.put(f, t.at, t.up, toe, Shape::Boot, k, t.left, d * if run { 1.25 } else { 1.0 }, slip, 1.0, z); }
+        } }
+    /// time: sand dries, the sea takes back what lies in its reach, a wet sole's mark is gone in a minute or two; what lies under still water fades in its ripples
+    pub fn pass(&mut self, dt: f32, sea: Option<(f32, f32)>, level: &dyn Fn(Vec3) -> Option<f32>, eye: Vec3) {
+        self.tick += dt; self.since += dt; if self.tick < 0.25 { return; } let dt = std::mem::take(&mut self.tick); self.dirt *= 1.0 - 0.004 * dt; self.wet *= 1.0 - 0.02 * dt; let n = self.v.len();
+        for p in &mut self.v { p.d.z *= (-dt / 25.0).exp(); let q = p.at(); if q.distance(eye) > 60.0 { continue; } if p.take() == Take::Wet as u32 { p.d.y -= dt / 80.0; continue; }
+            if let Some((l, amp)) = sea { let reach = l + amp * 0.93; if q.y < reach { let deep = ((reach - q.y) / (amp * 0.93)).clamp(0.0, 1.4); p.d.y *= (-dt * (0.02 + 0.16 * deep)).exp(); continue; } } if let Some(l) = level(q) { if l > q.y + 0.015 { p.d.y *= (-dt / 45.0).exp(); } } }
+        self.v.retain(|p| p.d.y > 0.04); if self.v.len() != n { self.changed = true; } if self.since > 30.0 { self.since = 0.0; self.save(); } }
+    /// for the light pass: how many and a ball round them all, then the nearest in the order they were made (the later lies over the earlier)
+    pub fn seen(&self, eye: Vec3) -> Vec<Vec4> { let mut k: Vec<(f32, usize)> = self.v.iter().enumerate().map(|(i, p)| (p.at().distance_squared(eye), i)).filter(|q| q.0 < 20.0 * 20.0).collect(); if k.len() > SHOWN { k.select_nth_unstable_by(SHOWN - 1, |a, b| a.0.total_cmp(&b.0)); k.truncate(SHOWN); } k.sort_by_key(|q| q.1); pack(&k.iter().map(|q| self.v[q.1]).collect::<Vec<_>>()) }
+}
+pub fn pack(v: &[Print]) -> Vec<Vec4> { let v = &v[..v.len().min(SHOWN)]; let (mut lo, mut hi) = (Vec3::splat(1e9), Vec3::splat(-1e9)); for p in v { lo = lo.min(p.at()); hi = hi.max(p.at()); } let mut o = vec![if v.is_empty() { Vec4::ZERO } else { ((lo + hi) * 0.5).extend((hi - lo).length() * 0.5 + 0.45) }, vec4(v.len() as f32, 0.0, 0.0, 0.0)]; for p in v { o.extend([p.a, p.b, p.c, p.d]); } o }
+/// for pictures: somebody has just come this way (the walker of `eye`, looking along yaw), over ground that takes prints like `take`
+pub fn trail(f: &Feel, eye: Vec3, yaw: f32, take: Take) -> Vec<Print> { let mut p = Prints::new(); let g = match take { Take::Mud => Ground::Silt, Take::Dry => Ground::Sand, Take::Damp => Ground::WetSand, _ => Ground::Tile }; if take == Take::Dirt { p.dirt = 1.0; } if take == Take::Wet { p.wet = 1.0; } let ahead = vec3(-yaw.sin(), 0.0, -yaw.cos()); let right = ahead.cross(Vec3::Y);
+    for i in 0..7 { let left = i % 2 == 0; let s = if left { -0.09 } else { 0.09 }; let at = eye - Vec3::Y * 1.62 + ahead * (i as f32 * 0.31 - 0.25) + right * (s + 0.10 * (i as f32 * 0.4).sin()); let gait = Gait::Walk; p.trod(&Trod { at, up: Vec3::Y, ahead: (ahead + right * 0.12 * (i as f32 * 0.4).cos()).normalize(), left, gait, speed: 2.8, ground: g, wade: 0.0 }, f); }
+    if !matches!(take, Take::Dirt | Take::Wet) { for (x, gait) in [(0.55, Gait::Crawl), (-0.55, Gait::Land)] { p.trod(&Trod { at: eye - Vec3::Y * 1.62 + ahead * 1.15 + right * x, up: Vec3::Y, ahead, left: x > 0.0, gait, speed: 4.0, ground: g, wade: 0.0 }, f); } } std::mem::take(&mut p.v) }
+impl Drop for Prints { fn drop(&mut self) { self.save(); } }
+#[cfg(test)] mod tests { use super::*;
+    fn flat() -> Feel { Feel { lo: Vec3::splat(-2.0), step: 0.125, v: (0..32768).map(|i| -2.0 + (i / 32 % 32) as f32 * 0.125).collect() } }
+    fn step(g: Ground, x: f32, gait: Gait) -> Trod { Trod { at: vec3(x, 0.02, 0.0), up: Vec3::Y, ahead: Vec3::NEG_Z, left: x > 0.0, gait, speed: 2.8, ground: g, wade: 0.0 } }
+    #[test] fn left_and_carried_and_kept() { let f = flat(); let mut p = Prints::new(); p.trod(&step(Ground::Rock, 0.0, Gait::Walk), &f); assert!(p.v.is_empty()); p.trod(&step(Ground::Silt, 0.1, Gait::Walk), &f); assert!(p.v.len() == 1 && p.v[0].take() == 0 && p.v[0].a.y.abs() < 0.03 && p.v[0].b.z < -0.9); for i in 0..30 { p.trod(&step(Ground::Tile, i as f32 * 0.05 - 1.0, Gait::Walk), &f); } let n = p.v.len(); println!("a dirty sole leaves {} marks", n - 1); assert!(n > 8 && n < 20); p.trod(&step(Ground::Sand, 0.3, Gait::Crawl), &f); assert!(p.v.len() == n + 2);
+        for i in 0..900 { p.trod(&step(Ground::Sand, (i % 30) as f32 * 0.1 - 1.5, Gait::Walk), &f); } assert!(p.v.len() == KEPT); let s = p.seen(Vec3::ZERO); assert!(s.len() == 2 + 4 * SHOWN && s[1].x == SHOWN as f32);
+        let mut b = b"PRINTS_1".to_vec(); b.extend(bytemuck::cast_slice::<Print, u8>(&p.v)); assert!(Prints::read(&b).len() == KEPT); b.truncate(777); assert!(Prints::read(&b).len() == 12); assert!(Prints::read(b"rubbish").is_empty()); }
+    #[test] fn the_sea_takes_them_back() { let f = flat(); let mut p = Prints::new(); p.trod(&step(Ground::WetSand, 0.0, Gait::Walk), &f); for _ in 0..240 { p.pass(0.26, Some((0.0, 0.25)), &|_| None, Vec3::ZERO); } assert!(p.v.is_empty()); p.trod(&step(Ground::WetSand, 0.0, Gait::Walk), &f); for _ in 0..240 { p.pass(0.26, Some((-1.0, 0.25)), &|_| None, Vec3::ZERO); } assert!(p.v.len() == 1); }
+}
