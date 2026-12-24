@@ -95,3 +95,5 @@ No new page, picture or scene was opened for it. Beds, faults, joints, fossils, 
 - Letterforms on spines, labels and pages: rasterised at 12 x 16 from DejaVu Serif Condensed (Bitstream Vera licence, free to use; https://dejavu-fonts.github.io) by tools/library_text.py.
 - Titles and authors: works published before 1929. Passages on open pages: Herman Melville, Moby-Dick (1851); Charles Dickens, A Tale of Two Cities (1859); Henry David Thoreau, Walden (1854); all in the public domain, quoted from memory.
 - Wallpaper, tiles, carpets, stained glass, chandeliers: own designs.
+## School and play castle (builder's note)
+No picture or model was copied or used as a source file. Proportions, colours and causes of decay come from refs/school_derelict.md and refs/play_castle.md (their own sources are listed above). One image search ("abandoned school corridor lockers peeling paint daylight") returned three results by title only: an abandoned school hallway, "Free Abandoned Locker Room Image" (StockCake), "Elementary School L, USA" (Obsidian Urbex Photography); none was opened or measured.

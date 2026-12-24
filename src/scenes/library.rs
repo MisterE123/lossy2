@@ -193,6 +193,7 @@ fn build(seed: u32, a: &Aabb, out: &mut Plan) -> Vec<(&'static str, Vec3, f32, f
 impl Scene for Library {
     fn id(&self) -> &'static str { "library" } fn title(&self) -> &'static str { "The Library" } fn shader(&self) -> &'static str { "library.wgsl" }
     fn env(&self) -> Env { Env { fog: vec3(1.0, 0.92, 0.80), fog_density: 0.006, ambient: 0.003, torch: vec3(1.0, 0.86, 0.66), torch_power: 5.0, ..Env::default() } }
+    fn ground(&self, m: u32, _: Vec3) -> crate::sound::Ground { use crate::sound::Ground::*; match m { /* the floors that go with these walls: stone squares, lino, boards */ STONE | MASON | PLASTER => Rock, IRON | BRASS | SPIRAL => Grating, STACKS | DROWNED | BRICK => Wood, CARPET => Carpet, GLASSF => Glass, BOOK | PAGE | OPEN => Cloth, EARTH => Silt, _ => Wood } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); v.iter().find(|q| q.0 == "reading").or(v.first()).map(|q| (q.1, q.2)).unwrap() }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) { build(seed, a, o); }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> {

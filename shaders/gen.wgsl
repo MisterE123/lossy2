@@ -45,14 +45,22 @@ fn lets(o: vec3f, to: vec3f, n: i32, day: bool) -> f32 { let v = to - o; let L =
 fn lamp1(p: vec3f, n: vec3f, steps: i32) -> vec3f { var best = 0.0; var day = false; var c = vec3f(0.0); var to = vec3f(0.0); for (var i = 0u; i < fld.cnt.y; i++) { let q = lights[i]; let sun = q.kind == 3u; let w = select(q.pos - p, -q.dir * 58.0, sun); let r = length(w); if ((!sun && r > q.reach) || dot(w, n) <= 0.0) { continue; } let l = w / r; var s = dot(n, l) * select(1.0 / (4.0 * PI * (r * r + q.radius * q.radius)), 1.0, sun); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } let v = s * lum(q.color); if (v > best) { best = v; day = sun; c = q.color * s; to = select(q.pos - l * q.radius * 1.05, p + l * 58.0, sun); } } if (best < 1e-4) { return vec3f(0.0); } return c * lets(p + n * 0.012, to, select(steps, 40, day), day); }
 @compute @workgroup_size(64) fn bake(@builtin(global_invocation_id) g: vec3u) {
   let i = ch.first + g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let s = outs[i]; let n = octD(s.n); var L = lamp(s.p, n, 48); let N = 4u; var I = vec3f(0.0); let m = tb(n);
-  for (var k = 0u; k < N; k++) { let r = h33(s.p * 1931.0 + f32(k) * 7.0); let a = (f32(k) + r.x) * 2.39996; let z = sqrt((f32(k) + r.y) / f32(N)); let d = m * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))); var t = 0.03; var hit = false; for (var j = 0; j < 36; j++) { let e = dist(s.p + d * t); if (e < 0.004 + t * 0.003) { hit = true; break; } t += min(e, 1.2); if (t > 18.0) { break; } }
+  // sixteen neighbours look sixteen different ways; together they see the whole room evenly
+  for (var k = 0u; k < N; k++) { let j0 = f32(k * 16u + (i & 15u) * 7u % 16u); let a = j0 * 2.39996 + 0.7; let z = sqrt((j0 + 0.5) / (16.0 * f32(N))); let d = m * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))); var t = 0.03; var hit = false; for (var j = 0; j < 36; j++) { let e = dist(s.p + d * t); if (e < 0.004 + t * 0.003) { hit = true; break; } t += min(e, 1.2); if (t > 18.0) { break; } }
     if (!hit) { I += min(scene_sky(d), vec3f(2.5)) * PI; } else { let q = s.p + d * t; let qn = gradc(q, 0.02); let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = lamp1(q, qn, 28) * mt.albedo; I += b * min(1.0, 0.16 / max(lum(b), 1e-5)); } }
   outs[i].irr = hdrE(L); soft[i] = hdrE(I / f32(N) * 1.35);
 }
-// neighbours were made one after another, so they lie side by side: sixteen of them share what their few rays found
+// what the few rays of each splat found is poured together in coarse cells, one for each of six ways a surface can face, and every splat takes its bounced light from the cells round it
+@group(1) @binding(2) var<storage, read_write> sums: array<atomic<u32>>;
+@compute @workgroup_size(64) fn cellwash(@builtin(global_invocation_id) g: vec3u) { if (g.x < arrayLength(&sums)) { atomicStore(&sums[g.x], 0u); } }
+fn cellAt(c: vec3i, face: u32) -> u32 { let q = vec3u(clamp(c, vec3i(0), vec3i(31))); return ((q.x + 32u * (q.y + 32u * q.z)) * 6u + face) * 4u; }
+@compute @workgroup_size(64) fn cellpour(@builtin(global_invocation_id) g: vec3u) {
+  let i = g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let n = octD(outs[i].n); let a = abs(n); var f = 0u; if (a.y >= a.x && a.y >= a.z) { f = 2u; } else if (a.z >= a.x) { f = 4u; } if (n[f / 2u] < 0.0) { f += 1u; }
+  let at = cellAt(vec3i(floor((outs[i].p - ch.lo) / (ch.delta * 8.0))), f); let v = vec3u(min(hdrD(soft[i]), vec3f(8.0)) * 65536.0); atomicAdd(&sums[at], v.x); atomicAdd(&sums[at + 1u], v.y); atomicAdd(&sums[at + 2u], v.z); atomicAdd(&sums[at + 3u], 1u); }
 @compute @workgroup_size(64) fn share(@builtin(global_invocation_id) g: vec3u) {
-  let i = g.x; let M = min(atomicLoad(&ctr.splats), ch.cap); if (i >= M) { return; } let n = octD(outs[i].n); let p = outs[i].p; var s = hdrD(soft[i]); var w = 1.0; let a = u32(max(i32(i) - 12, 0)); for (var k = a; k < min(a + 25u, M); k++) { if (k == i) { continue; } let q = sat(dot(n, octD(outs[k].n))) * sat(1.0 - distance(p, outs[k].p) / (ch.delta * 14.0)); s += hdrD(soft[k]) * q; w += q; }
-  outs[i].irr = hdrE(hdrD(outs[i].irr) + s / w);
+  let i = g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let n = octD(outs[i].n); let q = (outs[i].p - ch.lo) / (ch.delta * 8.0) - 0.5; let b = floor(q); let r = q - b; var s = vec3f(0.0); var w = 0.0;
+  for (var k = 0u; k < 8u; k++) { let o = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u); let c = vec3i(b) + vec3i(o); let e = mix(1.0 - r, r, vec3f(o)); let u = e.x * e.y * e.z + 0.002; for (var x = 0u; x < 3u; x++) { let m = n[x] * n[x] * u; if (m < 0.01 * u) { continue; } let at = cellAt(c, x * 2u + select(0u, 1u, n[x] < 0.0)); let h = f32(atomicLoad(&sums[at + 3u])); if (h < 0.5) { continue; } s += m * vec3f(f32(atomicLoad(&sums[at])), f32(atomicLoad(&sums[at + 1u])), f32(atomicLoad(&sums[at + 2u]))) / 65536.0; w += m * h; } }
+  outs[i].irr = hdrE(hdrD(outs[i].irr) + select(hdrD(soft[i]), s / max(w, 1e-6), w > 0.0));
 }
 // ---- a small block of the field round the walker, for feet and shoulders
 @group(1) @binding(5) var<storage, read_write> probe: array<f32>;
