@@ -12,24 +12,26 @@ fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat
 // The few solids near a point, noted once, when the field is about to be asked for many times close to it. nn < 0: no note, ask them all.
 const NEARMAX = 32;
 var<private> nl: array<u32, 32>; var<private> nn: i32 = -1;
+fn noted(i: u32) -> u32 { return nl[i]; }
 fn gather(p: vec3f, r: f32) { nn = -1; let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return; } let cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; var n = 0;
   for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; if (all(p > prims[k].lo - r) && all(p < prims[k].hi + r)) { if (n >= NEARMAX) { return; } nl[n] = k; n++; } } nn = n; }
 fn map(p: vec3f) -> Hit {
   based = false; var grown = false;
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1;
   var cv = vec2u(0u, u32(max(nn, 0))); if (nn < 0) { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; } cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
-  for (var i = 0u; i < cv.y; i++) { var k = 0u; if (nn < 0) { k = idx[cv.x + i]; } else { k = nl[i]; } let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
+  // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
+  for (var i = 0u; i <= cv.y; i++) { let end = i == cv.y; var k = 0u; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }
+    if (select(!grown && prims[k].layer >= 4u, !based, end)) { if (win >= 0 && abs(h.d) < 0.5) { h.d += scene_macro(p, local(hitOf(h.d, win), p)); based = true; } grown = true; }
+    if (end) { break; } let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
     if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
     let e = sdPrim(prims[k], p);
-    // solids of layer 4 and up are set on the finished surface: what lies under them is shaped first, so that no hollow opens round their feet
-    if (!grown && prims[k].layer >= 4u) { grown = true; if (win >= 0 && abs(h.d) < 0.5) { h.d += scene_macro(p, local(hitOf(h.d, win), p)); based = true; } }
     if (op == 0u) { if (e < h.d) { win = i32(k); based = false; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = false; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;
 }
 fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
-fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5 && !based) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
-fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let b = based; let l = local(h, p); return h.d + select(scene_macro(p, l), 0.0, b) - scene_micro(p, n, l); }
+fn dist(p: vec3f) -> f32 { return map(p).d; }
+fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); return h.d - scene_micro(p, n, local(h, p)); }
 // one call in a loop, not four: the driver copies the whole scene to every place it is called from
 fn tet(i: i32) -> vec3f { return vec3f(f32(((i + 3) >> 1u) & 1), f32((i >> 1u) & 1), f32(i & 1)) * 2.0 - 1.0; }
 fn gradc(p: vec3f, e: f32) -> vec3f { var g = vec3f(1e-9); for (var i = 0; i < 4; i++) { let k = tet(i); g += k * dist(p + k * e); } return normalize(g); }
