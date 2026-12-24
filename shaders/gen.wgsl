@@ -23,10 +23,15 @@ fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0
 @compute @workgroup_size(1) fn prep2() { args[0] = (min(atomicLoad(&ctr.splats), ch.cap) + 63u) / 64u; args[1] = 1u; args[2] = 1u; }
 // then: what is it like there?
 @compute @workgroup_size(64) fn dress(@builtin(global_invocation_id) g: vec3u) {
-  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; gather(c, 0.85 + D * 2.0); let n = gradc(c, max(D, 0.02)); let m = tb(n); let h0 = local(map(c), c); let p = c + n * scene_micro(c, n, h0); let fnn = gradf(p, n, max(D * 0.5, 0.0009));
-  let lap = bend(p, m[0], m[1], max(0.045, D)); let ctx = Ctx(sat(lap), sat(-lap), sat(dist(p + n * 0.05 + vec3f(0.0, 0.35, 0.0)) / 0.35), 0.0);
+  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; gather(c, 0.85 + D * 2.0);
+  // everything there is to learn round this point, in one loop with one question in it
+  var n = vec3f(1e-9); var fnn = vec3f(1e-9); var p = c; var m = mat3x3f(); var h0 = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); var lap = 0.0; var sky = 0.0; var ao = 1.0; var ak = 1.0; let e1 = max(D, 0.02); let e2 = max(D * 0.5, 0.0009); let b = max(0.045, D);
+  for (var i = 0; i < 20; i++) { var q = c; var o = 0.0; var fineq = false;
+    if (i < 4) { q = c + tet(i) * e1; } else if (i == 4) { n = normalize(n); m = tb(n); fineq = true; } else if (i < 9) { q = p + tet(i - 5) * e2; fineq = true; } else if (i < 14) { if (i > 9) { q = p + select(m[0], m[1], i > 11) * select(b, -b, (i & 1) == 0); } else { q = p; } } else if (i == 14) { q = p + n * 0.05 + vec3f(0.0, 0.35, 0.0); } else { o = 0.03 * f32((i - 14) * (i - 14)); q = p + n * o; }
+    let H = map(q); var v = H.d; var mic = 0.0; if (fineq) { let L = local(H, q); mic = scene_micro(q, n, L); if (i == 4) { h0 = L; } v -= mic; }
+    if (i < 4) { n += tet(i) * v; } else if (i == 4) { p = c + n * mic; } else if (i < 9) { fnn += tet(i - 5) * v; } else if (i < 14) { lap += select(1.0, -4.0, i == 9) * v; } else if (i == 14) { sky = sat(v / 0.35); } else { ao -= ak * max(0.0, o - v) / o * 0.42; ak *= 0.62; } }
+  fnn = normalize(fnn); lap = lap / (b * 2.0); ao = clamp(ao, 0.04, 1.0); let ctx = Ctx(sat(lap), sat(-lap), sky, 0.0);
   var mt = Mat(vec3f(0.0), 0.0, 0.0, 0.0, vec3f(0.0), 0.0); let N = select(1, 4, D > 0.007); for (var i = 0; i < N; i++) { var o = h33(c * 313.0 / D + f32(i) * 17.0) - 0.5; if (i == 0) { o = vec3f(0.0); } let k = scene_material(p + (m[0] * o.x + m[1] * o.y) * D * 1.3, fnn, n, h0, ctx); mt.albedo += k.albedo; mt.rough += k.rough; mt.metal += k.metal; mt.wet += k.wet; mt.glow += k.glow; mt.sss += k.sss; } let iN = 1.0 / f32(N); mt.albedo *= iN; mt.rough *= iN; mt.metal *= iN; mt.wet *= iN; mt.glow *= iN; mt.sss *= iN;
-  var ao = 1.0; var k = 1.0; for (var i = 1; i <= 5; i++) { let s = 0.03 * f32(i * i); ao -= k * max(0.0, s - dist(p + n * s)) / s * 0.42; k *= 0.62; } ao = clamp(ao, 0.04, 1.0);
   let gl = max(mt.glow.x, max(mt.glow.y, mt.glow.z)); if (gl > 0.02) { mt.albedo = mix(mt.albedo, mt.glow / gl, sat(gl * 4.0)); mt.glow = vec3f(gl); }
   let a = sqrt(clamp(mt.albedo, vec3f(0.0), vec3f(1.0))); outs[at] = Splat(p, octE(fnn), pack4x8unorm(vec4f(a, clamp(mt.rough, 0.03, 1.0))), 0u, pack4x8unorm(vec4f(sat(mt.metal), sat(lap * 0.5 + 0.5), ao, sat(ctx.sky))), pack2x16float(vec2f(gl, clamp(1.0 / max(abs(dot(fnn, n)), 0.01), 1.0, 2.2)))); // a splat on a steep face of the fine relief must reach further to meet its neighbours
 }

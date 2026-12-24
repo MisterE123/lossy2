@@ -25,11 +25,18 @@ fn around(c: vec2i, behind: f32) -> f32 { // the nearest splat depth near this p
 fn nearestPx(c: vec2i, r: f32) -> vec2i { var best = 1e9; var o1 = c; let sz = vec2i(textureDimensions(ga)); for (var i = 0; i < 24; i++) { let a = f32(i) * 2.399963; let o = vec2i(vec2f(cos(a), sin(a)) * (1.0 + f32(i) * 0.75)); let q = clamp(c + o, vec2i(0), sz - 1); let w = textureLoad(ga, q, 0).w; if (w > 0.004) { let e = abs(textureLoad(gc, q, 0).w / w - r); if (e < best) { best = e; o1 = q; } } } return o1; }
 fn closer(s0: Px, d: vec3f, c: vec2i) -> Px {
   var s = s0; if (!s.ok) { let r = around(c, 0.0); if (r > 1e8) { return s; } s = fetch(nearestPx(c, r), d); s.r = r; s.p = vw.eye.xyz + d * r; } if (s.r > vw.px.w) { return s; }
-  let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); var t = max(s.r - 0.035, 0.03); gather(vw.eye.xyz + d * s.r, 0.16); var hit = false; var far = false;
-  for (var i = 0; i < 44; i++) { let e = dist(vw.eye.xyz + d * t); if (e < 0.0005 + t * 0.0004) { hit = true; break; } t += e * 0.92; if (!far && t > s.r + 0.05) { far = true; nn = -1; } if (t > vw.px.w * 1.3) { break; } } // past an edge: go on to what lies behind it
-  nn = -1; if (!hit) { let r = around(c, s.r + 0.08); if (r < 1e8) { let q = fetch(nearestPx(c, r), d); if (q.ok) { return q; } } return s; }
-  if (far || abs(t - s.r) > 0.06) { let q = fetch(nearestPx(c, t), d); if (q.ok) { s = q; } } s.r = t; s.p = vw.eye.xyz + d * t; let e = max(t * vw.px.z * 1.2, 0.0006);
-  gather(s.p, 0.06); let ng = gradc(s.p, 0.012); var p = s.p; let f = fine(p, ng); if (abs(f) > 0.04) { nn = -1; return s; } p -= ng * f; let n = gradf(p, ng, e); let h = local(map(p), p); nn = -1; let m = scene_material(p, n, ng, h, Ctx(sat(s.bend), sat(-s.bend), s.sky, 0.0)); if (max(m.glow.x, max(m.glow.y, m.glow.z)) > 0.02) { return s; }
+  let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); var t = max(s.r - 0.035, 0.03); gather(vw.eye.xyz + d * s.r, 0.16); var far = false; let r0 = s.r;
+  // one loop, one question to the field: 0 along the line of sight, 1 which way the surface faces, 2 its fine height, 3 which way the fine surface faces
+  var ph = 0; var c4 = 0; var p = s.p; var ng = vec3f(0.0); var n = vec3f(0.0); var e = 0.001; var h = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); var off = false;
+  for (var i = 0; i < 53; i++) { var q = vw.eye.xyz + d * t; if (ph == 1) { q = s.p + tet(c4) * 0.012; } else if (ph == 2) { q = s.p; } else if (ph == 3) { q = p + tet(c4) * e; }
+    let H = map(q); var v = H.d; if (ph >= 2) { let L = local(H, q); v -= scene_micro(q, ng, L); if (ph == 2) { h = L; } }
+    if (ph == 0) { if (v < 0.0005 + t * 0.0004) { ph = 1; if (far || abs(t - s.r) > 0.06) { let z = fetch(nearestPx(c, t), d); if (z.ok) { s = z; } } s.r = t; s.p = q; e = max(t * vw.px.z * 1.2, 0.0006); nn = -1; gather(s.p, 0.06); continue; }
+      t += v * 0.92; if (!far && t > r0 + 0.05) { far = true; nn = -1; } if (t > vw.px.w * 1.3 || i > 42) { break; } } // past an edge: go on to what lies behind it
+    else if (ph == 1) { ng += tet(c4) * v; c4++; if (c4 == 4) { ng = normalize(ng + vec3f(1e-9)); ph = 2; c4 = 0; } }
+    else if (ph == 2) { if (abs(v) > 0.04) { off = true; break; } p = s.p - ng * v; ph = 3; }
+    else { n += tet(c4) * v; c4++; if (c4 == 4) { ph = 4; break; } } }
+  nn = -1; if (ph == 0) { let r = around(c, r0 + 0.08); if (r < 1e8) { let z = fetch(nearestPx(c, r), d); if (z.ok) { return z; } } return s; } if (ph != 4 || off) { return s; }
+  n = normalize(n + vec3f(1e-9)); let m = scene_material(p, n, ng, h, Ctx(sat(s.bend), sat(-s.bend), s.sky, 0.0)); if (max(m.glow.x, max(m.glow.y, m.glow.z)) > 0.02) { return s; }
   s.alb = mix(s.alb, clamp(m.albedo, vec3f(0.0), vec3f(1.0)), k); s.rough = mix(s.rough, clamp(m.rough, 0.04, 1.0), k); s.metal = mix(s.metal, sat(m.metal), k); s.n = normalize(mix(s.n, n, k) + vec3f(1e-6)); return s; }
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI; let bias = 0.012 + s.r * 0.004;
