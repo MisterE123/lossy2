@@ -79,13 +79,13 @@ fn body(kind: u32, l: vec3f, s: f32, h: vec3f) -> vec2f {
 struct Fos { e: f32, t: f32, pr: f32, s: f32 } // inside by, tone, how it was kept, size
 fn irot3(p: vec3f) -> vec3f { return vec3f(-0.8 * p.y - 0.6 * p.z, 0.8 * p.x + 0.36 * p.y - 0.48 * p.z, 0.6 * p.x - 0.48 * p.y + 0.64 * p.z); }
 // chance of finding something in one small cube of each size, by rock: 5 cm, 17 cm, 80 cm
-const FCH = array<vec3f, 18>(vec3f(0.10, 0.10, 0.10), vec3f(0.05, 0.10, 0.02), vec3f(0.02, 0.03, 0.03), vec3f(0.03, 0.22, 0.06), vec3f(0.06, 0.08, 0.0), vec3f(0.14, 0.12, 0.07), vec3f(0.05, 0.03, 0.0), vec3f(0.97, 0.50, 0.03), vec3f(0.42, 0.42, 0.80), vec3f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0, 0.02, 0.0), vec3f(0.98, 0.30, 0.02), vec3f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0));
+const FCH = array<vec3f, 18>(vec3f(0.05, 0.09, 0.08), vec3f(0.04, 0.10, 0.02), vec3f(0.02, 0.03, 0.03), vec3f(0.03, 0.22, 0.06), vec3f(0.06, 0.08, 0.0), vec3f(0.07, 0.11, 0.06), vec3f(0.05, 0.03, 0.0), vec3f(0.97, 0.50, 0.03), vec3f(0.42, 0.42, 0.80), vec3f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0, 0.02, 0.0), vec3f(0.98, 0.30, 0.02), vec3f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0));
 fn fossil(p: vec3f, b: Bed, rich: f32) -> Fos {
   var o = Fos(-1.0, 0.0, 0.0, 0.0); let packed = b.rock == 7u || b.rock == 13u; let u = rot3(p);
   for (var k = 0; k < 3; k++) { let S = array<f32, 3>(0.043, 0.17, 0.80)[k]; let ch = FCH[b.rock][k] * select(rich, 0.6 + 0.4 * rich, packed || b.rock == 8u); if (ch < 0.004) { continue; }
     let c = floor(u / S); let r = cp(c + vec3f(f32(k) * 57.0, 3.0, 11.0)); if (r.x > ch) { continue; } let r2 = cp(c + vec3f(9.0, f32(k) * 31.0, 77.0)); let r3 = cp(c + vec3f(101.0, 7.0, f32(k) * 13.0));
     let s = S * (0.24 + 0.22 * r2.x * r2.x); let l = irot3(u - (c + 0.5 + (r3 - 0.5) * 0.10) * S); if (dot(l, l) > s * s * 1.3) { continue; }
-    var kd = 0u; let g = r.y; if (k == 0) { if (b.rock == 13u) { kd = select(0u, 1u, g > 0.93); } else if (b.rock == 7u) { kd = select(1u, select(0u, 3u, g > 0.90), g > 0.72); } else { kd = select(0u, select(1u, 3u, g > 0.90), g > 0.45); } }
+    var kd = 0u; let g = r.y; if (k == 0) { if (b.rock == 13u) { kd = select(0u, 1u, g > 0.93); } else if (b.rock == 7u) { kd = select(1u, select(0u, 3u, g > 0.90), g > 0.72); } else { kd = select(0u, select(1u, 3u, g > 0.88), g > 0.70); } }
     else if (k == 1) { if (b.rock == 3u) { kd = select(4u, select(5u, 1u, g > 0.86), g > 0.42); } else if (b.rock == 8u) { kd = select(2u, select(6u, 0u, g > 0.8), g > 0.45); } else if (b.rock == 7u) { kd = select(1u, select(3u, 2u, g > 0.82), g > 0.50); } else if (b.rock == 13u) { kd = select(0u, select(2u, 1u, g > 0.9), g > 0.66); } else { kd = array<u32, 12>(0u, 0u, 0u, 2u, 2u, 1u, 1u, 3u, 4u, 5u, 7u, 8u)[u32(g * 11.99)]; } }
     else { kd = select(6u, select(4u, 5u, g > 0.62), g > 0.80 || b.rock == 3u); if (b.rock != 8u && b.rock != 3u && g < 0.5) { continue; } }
     // most lie as the current left them, flat in their bed; corals stand
@@ -121,7 +121,7 @@ var<private> PBE: f32;
 fn pebq(p: vec3f, w1: f32, w3: f32) -> vec3f { let u = LYQ() / 0.34 + 0.15 * w1; let i = floor(u); let f = u - i; let r = cp(vec3f(i, LYB.m, 61.0)); let z = array<f32, 4>(1.0, 2.1, 0.72, 1.45)[u32(r.x * 3.99)]; PBE = smoothstep(0.0, 0.09 * z, min(f, 1.0 - f)); let a = p.x * 0.8 + p.z * 0.6; let b = p.z * 0.8 - p.x * 0.6; return vec3f(a + 0.010 * w3 / z, (LYQ() - 0.32 * a + 0.008 * w3 / z) * 1.75, b - 0.010 * w3 / z) * vec3f(8.5, 8.5, 10.0) * z + r.y * 17.0; }
 fn LYQ() -> f32 { return Q; }
 fn pebble(c: vec3f) -> f32 { let r = 0.40 + 0.22 * tone(c.z * 0.7); return min(1.0 - c.x * c.x / (r * r), c.y * 5.0) * step(0.10, tone(c.z * 0.93)) * PBE; }
-fn rich(c: f32) -> f32 { return (0.12 + 1.5 * LYB.h * LYB.h) * smoothstep(-0.12, 0.30, c); }
+fn rich(c: f32) -> f32 { return 2.2 * smoothstep(0.35, 0.95, LYB.h) * smoothstep(0.0, 0.38, c); }
 fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
   let id = f32(h.seed % 977u); let r = MIC_I[m]; if (m == 1u) { FT = fault(p); } let o = select(0.0, id * 0.37, m == 6u || m == 5u || m == 14u); for (var i = 0u; i < r.y; i++) { bank(MIC_T[r.x + i], i, p, h.lp, o); }
   // two looks at scattered cells, each wherever this material needs it
