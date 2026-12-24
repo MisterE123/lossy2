@@ -11,10 +11,10 @@ fn corner(vi: u32, k: f32, back: f32, tor: bool, D: f32) -> VO {
   if (tor) { o.pos = vw.tvp * vec4f(p, 1.0); } else { o.pos = vw.vp * vec4f(p, 1.0); } o.q = c; o.i = i; o.dist = r; return o;
 }
 // the splat spacing of a piece of the world comes in the instance number: spacing = 1 mm x instance
-@vertex fn vs_solid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 0.95, 1.9, false, f32(ii) * 0.001); }
-@vertex fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 0.95, 0.4, true, f32(ii) * 0.001); }
+@vertex fn vs_solid(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 1.2, 2.2, false, f32(ii) * 0.001); }
+@vertex fn vs_shadow(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 1.15, 0.5, true, f32(ii) * 0.001); }
 @fragment fn fs_solid(v: VO) { if (dot(v.q, v.q) > 1.0) { discard; } }
-@vertex fn vs_soft(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 1.55, 0.0, false, f32(ii) * 0.001); }
+@vertex fn vs_soft(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VO { return corner(vi, 1.75, 0.0, false, f32(ii) * 0.001); }
 struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f }
 @fragment fn fs_soft(v: VO) -> FO {
   let r2 = dot(v.q, v.q); if (r2 > 1.0) { discard; } let w = exp(-r2 * 4.2) - 0.015; let s = splats[v.i]; let a = unpack4x8unorm(s.alb); let m = unpack4x8unorm(s.mr); var o: FO;
