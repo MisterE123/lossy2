@@ -66,9 +66,10 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
 }
 fn loose(m: u32, y: f32) -> bool { return y < 0.40 && (m == 2u || m == 3u || m == 4u || m == 20u); } // nothing loose stays on a wall: there it is rock
 fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
-  let rk = isRock(h.mat) || loose(h.mat, n.y); var d = 0.0; var k = 1.0; var m = h.mat; if (rk) { m = 1u; } if (m == 19u) { m = u32(h.tag.x + 0.5); }
+  let rk = isRock(h.mat) || loose(h.mat, n.y) || h.mat == 21u; var d = 0.0; var k = 1.0; var m = h.mat; if (rk) { m = 1u; } if (m == 19u) { m = u32(h.tag.x + 0.5); }
   for (var pass_ = 0; pass_ < 2; pass_++) { d = mix(d, microOf(m, p, n, h), k); if (h.mat == 9u && pass_ == 0) { k = skinK(p, h, B[11], B[3]); if (k < 0.01) { break; } m = 8u; } else { break; } }
   if (h.mat == 19u) { let b = boot(h); d = mix(d, -0.016 + 0.3 * d + 0.0045 * step(0.45, fract(h.lp.z * 46.0 + abs(h.lp.x) * 16.0)) * step(0.012, abs(h.lp.z + 0.028)), b.x) + 0.005 * b.y; }
+  if (h.mat == 21u) { d *= select(1.0, 0.45, h.dim.y > 1.02 && h.dim.y < 1.04); }
   if (h.mat == 10u) { d = d * 0.6 + 0.02 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } if (h.mat <= 10u || h.mat >= 19u) { d += 0.012; } return d; // raised a little, so that hollows do not lie behind the broad shape the shadows know
 }
 fn lineSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let v = b - a; let t = clamp(dot(p - a, v) / dot(v, v), 0.0, 1.0); return length(p - a - v * t); }
@@ -108,7 +109,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   var q = mat0(vec3f(0.0), 1.0); var k = 1.0; // a second pass lays calcite over the limestone, or a mark upon it
   for (var i = 0; i < 2; i++) { let w = matOf(m, p, n, ng, h, c); q = Mat(mix(q.albedo, w.albedo, k), mix(q.rough, w.rough, k), mix(q.metal, w.metal, k), mix(q.wet, w.wet, k), vec3f(0.0), 0.0); if (h.mat == 9u && i == 0) { k = skinK(p, h, B[18], B[14]); if (k < 0.01) { break; } m = 8u; } else { break; } }
   if (h.mat == 19u) { let b = boot(h); q.albedo *= 1.0 - 0.18 * b.x; q.rough *= 1.0 - 0.15 * b.x; return q; }
-  if (h.mat == 10u) { return wetten(q, 0.7); } if (h.mat == 21u) { q.albedo = mix(q.albedo, srgb(vec3f(0.60, 0.55, 0.46)), 0.35); q.rough = 0.45; return q; }
+  if (h.mat == 10u) { return wetten(q, 0.7); } if (h.mat == 21u) { return q; }
   if (h.mat == 15u || h.mat == 22u) { let g1 = gn(p * 90.0); let g2 = gn(p * 210.0); if (h.mat == 15u) { let u = h.lp.xy / h.dim.xy; let tri = max(-u.y * 0.9 - 0.45, abs(u.x) * 0.87 + u.y * 0.5 - 0.42); let d = min(abs(tri) - 0.055, length(u) - 0.10) + 0.03 * g2; let v = smoothstep(0.03, -0.02, d) * (0.65 + 0.35 * smoothstep(-0.2, 0.2, g1)); q.albedo = mix(q.albedo, srgb(vec3f(0.60, 0.16, 0.10)), v * 0.8); return q; }
     let w = h.lp.xy + 0.0012 * vec2f(g1, g2); let a1 = min(lineSeg(w, vec2f(-0.11, 0.024), vec2f(0.10, 0.030)), min(lineSeg(w, vec2f(0.10, 0.030), vec2f(0.062, 0.058)), lineSeg(w, vec2f(0.10, 0.030), vec2f(0.066, 0.002)))); let a2 = min(lineSeg(w, vec2f(0.115, -0.030), vec2f(-0.105, -0.022)), min(lineSeg(w, vec2f(-0.105, -0.022), vec2f(-0.060, 0.008)), lineSeg(w, vec2f(-0.105, -0.022), vec2f(-0.066, -0.054)))); let grain = smoothstep(-0.25, 0.25, g2 + 0.5 * g1); let v = max(smoothstep(0.0062, 0.004, a1) * 0.20 * grain + smoothstep(0.045, 0.0, a1) * 0.16, smoothstep(0.0068, 0.0042, a2) * (0.35 + 0.6 * grain)); q.albedo = mix(q.albedo, vec3f(0.74, 0.73, 0.70), v); q.rough = mix(q.rough, 0.95, v); return q; }
   if (h.mat == 16u && !soot) { let u = h.lp / h.dim; let v = smoothstep(1.0, 0.1, length(u) + 0.12 * gn(p * 9.0)) * smoothstep(-1.0, -0.55, u.y); q.albedo *= 1.0 - 0.9 * v; q.rough = mix(q.rough, 0.9, v); return q; }
