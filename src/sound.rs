@@ -52,7 +52,8 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0
 struct Shore { x: f32, brk: Option<Vec3>, edge: Vec3, slot: [Option<u8>; 2], was: f32, burst: f32, amp: f32 }
 
 pub struct Hearing {
-    ring: Arc<Ring>, id: &'static str, air: Air0, born: u32, r: Rng, now: f32, busy: [f32; VOICES], pub muted: bool, volume: f32,
+    ring: Arc<Ring>, id: &'static str, air: Air0, born: u32, r: Rng, now: f32, busy: [f32; VOICES], pub muted: bool, volume: f32, /// is someone in the game (the mouse caught, a hand lately on it)? Otherwise it is silent: it may stand open all night
+    here: bool,
     sect: [Sector; TAPS], turn: usize, room: Option<Room>, said: f32, first: u32, es: Vec<Emitter>, key: (i32, i32, i32, usize), cursor: usize, shores: Vec<Shore>, coast: f32, beyond: [Option<u8>; 2], sea: Option<(f32, f32)>, web: web::Web,
     // the body
     step: f32, side: bool, was: Option<Me>, still_for: f32, moving: bool, last_step: f32, effort: f32, breath: f32, inward: bool, brush: f32, ground: Ground, wade: f32, wading: Option<u8>,
@@ -63,10 +64,11 @@ pub struct Hearing {
 
 impl Hearing {
     pub fn new() -> Hearing { let ring = Ring::new(); open(ring.clone()); Self::on(ring) }
-    fn on(ring: Arc<Ring>) -> Hearing { Hearing { ring, id: "", air: air_of(""), born: 0, r: Rng::new(&[std::process::id(), 5]), now: 0.0, busy: [0.0; VOICES], muted: false, volume: 1.0, sect: [Sector::default(); TAPS], turn: 0, room: None, said: 0.0, first: 0, es: vec![], key: (0, 0, 0, 0), cursor: 0, shores: vec![], coast: f32::NAN, beyond: [None; 2], sea: None, web: Default::default(), step: 0.0, side: false, was: None, still_for: 0.0, moving: false, last_step: 0.0, effort: 0.0, breath: 0.0, inward: true, brush: 0.0, ground: Ground::Concrete, wade: 0.0, wading: None, odd: 200.0, later: vec![], glide: vec![], echo: None, log: vec![], traced: vec![], tracing: false, leaves: 0.0, cost: [0.0; 3], found: vec![], part: None } }
+    fn on(ring: Arc<Ring>) -> Hearing { Hearing { ring, id: "", air: air_of(""), born: 0, r: Rng::new(&[std::process::id(), 5]), now: 0.0, busy: [0.0; VOICES], muted: false, volume: 1.0, here: true, sect: [Sector::default(); TAPS], turn: 0, room: None, said: 0.0, first: 0, es: vec![], key: (0, 0, 0, 0), cursor: 0, shores: vec![], coast: f32::NAN, beyond: [None; 2], sea: None, web: Default::default(), step: 0.0, side: false, was: None, still_for: 0.0, moving: false, last_step: 0.0, effort: 0.0, breath: 0.0, inward: true, brush: 0.0, ground: Ground::Concrete, wade: 0.0, wading: None, odd: 200.0, later: vec![], glide: vec![], echo: None, log: vec![], traced: vec![], tracing: false, leaves: 0.0, cost: [0.0; 3], found: vec![], part: None } }
     /// a new place: everything that sounded fades
-    pub fn enter(&mut self, id: &'static str) { self.ring.put(Msg::Hush); let v = (self.volume, self.muted, self.born, self.now + 0.5); let r = Rng::new(&[self.r.u(), 9]); let ring = self.ring.clone(); let busy = self.busy.map(|b| if b > self.now { self.now + 1.0 } else { 0.0 }); *self = Self::on(ring); self.busy = busy; self.r = r; (self.volume, self.muted, self.born, self.now) = v; self.id = id; self.air = air_of(id); self.odd = self.now + self.r.range(170.0, 420.0); self.ring.put(Msg::Still(self.air.still * self.air.trim, self.air.hiss)); self.loud(); }
-    fn loud(&self) { self.ring.put(Msg::Loud(if self.muted { 0.0 } else { self.volume * 1.35 })); }
+    pub fn enter(&mut self, id: &'static str) { self.ring.put(Msg::Hush); let here = self.here; let v = (self.volume, self.muted, self.born, self.now + 0.5); let r = Rng::new(&[self.r.u(), 9]); let ring = self.ring.clone(); let busy = self.busy.map(|b| if b > self.now { self.now + 1.0 } else { 0.0 }); *self = Self::on(ring); self.busy = busy; self.r = r; (self.volume, self.muted, self.born, self.now) = v; self.here = here; self.id = id; self.air = air_of(id); self.odd = self.now + self.r.range(170.0, 420.0); self.ring.put(Msg::Still(self.air.still * self.air.trim, self.air.hiss)); self.loud(); }
+    fn loud(&self) { self.ring.put(Msg::Loud(if self.muted || !self.here { 0.0 } else { self.volume * 1.35 })); }
+    pub fn here(&mut self, on: bool) { if on != self.here { self.here = on; self.loud(); } }
     pub fn mute(&mut self) { self.muted = !self.muted; self.loud(); }
     pub fn louder(&mut self, by: f32) { self.volume = (self.volume * 10f32.powf(by * 2.0 / 20.0)).clamp(0.03, 3.2); self.muted = false; self.loud(); }
 
