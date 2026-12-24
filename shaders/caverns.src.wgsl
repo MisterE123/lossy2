@@ -13,15 +13,18 @@ fn split(q: f32, lo: f32, hi: f32, n: f32, key: f32) -> vec3f {
   let u = (hi - lo) / max(n, 1.0); let x = (q - lo) / u; var i = floor(x); if (n > 0.5) { i = clamp(i, 0.0, n - 1.0); } var a = edgeAt(i, n, key); var b = edgeAt(i + 1.0, n, key);
   if (x < a) { i -= 1.0; b = a; a = edgeAt(i, n, key); } else if (x >= b) { i += 1.0; a = b; b = edgeAt(i + 1.0, n, key); } return vec3f(i, lo + a * u, lo + b * u); }
 struct Bed { lo: f32, hi: f32, r: f32, m: f32, b: f32, rock: u32, h: f32 }
+var<private> lm_B: Bed;
 fn bedAt(q: f32) -> Bed {
+  if (q >= lm_B.lo && q < lm_B.hi) { return lm_B; }
   let a = split(q, 0.0, 5.2, 0.0, 3.0); let hm = cp(vec3f(a.x, 71.0, 5.0)); let ty = TYP[u32(hm.x * 15.99)]; let n = max(1.0, floor((a.z - a.y) / THK[ty] + 0.5)); let b = split(q, a.y, a.z, n, a.x * 7.0 + 1.0); let hb = cp(vec3f(a.x, b.x, 9.0));
   var rk = RKS[ty * 6u + u32(hb.x * 5.99)]; if (b.x < 0.5 && hm.y > 0.70 && n > 2.5) { rk = 9u; } if (b.x > n - 1.5 && n > 2.5 && cp(vec3f(a.x + 1.0, 71.0, 5.0)).y > 0.70) { rk = 11u; }
-  let t = b.z - b.y; return Bed(b.y, b.z, clamp(RES[rk] + (hb.y - 0.5) * 1.1, -1.0, 1.0) * 0.16 * min(t, 0.9), a.x, b.x, rk, hb.z); }
+  let t = b.z - b.y; lm_B = Bed(b.y, b.z, clamp(RES[rk] + (hb.y - 0.5) * 1.1, -1.0, 1.0) * 0.16 * min(t, 0.9), a.x, b.x, rk, hb.z); return lm_B; }
 // how far the broad shape of the wall stands out at this height; keeps the bed it met. Slope never above a half
 var<private> LYB: Bed;
-fn relief(q: f32) -> f32 { let b = bedAt(q); LYB = b; let up = b.hi - q < q - b.lo; let a = max(min(b.hi - q, q - b.lo), 0.0); let t = min(b.hi - b.lo, 0.9); let c = bedAt(select(b.lo - 0.004, b.hi + 0.004, up)); let tc = min(c.hi - c.lo, 0.9); let v = (b.r * tc + c.r * t) / (t + tc); return mix(v, b.r, smoothstep(0.0, 0.5 * t, a)); }
+fn relief(q: f32) -> f32 { let b = bedAt(q); LYB = b; let up = b.hi - q < q - b.lo; let a = max(min(b.hi - q, q - b.lo), 0.0); let t = min(b.hi - b.lo, 0.9); if (a > 0.5 * t) { return b.r; } let c = bedAt(select(b.lo - 0.004, b.hi + 0.004, up)); lm_B = b; let tc = min(c.hi - c.lo, 0.9); let v = (b.r * tc + c.r * t) / (t + tc); return mix(v, b.r, smoothstep(0.0, 0.5 * t, a)); }
 // faults: the country is broken into long blocks that slipped. x = how far this block went, y = metres to the break
-fn fault(p: vec3f) -> vec2f { var o = 0.0; var d = 99.0; for (var k = 0; k < 2; k++) { let t = 0.68 + 1.47 * f32(k); let s = dot(p, vec3f(cos(t), 0.24 - 0.44 * f32(k), sin(t))); let c = split(s, 0.0, 88.0 + 47.0 * f32(k), 0.0, 31.0 + f32(k)); o += (cp(vec3f(c.x, 41.0 + f32(k), 7.0)).x - 0.5) * (2.6 + 1.6 * f32(k)); d = min(d, min(s - c.y, c.z - s)); } return vec2f(o, max(d, 0.0)); }
+var<private> lm_Q: vec4f; var<private> lm_O: f32; // where it was last asked for, how far the break was, how far this block slipped
+fn fault(p: vec3f) -> vec2f { let far = lm_Q.w - 1.05 * distance(p, lm_Q.xyz); if (far > 0.5) { return vec2f(lm_O, far); } var o = 0.0; var d = 99.0; for (var k = 0; k < 2; k++) { let t = 0.68 + 1.47 * f32(k); let s = dot(p, vec3f(cos(t), 0.24 - 0.44 * f32(k), sin(t))); let c = split(s, 0.0, 88.0 + 47.0 * f32(k), 0.0, 31.0 + f32(k)); o += (cp(vec3f(c.x, 41.0 + f32(k), 7.0)).x - 0.5) * (2.6 + 1.6 * f32(k)); d = min(d, min(s - c.y, c.z - s)); } lm_Q = vec4f(p, d); lm_O = o; return vec2f(o, max(d, 0.0)); }
 fn lay(p: vec3f) -> f32 { return p.y + 0.07 * p.x - 0.045 * p.z; }
 fn table(p: vec3f) -> f32 { return 9.0 * gn(vec3f(p.x / 210.0, 0.5, p.z / 210.0)); }
 // what the floods left lies the same over a stretch of country, not from room to room: 2 mud over 4 silt over 3 cobbles. x = which, y = metres from its edge (near enough). ground() in caverns.rs says the same, less finely
