@@ -178,3 +178,4 @@ impl Scene for Lot {
 }
 /// is there room for something of this size, away from all bays and places?
 fn free(_: u32, p: Vec3, m: f32, n: &Net, _: &Aabb) -> bool { let me = Rect { c: p, d: Vec3::Z, w: m, l: m }; !n.feats.iter().any(|f| (f.0 - p).length() < f.4 * 0.7 + m) && !n.rows.iter().any(|(r, b)| (r.c - p).length() < 34.0 && b.iter().any(|b| b.r.meets(&me))) }
+include!("trailer.rs");

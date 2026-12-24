@@ -84,3 +84,8 @@ Built from refs/lot_fog.md and refs/trailer_park.md (their sources are listed ab
 
 ## The Caverns, geology rebuild (24 December)
 No new page, picture or scene was opened for it. Beds, faults, joints, fossils, the ten kinds of cave and the growth of dripstone were written from general knowledge and from refs/caverns.md, whose sources stand above. No single real cave is copied. The proportions of fossils and passages were not checked against a source.
+
+## The High Meadow and More Forest Than Fits: looked at while building (study only, nothing copied)
+- refs/meadow_fog.md and refs/forest.md: colours in fog, distances, sizes (their sources are listed above)
+- Search pictures seen small, for the palette and density of autumn grass in fog and of old mountain woods; the authors' pages were not opened: "Mystery Meadow, Shenandoah National Park" and "Autumn Breathing, Shenandoah National Park" (Joseph Rossbach), "Big Meadows in Fall, Shenandoah National Park, VA", "Shenandoah Fall Snow 2017" (Ed Fuhr Photography), "Smoky Mountains, old growth hemlock & tulip tree"
+- Everything else (worm fences, farm ponds with dams, broomsedge, goldenrod, milkweed, bark of oak, tulip tree, hemlock and beech, rhododendron) is from general knowledge; every shape is made by our own rules

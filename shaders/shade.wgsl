@@ -69,7 +69,7 @@ fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   return L;
 }
 @fragment fn fs(@builtin(position) fp: vec4f) -> @location(0) vec4f {
-  let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
+  EYE = vw.eye.xyz; let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
   var none = !s.ok; let T0 = vw.misc.w; 
   // water or glass lies between us and what we see
   var wt = far; var wW = 900.0; var iW = -1; var wi = -1; var pi = -1;  if (none) { wt = 900.0; }
