@@ -52,7 +52,8 @@ fn closerB(s0: Px, d: vec3f, c: vec2i) -> Px {
     if (ph == 0) { if (abs(v) < 0.0004 + t * 0.0004) { ph = 1; hh = H; v0 = v; if (abs(t - r0) > 0.06) { let z = fetch(nearestPx(c, t), d); if (z.ok) { s = z; } } s.r = t; s.p = q; continue; }
       var st = v; let dv = v - pv; if (i > 0 && pv < 1e8 && abs(dv) > 1e-6) { let w = -v * (t - pt) / dv; if (w * v > 0.0) { let m = select(3.0 * abs(v), min(12.0 * abs(v), 0.03 + abs(v)), TRY != 0u); st = clamp(w, -m, m); } } st = clamp(st, -0.05, 1.3); pt = t; pv = v; t += st; if (!far && rS < 0.0 && abs(t - r0) > 0.06) { far = true; nn = -1; } if (t > vw.px.w * 1.3 || t < 0.02 || i > 58) { break; } }
     else { g[ph - 1] = v - v0; ph++; if (ph == 4) { break; } } }
-  nn = -1; if (ph == 0) { let r = around(c, r0 + 0.08); if (r < 1e8) { let z = fetch(nearestPx(c, r), d); if (z.ok && (z.r > vw.px.w || fld.dim.w != 0u || t < vw.px.w * 1.3)) { return z; } } if (fld.dim.w == 0u && t > vw.px.w * 1.3) { s.ok = false; } return s; } if (ph != 4) { return s; }
+  nn = -1; if (ph == 0) { var r = around(c, r0 + 0.08); for (var i = 0; i < 2; i++) { if (r > 1e8) { break; } let z = fetch(nearestPx(c, r), d); if (z.ok && (z.r > vw.px.w || z.metal < -0.2 || fld.dim.w != 0u || t < vw.px.w * 1.3)) { return z; } r = around(c, vw.px.w); } // leaves are no solids: the walk along the line of sight cannot have met them
+    if (fld.dim.w == 0u && t > vw.px.w * 1.3) { s.ok = false; } return s; } if (ph != 4) { return s; }
   let ng = normalize(g + vec3f(1e-9)); s.g = ng; let m3 = tb(ng); let e2 = max(s.r * vw.px.z, 0.0006); var mm = vec3f(0.0); var h = hh;
   for (var i = 0; i < 3; i++) { var q = s.p; if (i > 0) { q += m3[i - 1] * e2; } let L = local(hh, q); if (i == 0) { h = L; } mm[i] = scene_micro(q, ng, L); if (i == 0 && abs(v0 - mm.x) > 0.04) { return s; } }
   let p = s.p + ng * (mm.x - v0); s.p = p; var n = normalize(ng - (m3[0] * (mm.y - mm.x) + m3[1] * (mm.z - mm.x)) / e2); if (TRY == 3u) { s.n = n; return s; }
