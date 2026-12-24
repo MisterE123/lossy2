@@ -45,7 +45,7 @@ type Tile = Vec<Arc<Feat>>;
 const TILE: f32 = 96.0;
 
 /// The distance to a flattened solid is given short, so its melting reaches further than its box says; the engine leaves out what is beyond the box, and a floor would tear there. So the box is made to fit.
-fn roomy(mut p: Prim) -> Prim { let m = if p.kind == Kind::Bezier as u32 { let q = if p.par.x > 0.0 { p.par.x.min(1.0) } else { 1.0 }; p.blend * (1.0 / q - 1.0) } else if p.kind == Kind::Ellipsoid as u32 { p.blend * 0.6 } else { 0.0 }.min(1.3); let m = m.min(1.3); p.lo -= m; p.hi += m; p }
+fn roomy(mut p: Prim) -> Prim { let m = if p.kind == Kind::Bezier as u32 { let q = if p.par.x > 0.0 { p.par.x.min(1.0) } else { 1.0 }; p.blend * (1.0 / q - 1.0) } else if p.kind == Kind::Ellipsoid as u32 { p.blend * 0.6 } else { 0.0 }.min(1.3); let m = m.min(1.3); p.lo -= m; p.hi += m; if p.kind == Kind::Bezier as u32 && p.par.x > 1.0 { let y = ((p.rot.w.max(p.round) + p.blend) * (p.par.x - 1.0)) + 0.02; p.lo.y -= y; p.hi.y += y; } p }
 fn flat(v: Vec3) -> Vec3 { vec3(v.x, 0.0, v.z) }
 fn yawq(a: f32) -> Quat { Quat::from_rotation_y(a) }
 fn facing(d: Vec3) -> f32 { d.x.atan2(d.z) } // yaw that turns local +z to d
