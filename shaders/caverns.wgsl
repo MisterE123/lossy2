@@ -54,7 +54,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
     case 5u: { if (h.tag.x > 0.5) { return 0.0022 * B[1] + 0.0012 * B[2] + 0.0007 * B[6]; } return 0.012 * (c[0].z - 0.5) * smoothstep(0.0, 0.08, c[0].y) + 0.0055 * B[0] + 0.0035 * B[1] + 0.002 * B[2] + 0.0045 * clamp(B[3] * 2.0, -1.0, 1.0) + 0.0008 * B[4] + 0.0006 * B[6] - 0.010 * smoothstep(0.0, 0.5, B[5]) * sat(0.5 - n.y); }
     case 20u: { let clay = smoothstep(-0.15, 0.25, B[0]); let big = smoothstep(0.0, 0.16, c[0].y) * (0.35 + 0.8 * c[0].z); let sm = smoothstep(0.0, 0.18, c[1].y) * (0.35 + 0.8 * c[1].z); return mix(0.030 * big - 0.014, 0.005 * B[3], clay * 0.85) + mix(0.011, 0.005, clay) * sm + 0.002 * B[4] + 0.0014 * B[5]; }
     case 6u: { if (h.tag.x > 0.5) { return 0.0; } let k = sat(max(h.dim.x, 0.004) * 14.0); return k * (0.0120 * B[0] + 0.0055 * B[1] + 0.0016 * B[3] + 0.0022 * (1.0 - abs(B[4]) * 2.0)) + 0.0005 * B[5]; }
-    case 7u: { return 0.0014 * B[0] + 0.0004 * B[1]; }
+    case 7u: { return 0.0022 * B[0] + 0.0004 * B[1]; }
     case 11u: { return 0.0011 * abs(sin((p.x + p.z) * 260.0 + p.y * 330.0)); }
     case 12u: { return 0.0006 * B[0] + 0.0003 * B[1]; }
     case 13u: { return 0.0012 * B[0]; }
@@ -81,7 +81,7 @@ fn matOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       let mn = smoothstep(0.08, 0.36, 0.5 * B[12] + 0.3 * B[13] + 0.2 * B[14] + 0.1 * B[5]); a = mix(a, srgb(vec3f(0.22, 0.20, 0.18)), mn * 0.55); let steep = 1.0 - abs(ng.y); let run = smoothstep(0.05, 0.40, B[15] + 0.3 * f) * steep; a = mix(a, a * srgb(vec3f(0.80, 0.72, 0.62)), run * 0.8);
       let z = p.y - table(p); let wob = 0.10 * B[16] + 0.03 * B[4]; let up = smoothstep(0.35, 0.85, n.y + 0.4 * f); let coat = smoothstep(1.35, 1.05, z + wob) * smoothstep(-0.3, 0.3, 0.6 * B[3] + 0.4 * B[14] + 0.12); a = mix(a, mud * (1.0 + 0.5 * f), sat(max(up * 0.72, coat * 0.8) + c.cav * 0.6)); a = mix(a, a * 0.62, smoothstep(0.05, 0.0, abs(z + wob - 1.33)) * 0.6 * steep);
       let w = sat(smoothstep(-0.10, 0.30, B[17] + 0.3 * f) * 0.85 + run * 0.6 + 0.3 * coat); return wetten(mat0(max(a, vec3f(0.02)), sat(mix(0.86, 0.68, ph) + 0.12 * f)), w * 0.75); }
-    case 8u: { let q = 0.5 * B[0] + 0.28 * B[1] + 0.15 * B[2]; let f = B[7]; var a = mix(srgb(vec3f(0.735, 0.665, 0.545)), srgb(vec3f(0.65, 0.515, 0.355)), smoothstep(-0.16, 0.30, q + 0.3 * (id - 0.5))); a = mix(a, srgb(vec3f(0.60, 0.40, 0.235)), smoothstep(-0.05, 0.60, B[3] + 0.4 * q) * 0.45); a = mix(a, srgb(vec3f(0.84, 0.815, 0.76)), smoothstep(0.12, 0.42, B[4]) * 0.55); a *= 1.0 + 0.18 * B[5] + 0.12 * B[6];
+    case 8u: { let q = 0.5 * B[0] + 0.28 * B[1] + 0.15 * B[2]; let f = B[7]; var a = mix(srgb(vec3f(0.70, 0.63, 0.51)), srgb(vec3f(0.62, 0.49, 0.335)), smoothstep(-0.16, 0.30, q + 0.3 * (id - 0.5))); a = mix(a, srgb(vec3f(0.60, 0.40, 0.235)), smoothstep(-0.05, 0.60, B[3] + 0.4 * q) * 0.45); a = mix(a, srgb(vec3f(0.775, 0.75, 0.695)), smoothstep(0.12, 0.42, B[4]) * 0.55); a *= (1.0 + 0.18 * B[5] + 0.12 * B[6]) * (1.0 - 0.38 * smoothstep(-0.05, 0.45, B[9] + 0.5 * B[7]));
       if (h.mat == 6u) { let old = smoothstep(0.42, 0.90, id); a = mix(a, srgb(vec3f(0.545, 0.485, 0.40)) * (1.0 + 0.4 * f + 0.3 * B[1]), old * 0.9); a = mix(a, mud, smoothstep(0.55, 0.95, n.y + 0.2 * f) * 0.35); a *= 1.0 - 0.4 * c.cav; return wetten(mat0(a, mix(0.38, 0.75, old)), (1.0 - old) * 0.6 * smoothstep(-0.25, 0.2, B[8])); }
       a = mix(a, mud, smoothstep(0.80, 0.99, ng.y + 0.2 * f) * smoothstep(-0.25, 0.3, B[9] + 0.15) * 0.7 * select(1.0, 0.0, h.mat == 9u)); a *= 1.0 - 0.4 * c.cav; return wetten(mat0(a, 0.44), sat(0.2 + B[9] * 1.6) * 0.8); }
     case 2u: { let f = 0.6 * B[2] + 0.35 * B[3]; var a = mix(mud, srgb(vec3f(0.54, 0.445, 0.325)), smoothstep(-0.22, 0.26, 0.6 * B[0] + 0.35 * B[1])); a *= 1.0 + 0.5 * f + 0.16 * B[4]; a *= 1.0 - 0.5 * c.cav; let w = sat(0.15 + 1.7 * B[5] + 0.4 * f); return wetten(mat0(a, 0.82), w * 0.85); }
@@ -90,19 +90,19 @@ fn matOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     case 20u: { let f = 0.6 * B[3] + 0.35 * B[4]; let clay = smoothstep(-0.15, 0.25, B[0]); var a = mix(srgb(vec3f(0.45, 0.425, 0.385)), srgb(vec3f(0.62, 0.57, 0.49)), tone(e.z)) * (1.0 + 0.5 * f); a = mix(a, mud * (1.0 + 0.5 * f), sat(clay * 0.8 + smoothstep(0.12, 0.0, e.y) * 0.8)); return wetten(mat0(a * (1.0 - 0.4 * c.cav), 0.9), sat(B[5] * 1.4) * 0.6); }
     case 5u: { let f = 0.6 * B[6] + 0.35 * B[7]; let l = h.lp + o; var a = mix(srgb(vec3f(0.49, 0.465, 0.42)), srgb(vec3f(0.64, 0.59, 0.50)), id); a *= 1.0 + 0.30 * B[0] + 0.18 * B[1] + 0.12 * B[2] + 0.18 * B[3] + 0.16 * B[4]; let vd = dot(l, normalize(vec3f(0.8, 0.35, -0.5))); let vein = abs(vd - floor(vd * 1.3) / 1.3 - 0.3 + 0.012 * B[5]); a = mix(a, srgb(vec3f(0.80, 0.77, 0.70)), smoothstep(0.006, 0.002, vein) * step(0.55, id) * 0.8); a = mix(a, srgb(vec3f(0.68, 0.64, 0.56)), c.edge * 0.45);
       let round_ = h.tag.x > 0.5; let silt = smoothstep(0.35, 0.92, n.y + 0.5 * f) * select(0.8, 0.25, round_); a = mix(a, mud * (1.05 + 0.4 * f), sat(silt + c.cav * 0.7)); return wetten(mat0(a, 0.84), sat(B[8] * 1.7 + select(0.05, 0.4, round_)) * 0.8); }
-    case 7u: { let y = p.y - h.tag.x + 0.05 * B[0]; let b = smoothstep(0.05, 0.35, gn(vec3f(y * 34.0, id * 30.0, 1.0)) + 0.3 * B[1]); return wetten(mat0(mix(srgb(vec3f(0.86, 0.77, 0.62)), srgb(vec3f(0.65, 0.41, 0.23)), b * 0.85) * (1.0 + 0.12 * B[1]), 0.35), 0.5); }
+    case 7u: { let y = p.y - h.tag.x + 0.05 * B[0]; let b = smoothstep(0.05, 0.35, gn(vec3f(y * 21.0, id * 30.0, 1.0)) + 0.3 * B[1]); return wetten(mat0(mix(srgb(vec3f(0.74, 0.65, 0.50)), srgb(vec3f(0.62, 0.45, 0.29)), b * 0.6) * (1.0 + 0.12 * B[1]), 0.35), 0.5); }
     case 11u: { return mat0(srgb(vec3f(0.42, 0.40, 0.355)) * (0.85 + 0.4 * B[0] + 0.4 * B[1]), 0.95); }
     case 12u: { let k = smoothstep(-0.30, 0.10, 0.6 * B[0] + 0.35 * B[1]); var q = mat0(mix(srgb(vec3f(0.42, 0.41, 0.39)), srgb(vec3f(0.40, 0.215, 0.115)) * (1.0 + 0.6 * B[2]), k), mix(0.45, 0.95, k)); q.metal = 1.0 - k; return q; }
     case 13u: { return mat0(srgb(vec3f(0.80, 0.76, 0.655)) * (1.0 - 0.2 * sat(n.y)), 0.45); }
     case 14u: { var a = mix(srgb(vec3f(0.36, 0.30, 0.235)), srgb(vec3f(0.50, 0.445, 0.365)), sat(0.5 + B[0])); a = mix(a, mud, smoothstep(0.0, 0.5, n.y + B[1]) * 0.6); return wetten(mat0(a, 0.85), 0.35); }
     case 17u: { return mat0(vec3f(0.55, 0.58, 0.60), 0.08); }
-    case 18u: { return mat0(srgb(vec3f(0.90, 0.88, 0.83)) * (0.9 + 0.2 * id), 0.12); }
+    case 18u: { return mat0(srgb(vec3f(0.78, 0.76, 0.71)) * (0.85 + 0.25 * id), 0.12); }
     default: { return mat0(vec3f(0.02), 0.9); }
   }
 }
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   var m = h.mat; let soot = m == 16u && h.tag.x < 0.5; if ((isRock(m) && !soot) || m == 21u) { m = 1u; } else if (m == 6u) { m = 8u; } else if (m == 19u) { m = u32(h.tag.x + 0.5); }
-  if (h.mat == 6u && h.tag.x > 0.5) { return wetten(mat0(srgb(vec3f(0.86, 0.80, 0.68)), 0.25), 0.3); }
+  if (h.mat == 6u && h.tag.x > 0.5) { return wetten(mat0(srgb(vec3f(0.72, 0.655, 0.54)) * (1.0 + 0.5 * gn(p * 40.0)), 0.25), 0.3); }
   var q = mat0(vec3f(0.0), 1.0); var k = 1.0; // a second pass lays calcite over the limestone, or a mark upon it
   for (var i = 0; i < 2; i++) { let w = matOf(m, p, n, ng, h, c); q = Mat(mix(q.albedo, w.albedo, k), mix(q.rough, w.rough, k), mix(q.metal, w.metal, k), mix(q.wet, w.wet, k), vec3f(0.0), 0.0); if (h.mat == 9u && i == 0) { k = skinK(p, h, B[18], B[14]); if (k < 0.01) { break; } m = 8u; } else { break; } }
   if (h.mat == 19u) { let b = boot(h); q.albedo *= 1.0 - 0.18 * b.x; q.rough *= 1.0 - 0.15 * b.x; return q; }
