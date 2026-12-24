@@ -60,3 +60,10 @@ Small previews in search lists only, scene page not opened, so licence not read:
 - Kaushik Patowary, "Project Riese: The Secret Nazi Tunnels in Poland", Amusing Planet 2018, https://www.amusingplanet.com/2018/03/project-riese-secret-nazi-tunnels-in.html : rock open above a half-made lining (photographs by Przykuta/Wikimedia; licence not checked)
 - Martin Dixon, "Osówka Underground City (Project Riese)", Subterranea Britannica 2014, https://www.subbrit.org.uk/sites/osowka-underground-city-project-riese/ : stair between levels, great shaft, stacked cement, abandoned work
 - Jan Bommes, "Tour Report: Soviet Fighter Command P.", arcanum. urban exploration 2022, https://arcanumphoto.blogspot.com/2022/06/tour-report-soviet-fighter-command-p.html : soot, two-tone paint, rusted switchboards, filter room
+
+## Photographs studied for The Caverns (Wikimedia Commons; seen as small pictures in the search and category pages, licence and author stand on each file page and were not read)
+| File | Link | Taught |
+|---|---|---|
+| Giant canyon passage (Main Cave, Mammoth Cave, Kentucky, USA) 5 and 6 | https://commons.wikimedia.org/w/index.php?search=cave+stream+passage+limestone+caver&title=Special:MediaSearch&type=image | scale, dark floor under pale walls |
+| Vein in limestone ceiling (Mammoth Cave) 1 to 3; Cross-bedded and Jointed limestone (Mammoth Cave) | same search page | beds, joints, brown skins on pale rock |
+| Category: Stalagmites in France (Aven Armand, Aven d'Orgnac and others) | https://commons.wikimedia.org/wiki/Category:Stalagmites_in_France | knobbly, stacked, leaning growth |
