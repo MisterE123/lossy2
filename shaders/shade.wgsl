@@ -58,7 +58,7 @@ fn closerB(s0: Px, d: vec3f, c: vec2i) -> Px {
     if (fld.dim.w == 0u && t > vw.px.w * 1.3) { s.ok = false; } return s; } if (ph != 4) { return s; }
   let ng = normalize(g + vec3f(1e-9)); s.g = ng; let m3 = tb(ng); let e2 = max(s.r * vw.px.z, 0.0006); var mm = vec3f(0.0); var h = hh;
   for (var i = 0; i < 3; i++) { var q = s.p; if (i > 0) { q += m3[i - 1] * e2; } let L = local(hh, q); if (i == 0) { h = L; } mm[i] = scene_micro(q, ng, L); if (i == 0 && abs(v0 - mm.x) > 0.04) { return s; } }
-  let p = s.p + ng * (mm.x - v0); s.p = p; var n = normalize(ng - (m3[0] * (mm.y - mm.x) + m3[1] * (mm.z - mm.x)) / e2); if (TRY == 3u) { s.n = n; return s; }
+  let p = s.p + ng * (mm.x - v0); s.p = p; FOOT_ = s.r * vw.px.z; var n = normalize(ng - (m3[0] * (mm.y - mm.x) + m3[1] * (mm.z - mm.x)) / e2); if (TRY == 3u) { s.n = n; return s; }
   let m = scene_material(p, n, ng, h, Ctx(sat(s.bend), sat(-s.bend), s.sky, 0.0)); if (max(m.glow.x, max(m.glow.y, m.glow.z)) > 0.02) { return s; }
   s.alb = mix(s.alb, clamp(m.albedo, vec3f(0.0), vec3f(1.0)), k); s.rough = mix(s.rough, clamp(m.rough, 0.04, 1.0), k); s.metal = mix(s.metal, sat(m.metal), k); s.n = normalize(mix(s.n, n, k) + vec3f(1e-6)); return s; }
 fn closer(s0: Px, d: vec3f, c: vec2i) -> Px { if (s0.ok && s0.metal < -0.2) { return s0; } if (TRY == 2u) { return s0; } return closerB(s0, d, c); }
