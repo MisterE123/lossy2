@@ -6,7 +6,7 @@ use super::*;
 use std::f32::consts::PI;
 const GAP: f32 = 36.0;
 const REACH: f32 = 78.0;
-pub const SEA: f32 = -28.5;
+pub const SEA: f32 = -24.0;
 // materials, see shaders/rig.wgsl. seed = colour | damage << 4 | chance << 8
 const DECK: u32 = 1; // plate with worn non-slip paint on top, primer and rust below; tag.x 1 = stair tread
 const GRATE: u32 = 2; // bar grating; bars run along local z
@@ -94,9 +94,9 @@ impl S<'_> {
     /// ring whose axle is local y of the frame
     fn ring(&mut self, f: &Fr, c: P3, ring: f32, tube: f32, m: u32, s: u32) { self.put(Prim::torus(f.at(c[0], c[1], c[2]), f.q, ring, tube, 3.2), m, s); }
     /// rolled section from a to b: web and two flanges
-    fn beam(&mut self, a: Vec3, b: Vec3, hh: f32, hw: f32, s: u32) { let (g, l) = along(a, b); let t = (hh * 0.055).max(0.007); self.base(&g, [0.0, 0.0, l * 0.5], [t * 0.7, hh, l * 0.5], STEEL, s); for y in [-1.0, 1.0] { self.base(&g, [0.0, y * (hh - t), l * 0.5], [hw, t, l * 0.5], STEEL, s); } }
-    /// column: a wide-flange section upright at (x,z) from y0 to y1
-    fn col(&mut self, f: &Fr, x: f32, z: f32, y0: f32, y1: f32, h: f32, s: u32) { let (c, e) = ((y0 + y1) * 0.5, (y1 - y0) * 0.5); self.bx(f, [x, c, z], [0.008, e, h], 0.002, STEEL, s); for k in [-1.0, 1.0] { self.bx(f, [x, c, z + k * h], [h * 0.95, e, 0.009], 0.002, STEEL, s); } self.bx(f, [x, y0 + 0.012, z], [h * 1.6, 0.013, h * 1.7], 0.003, STEEL, s); }
+    fn beam(&mut self, a: Vec3, b: Vec3, hh: f32, hw: f32, s: u32) { let (g, l) = along(a, b); if hh < 0.25 { self.base(&g, [0.0, 0.0, l * 0.5], [hw * 0.8, hh, l * 0.5], STEEL, s); return; } let t = 0.018; self.base(&g, [0.0, 0.0, l * 0.5], [0.014, hh, l * 0.5], STEEL, s); for y in [-1.0, 1.0] { self.base(&g, [0.0, y * (hh - t), l * 0.5], [hw, t, l * 0.5], STEEL, s); } }
+    /// column at (x,z) from y0 to y1 on its foot plate (plates thinner than this come apart from afar, so it is a closed section)
+    fn col(&mut self, f: &Fr, x: f32, z: f32, y0: f32, y1: f32, h: f32, s: u32) { let (c, e) = ((y0 + y1) * 0.5, (y1 - y0) * 0.5); self.bx(f, [x, c, z], [h, e, h], 0.012, STEEL, s); self.bx(f, [x, y0 + 0.012, z], [h * 1.7, 0.013, h * 1.7], 0.003, STEEL, s); }
     /// handrail with knee rail and kick plate, from a to b (feet of the end posts)
     fn rail(&mut self, a: Vec3, b: Vec3, s: u32) { let (g, l) = along(a, b); if l < 0.12 { return; } let up = g.q.conjugate() * Vec3::Y; let u = |h: f32, z: f32| -> P3 { [up.x * h, up.y * h, up.z * h + z] }; let worn = self.r.chance(0.10) && l > 3.0; let n = (l / self.r.range(1.35, 1.75)).ceil().max(1.0) as i32; let bent = self.r.range(-0.012, 0.012);
         self.rod(&g, u(1.08, 0.0), u(1.08, l), 0.0215, STEEL, s); if worn { let (p, q) = (g.at(0.0, 0.0, 0.0) + Vec3::Y * 0.6, g.at(0.0, 0.0, l) + Vec3::Y * 0.6); self.hang(p, q, 0.05, 0.011, ROPE, s); } else { self.rod(&g, u(0.57, 0.0), u(0.57, l), 0.0165, STEEL, s); }
@@ -119,7 +119,7 @@ impl S<'_> {
     // ---- lamps
     fn glow(&mut self, p: Vec3, c: Vec3, r: f32) { let s = self.r.u() % 65536; self.o.alive.push(Alive { pos: p, kind: 0, size: Vec3::splat(r * 1.5), count: 14, color: c, seed: s, par: vec4(r, 0.0, 0.0, 0.0) }); }
     /// floodlight on a post; f at the foot, shining along +z and down
-    fn flood(&mut self, f: &Fr, h: f32, lit: bool) { let s = self.sc(GREY); self.rod(f, [0.0, 0.0, 0.0], [0.0, h, 0.0], 0.038, STEEL, s); self.bx(f, [0.0, 0.012, 0.0], [0.11, 0.013, 0.11], 0.003, STEEL, s); let g = f.on(0.0, h + 0.1, 0.10, 0.0).tip(0.62, self.r.range(-0.1, 0.1)); self.bx(&g, [0.0, 0.0, 0.0], [0.20, 0.15, 0.075], 0.02, STEEL, s); self.o.add(Prim::cuboid(g.at(0.0, 0.0, 0.078), g.q, vec3(0.185, 0.135, 0.010), 0.006).tag(0.0, 0.0).mat(if lit { LIT } else { GLASS }).seed(s).layer(3)); self.hang(g.at(0.0, 0.0, -0.08), f.at(0.03, h - 0.7, 0.0), 0.1, 0.009, RUBBER, s);
+    fn flood(&mut self, f: &Fr, h: f32, lit: bool) { let s = self.sc(GREY); self.rod(f, [0.0, 0.0, 0.0], [0.0, h, 0.0], 0.038, STEEL, s); self.bx(f, [0.0, 0.012, 0.0], [0.11, 0.013, 0.11], 0.003, STEEL, s); let g = f.on(0.0, h + 0.1, 0.10, 0.0).tip(0.62, self.r.range(-0.1, 0.1)); self.bx(&g, [0.0, 0.0, -0.02], [0.20, 0.15, 0.06], 0.02, STEEL, s); self.o.add(Prim::cuboid(g.at(0.0, 0.0, 0.055), g.q, vec3(0.185, 0.135, 0.040), 0.02).tag(0.0, 0.0).mat(if lit { LIT } else { GLASS }).seed(s).layer(3)); self.hang(g.at(0.0, 0.0, -0.08), f.at(0.03, h - 0.7, 0.0), 0.1, 0.009, RUBBER, s);
         if lit { let p = g.at(0.0, 0.0, 0.22); let c = vec3(74.0, 36.0, 9.0) * self.r.range(0.7, 1.3); let d = g.q * Vec3::Z; self.o.lights.push(Light { reach: 17.0, ..Light::spot(p, d, 82.0, 0.10, c * 0.42) }); self.glow(p, vec3(1.0, 0.50, 0.14), 1.5); } }
     /// twin tube in its box; f on what carries it, looking down, tube along local x
     fn tube(&mut self, f: &Fr, lit: bool) { let s = self.sc(PALE); self.bx(f, [0.0, -0.04, 0.0], [0.66, 0.035, 0.085], 0.01, STEEL, s); self.o.add(Prim::cuboid(f.at(0.0, -0.085, 0.0), f.q, vec3(0.60, 0.022, 0.06), 0.018).tag(1.0, 0.0).mat(if lit { LIT } else { GLASS }).seed(s).layer(3)); for x in [-0.45, 0.45] { self.rod(f, [x, -0.02, 0.0], [x, 0.25, 0.0], 0.008, IRON, s); } if lit { let p = f.at(0.0, -0.22, 0.0); self.o.lights.push(Light { reach: 10.5, ..Light::point(p, 0.10, vec3(15.0, 17.5, 15.5) * self.r.range(0.6, 1.1)) }); self.glow(p, vec3(0.62, 0.80, 0.72), 0.7); } }
