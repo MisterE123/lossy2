@@ -15,6 +15,10 @@ pub trait Scene: Send + Sync {
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan);
     /// how far the line of sight is followed to the exact surface (metres; 0: as the engine thinks best). Less is faster.
     fn near(&self) -> f32 { 0.0 }
+    /// flooded passages: the level the water stands at round p, where no open sheet of water lies over it (sumps). Sheets in the plan are found by themselves.
+    fn flooded(&self, _seed: u32, _p: Vec3) -> Option<f32> { None }
+    /// half size of the box round the walker that is planned at once (it is planned anew when he has gone 11 m). Smaller where walls hide everything beyond: at least 40 sideways, 20 up and down.
+    fn span(&self) -> Vec3 { vec3(74.0, 40.0, 74.0) }
     /// which way is up at p (one of the six axis directions). Must be the same at the same place whoever asks. The player's body turns when he crosses into a region with another up; give him a quarter-round of more than 1.2 m or a stair there.
     fn up(&self, _seed: u32, _p: Vec3) -> Vec3 { Vec3::Y }
     /// scene_macro, scene_micro, scene_material: file name in shaders/
