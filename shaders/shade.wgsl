@@ -50,7 +50,7 @@ fn closerB(s0: Px, d: vec3f, c: vec2i) -> Px {
   var ph = 0; var g = vec3f(0.0); var pt = 0.0; var pv = 0.0; var v0 = 0.0; var hh = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0));
   for (var i = 0; i < 40; i++) { var q = vw.eye.xyz + d * t; if (ph > 0) { q = s.p; q[ph - 1] += e; } let H = map(q); let v = H.d;
     if (ph == 0) { if (abs(v) < 0.0004 + t * 0.0004) { ph = 1; hh = H; v0 = v; if (abs(t - r0) > 0.06) { let z = fetch(nearestPx(c, t), d); if (z.ok) { s = z; } } s.r = t; s.p = q; continue; }
-      var st = v; let dv = v - pv; if (i > 0 && abs(dv) > 1e-6) { let w = -v * (t - pt) / dv; if (w * v > 0.0) { st = clamp(w, -3.0 * abs(v), 3.0 * abs(v)); } } st = max(st, -0.05); pt = t; pv = v; t += st; if (!far && abs(t - r0) > 0.06) { far = true; nn = -1; } if (t > vw.px.w * 1.3 || t < 0.02 || i > 34) { break; } }
+      var st = v; let dv = v - pv; if (i > 0 && abs(dv) > 1e-6) { let w = -v * (t - pt) / dv; if (w * v > 0.0) { let m = select(3.0 * abs(v), min(12.0 * abs(v), 0.03 + abs(v)), TRY >= 5u); st = clamp(w, -m, m); } } st = max(st, -0.05); pt = t; pv = v; t += st; if (!far && abs(t - r0) > 0.06) { far = true; nn = -1; } if (t > vw.px.w * 1.3 || t < 0.02 || i > 34) { break; } }
     else { g[ph - 1] = v - v0; ph++; if (ph == 4) { break; } } }
   nn = -1; if (ph == 0) { let r = around(c, r0 + 0.08); if (r < 1e8) { let z = fetch(nearestPx(c, r), d); if (z.ok) { return z; } } return s; } if (ph != 4) { return s; }
   let ng = normalize(g + vec3f(1e-9)); let m3 = tb(ng); let e2 = max(s.r * vw.px.z, 0.0006); var mm = vec3f(0.0); var h = hh;
