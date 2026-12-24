@@ -216,6 +216,7 @@ impl Rig {
     fn find(&self, seed: u32, k: T, p: Vec3) -> Option<Site> { let a = Aabb::around(p, vec3(190.0, 9.0, 190.0)); let (mut w, _) = net(seed, &a); w.retain(|s| s.kind == k); w.sort_by(|x, y| x.c.distance(p).total_cmp(&y.c.distance(p))); w.into_iter().next() }
 }
 impl Scene for Rig {
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { DECK | STEEL | IRON | LEG | BOXY | PANEL | FLANGE | CLAD => Ground::Plate, GRATE => Ground::Grating, LINO => Ground::Lino, WOOD | PAPERED => Ground::Wood, RUBBER | GRP => Ground::Rubber, CLOTH | WOOL | ROPE => Ground::Carpet, GLASS | WHITE => Ground::Tile, CONC => Ground::Concrete, _ => Ground::Plate } }
     fn id(&self) -> &'static str { "rig" } fn title(&self) -> &'static str { "The Rig" } fn shader(&self) -> &'static str { "rig.wgsl" }
     fn env(&self) -> Env { Env { solid: false, ambient: 0.001, fog: vec3(0.85, 0.93, 1.0), fog_density: 0.022, haze: Vec3::ONE, torch_power: 1.2, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let s = self.find(seed, Process, Vec3::ZERO).or(self.find(seed, Wells, Vec3::ZERO)).unwrap(); (s.fr().at(-s.hx + 0.42, 1.62, s.hz - 1.1), s.yaw - 0.10) }

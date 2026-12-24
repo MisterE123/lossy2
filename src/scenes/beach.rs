@@ -226,6 +226,7 @@ fn trace(o: &mut Plan, t: &Trace) {
 }
 
 impl Scene for Beach {
+    fn ground(&self, m: u32, p: Vec3) -> Ground { match m { ROCK | STONE => Ground::Rock, DRIFT | BARK | PALM | BAMBOO | STALK | PLANK | LOG | NUT => Ground::Wood, MASS => Ground::Litter, RUST | IRON => Ground::Plate, TILE => Ground::Tile, ROAD => Ground::Concrete, _ => if p.y < 0.34 { Ground::WetSand } else if land(p.x, p.z).u > 33.0 { Ground::Litter } else { Ground::Sand } } }
     fn id(&self) -> &'static str { "beach" } fn title(&self) -> &'static str { "The Shore" } fn shader(&self) -> &'static str { "beach.wgsl" }
     fn env(&self) -> Env { Env { solid: false, fog: Vec3::ONE, fog_density: 0.0080, haze: Vec3::splat(1.0), torch_power: 4.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let p = on_beach(seed, 318.0, 0.0, 5.5); let i = inward(p); let d = i.cross(Vec3::Y) - i * 0.30; (p, (-d.x).atan2(-d.z)) }
