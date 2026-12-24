@@ -364,6 +364,7 @@ fn dress(s: &mut S, f: &Fr, l: f32, sl: f32, c: &Sec, serve: bool, side: f32, la
 pub struct Bunker;
 impl Bunker { fn works(seed: u32, r: f32) -> Vec<Work> { let mut w = net(seed, &Aabb::around(Vec3::ZERO, vec3(r, 50.0, r))).0; w.retain(|w| w.c.x.hypot(w.c.z) < r + 150.0); w.sort_by(|a, b| a.c.length().total_cmp(&b.c.length())); w } }
 impl Scene for Bunker {
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { ROCK | ROCK_LOOSE => Ground::Rock, STEEL | IRON | ENAMEL | BRASS | PANEL => Ground::Plate, WOOD => Ground::Wood, RUBBLE => Ground::Rubble, SILT => Ground::Silt, CLOTH | SACK | PAPER => Ground::Cloth, CABLE => Ground::Rubber, GLASS => Ground::Glass, BRICK => Ground::Brick, _ => Ground::Concrete } }
     fn id(&self) -> &'static str { "bunker" } fn title(&self) -> &'static str { "The Bunker" } fn shader(&self) -> &'static str { "bunker.wgsl" }
     fn env(&self) -> Env { Env { ambient: 0.0015, fog: vec3(0.95, 0.94, 0.90), fog_density: 0.0045, torch: vec3(1.0, 0.92, 0.80), torch_power: 17.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let w = Bunker::works(seed, 60.0); let q = w.iter().find(|w| matches!(w.kind, Barracks | Magazine | Hospital)).unwrap_or(&w[0]); (q.fr().at(0.1, 1.62, q.hz - 1.2), q.yaw) }

@@ -122,6 +122,7 @@ fn woods(seed: u32, a: &Aabb, o: &mut Plan) {
 }
 
 impl Scene for Forest {
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { GROUND => Ground::Litter, ROCK => Ground::Rock, OAK | TULIP | HEMLOCK | BEECH | LOG | WOOD | HEART | THIN => Ground::Wood, _ => Ground::Litter } }
     fn id(&self) -> &'static str { "forest" } fn title(&self) -> &'static str { "More Forest Than Fits" } fn shader(&self) -> &'static str { "forest.wgsl" }
     fn env(&self) -> Env { Env { solid: false, fog: Vec3::ONE, fog_density: 0.0165, haze: Vec3::splat(1.0), torch_power: 3.0, ..Env::default() } }
     fn spawn(&self, _: u32) -> (Vec3, f32) { let mut b = (1e9f32, Vec3::ZERO); for i in 0..6400 { let p = vec3((i % 80) as f32 - 40.0, 0.0, (i / 80) as f32 - 40.0); let h = hollow(p.x, p.z); let v = lane(p.x, p.z) * 10.0 + p.length() * 0.2 + (h.e - 9.0).abs() * 1.5 + if h.kind == Kind::Ferns || h.kind == Kind::Columns { 0.0 } else { 30.0 }; if v < b.0 { b = (v, p); } } let (e, y) = along(b.1); (e, y) }
