@@ -1,6 +1,6 @@
 //! What things sound like: the instrument of dsp.rs, set for each of them. Strengths are at one metre; pitches, decays and rates are those of the real things (a drip's note is that of the bubble it traps, 3.26 m/s over its radius; a rail of 48 mm sings at a fifth of wind speed over its width; steel plate rings below 1.5 kHz for a quarter of a second).
 use super::{dsp::*, field::Ground};
-use crate::plan::Rng;
+use crate::plan::{Lands, Rng};
 
 const fn air(lo: f32, hi: f32, amp: f32, pink: f32, env: Env3) -> Air { Air { lo, hi, amp, env, pink, ..NO_AIR } }
 const fn grains(rate: f32, lo: f32, hi: f32, ring: f32, amp: f32, env: Env3) -> Grains { Grains { rate, lo, hi, ring, amp, env, ..NO_GRAINS } }
@@ -9,10 +9,11 @@ fn bubbles(rate: f32, lo: f32, hi: f32, amp: f32, env: Env3) -> Grains { Grains 
 fn modes(r: &mut Rng, f: f32, ratio: &[f32], t: f32, amp: f32, fall: f32) -> [[f32; 3]; 6] { let mut o = [[0.0; 3]; 6]; for (i, q) in ratio.iter().take(6).enumerate() { o[i] = [f * q * r.range(0.97, 1.03), t * q.powf(-0.55) * r.range(0.7, 1.3), amp * q.powf(-fall) * r.range(0.5, 1.2)]; } o }
 const PLATE: [f32; 6] = [1.0, 1.73, 2.81, 4.13, 6.02, 8.9]; const BAR: [f32; 6] = [1.0, 2.76, 5.40, 8.93, 3.61, 1.41]; const BOARD: [f32; 6] = [1.0, 1.62, 2.33, 3.71, 5.2, 7.4];
 
-/// h: how far it fell, metres. wet: into water (that deep), else onto stone: a short dull tick. In water what one hears is the bubble it shuts in, a note between 400 and 3000 Hz that dies in some hundredths of a second, sometimes with a second, smaller one
-pub fn drip(h: f32, wet: f32, size: f32, r: &mut Rng) -> Patch { let v = (h.max(0.05) * 19.6).sqrt().min(9.0) / 5.0; let q = 0.017 * (0.3 + v) * size * r.range(0.7, 1.3);
-    if wet > 0.015 { let f = (r.about(1250.0, 420.0) / size).clamp(420.0, 3000.0); let t = r.range(0.07, 0.36) * (900.0 / f).powf(0.4); let two = r.chance(0.35); Patch { len: 0.8, gain: q, blow: [0.00035, 1.0], bend: r.range(0.4, 2.4), modes: [[f, t, 1.3], [f * r.range(1.3, 2.3), t * 0.55, if two { r.range(0.3, 0.8) } else { 0.0 }], [r.range(210.0, 380.0), 0.03, 0.25 * v], [0.0; 3], [0.0; 3], [0.0; 3]], air: [air(600.0, 3600.0, 0.045 * v, 0.3, env(0.0012, 0.0, 0.012)), NO_AIR], ..Default::default() } }
-    else { let f = r.range(230.0, 620.0); Patch { len: 0.3, gain: q * 0.75, blow: [0.0022, 1.0], modes: [[f, 0.022, 0.9], [f * r.range(1.9, 3.1), 0.010, 0.5], [0.0; 3], [0.0; 3], [0.0; 3], [0.0; 3]], air: [air(500.0, r.range(1800.0, 3400.0), 0.17, 0.3, env(0.0012, 0.0, r.range(0.007, 0.014))), NO_AIR], ..Default::default() } } }
+/// a drop has fallen h metres. On rock a short dull tick, on soft ground hardly a tap. In water what one hears is the bubble it shuts in: a note between 400 and 3000 Hz (lower where the water is deep) that rises a little and dies in some hundredths of a second, sometimes with a second, smaller one
+pub fn drip(h: f32, on: Lands, size: f32, r: &mut Rng) -> Patch { let v = (h.max(0.05) * 19.6).sqrt().min(9.0) / 5.0; let q = 0.017 * (0.3 + v) * size * r.range(0.7, 1.3); let no = [0.0; 3];
+    match on { Lands::Shallow | Lands::Deep => { let f = (if on == Lands::Deep { r.about(760.0, 190.0) } else { r.about(1650.0, 420.0) } / size).clamp(420.0, 3000.0); let t = r.range(0.07, 0.34) * (900.0 / f).powf(0.4); let two = r.chance(0.35); Patch { len: 0.8, gain: q, blow: [0.00035, 1.0], bend: r.range(0.4, 2.4), modes: [[f, t, 1.3], [f * r.range(1.3, 2.3), t * 0.55, if two { r.range(0.3, 0.8) } else { 0.0 }], [r.range(210.0, 380.0), 0.03, 0.25 * v], no, no, no], air: [air(600.0, 3600.0, 0.045 * v, 0.3, env(0.0012, 0.0, 0.012)), NO_AIR], ..Default::default() } }
+        Lands::Soft => Patch { len: 0.3, gain: q * 0.6, blow: [0.005, 1.0], modes: [[r.range(130.0, 260.0), 0.03, 0.7], no, no, no, no, no], air: [air(200.0, 900.0, 0.10, 0.4, env(0.002, 0.0, 0.016)), NO_AIR], ..Default::default() },
+        _ => { let f = r.range(230.0, 620.0); let film = on == Lands::Wet; Patch { len: 0.4, gain: q * 0.75, blow: [0.0022, 1.0], modes: [[f, 0.022, 0.9], [f * r.range(1.9, 3.1), 0.010, 0.5], no, no, no, no], air: [air(500.0, r.range(1800.0, 3400.0), 0.17, 0.3, env(0.0012, 0.0, r.range(0.007, 0.014))), if film { air(700.0, 3000.0, 0.035, 0.2, env(0.004, 0.002, 0.045)) } else { NO_AIR }], ..Default::default() } } } }
 
 /// things that go on
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Live { /// a bulb or a tube: twice the mains
