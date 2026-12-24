@@ -368,12 +368,14 @@ impl Scene for Bunker {
     fn env(&self) -> Env { Env { ambient: 0.0015, fog: vec3(0.95, 0.94, 0.90), fog_density: 0.0045, torch: vec3(1.0, 0.92, 0.80), torch_power: 17.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let w = Bunker::works(seed, 60.0); let q = w.iter().find(|w| matches!(w.kind, Barracks | Magazine | Hospital)).unwrap_or(&w[0]); (q.fr().at(0.1, 1.62, q.hz - 1.2), q.yaw) }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
-        let (w, l) = net(seed, a); let near = |c: Vec3, r: f32| c.x > a.lo.x - r && c.x < a.hi.x + r && c.z > a.lo.z - r && c.z < a.hi.z + r;
+        let n0 = o.prims.len(); let (w, l) = net(seed, a); let near = |c: Vec3, r: f32| c.x > a.lo.x - r && c.x < a.hi.x + r && c.z > a.lo.z - r && c.z < a.hi.z + r;
         for q in &w { if near(q.c, 32.0) { build(q, &mut S { o, r: R::new(&[seed, q.key, 2]) }); } }
         let cr = crosses(seed, &w, &l, |c| near(c, 130.0));
         for &(i, j) in &l { let (i, j) = if w[i].key < w[j].key { (i, j) } else { (j, i) }; let m = (w[i].c + w[j].c) * 0.5; let d = (w[i].c - w[j].c).abs() * 0.5 + 24.0; if m.x + d.x > a.lo.x && m.x - d.x < a.hi.x && m.z + d.z > a.lo.z && m.z - d.z < a.hi.z { drift(seed, &w[i], &w[j], &w, &cr, o); } }
         for c in &cr { let (x, y) = (&c.ends[0], &c.ends[1]); let (lo, hi) = (x.wall.min(y.wall) - 16.0, x.wall.max(y.wall) + 16.0); if lo.x > a.hi.x || hi.x < a.lo.x || lo.z > a.hi.z || hi.z < a.lo.z { continue; } let first = o.prims.len(); { let mut s = S { o, r: R::new(&[c.key, 4]) }; for e in [x, y] { let k = sd(if s.r.chance(0.5) { RAW } else { LIMEWASH }, 8, &s.r); let sec = Sec { rock: false, hw: s.r.range(0.85, 1.15), spring: 1.5, rise: s.r.range(0.55, 0.8), st: k }; tube(&mut s, e.wall, e.end, &sec, -0.15, 0.6); } } bore(seed, x, y, c.key, 5, 0.45, &w, &[], o); for e in [x, y] { clear(o, first, e.wall, 1.1); } }
         for c in &cr { for (i, e) in c.ends.iter().enumerate() { if near(e.wall, 40.0) { meeting(c, i, e, o); } } }
+        // everything built, cut or set down after the hewing goes on the finished rock (layer 4 and up): the engine then puts the rock's broad shape in before it, and no surface is torn where the two meet
+        for p in &mut o.prims[n0..] { if p.layer > 0 { p.layer += 3; } }
     }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> {
         let mut v = vec![]; let (p, y) = self.spawn(seed); v.push(("spawn".into(), p, y, -0.05)); let w = Bunker::works(seed, 220.0);

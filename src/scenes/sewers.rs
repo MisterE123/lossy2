@@ -275,10 +275,12 @@ impl Scene for Sewers {
     fn env(&self) -> Env { Env { ambient: 0.0015, fog: vec3(0.93, 0.95, 1.0), fog_density: 0.009, torch: vec3(1.0, 0.92, 0.80), ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); (v[0].1, v[0].2) }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
-        let n = net(seed, a); for w in n.sw.iter().chain(&n.qw).chain(&n.cw) { if a.grow(1.0).hits(w.lo, w.hi) { hollow(o, a, w); match w.k { K::Link => {} K::Quarry | K::Lined | K::Loculi | K::Ossuary => dress_quarry(o, a, w, &n.cw), _ => dress_sewer(o, a, w) } } }
+        let n0 = o.prims.len(); let n = net(seed, a); for w in n.sw.iter().chain(&n.qw).chain(&n.cw) { if a.grow(1.0).hits(w.lo, w.hi) { hollow(o, a, w); match w.k { K::Link => {} K::Quarry | K::Lined | K::Loculi | K::Ossuary => dress_quarry(o, a, w, &n.cw), _ => dress_sewer(o, a, w) } } }
         let of = |ws: &'_ [Way], k: u32| -> Vec<usize> { let mut v: Vec<usize> = (0..ws.len()).filter(|i| ws[*i].a == k || ws[*i].b == k).collect(); v.sort_by_key(|i| ws[*i].key); v };
         for (p, k) in &n.s { if a.grow(24.0).has(vec3(p.x, a.lo.y, p.z)) { let mut w: Vec<&Way> = of(&n.sw, *k).into_iter().map(|i| &n.sw[i]).collect(); if !w.is_empty() { w.extend(n.cw.iter().filter(|c| c.a == *k)); } chamber(o, a, *p, *k, &w); } } for (p, k) in &n.q { if a.grow(15.0).has(vec3(p.x, a.lo.y, p.z)) { let mut w: Vec<&Way> = of(&n.qw, *k).into_iter().map(|i| &n.qw[i]).collect(); if !w.is_empty() { w.extend(n.cw.iter().filter(|c| c.b == *k)); } cavern(o, a, *p, *k, &w); } }
         for w in &n.wells { well(o, a, w); } mains(o, seed, a);
+        // everything built, cut or set down after the hewing goes on the finished rock (layer 4 and up): the engine then puts the rock's broad shape in before it, and no surface is torn where the two meet
+        for p in &mut o.prims[n0..] { if p.layer > 0 { p.layer += 3; } }
     }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> {
         let mut v = vec![]; let look = |d: Vec3| (-d.x).atan2(-d.z); let n = net(seed, &Aabb::around(Vec3::ZERO, vec3(130.0, 20.0, 130.0))); let far = net(seed, &Aabb::around(vec3(500.0, 0.0, -300.0), vec3(90.0, 20.0, 90.0)));

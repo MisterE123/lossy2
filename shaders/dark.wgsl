@@ -23,7 +23,7 @@ fn pick3(a: vec3f, b: vec3f, c: vec3f, t: f32) -> vec3f { return select(select(a
 fn roomA(n: vec3f, h: Hit) -> Rm {
   let w = h.dim - abs(h.lp); var r = Rm(h.mat & 15u, h.mat & 240u, 1, 0.0, 0.0, 9.0, 9.0, h.lp.xz, 9.0, 0.0, 9.0, w, false);
   if (n.y > 0.7) { r.face = 0; } else if (n.y < -0.7) { r.face = 2; }
-  if (r.flag == 0u) { let slope = clamp(h.tag.x * 0.5 + h.lp.z * h.tag.y, 0.0, h.tag.x); r.v = h.lp.y + h.dim.y - slope; r.top = h.dim.y - h.lp.y; if (abs(w.x) < abs(w.z)) { r.u = h.lp.z; r.corner = w.z; } else { r.u = h.lp.x; r.corner = w.x; } r.hall = min(h.dim.x, h.dim.z); r.e = min(w.x, w.z); return r; }
+  if (r.flag == 0u) { let slope = clamp(h.tag.x * 0.5 + h.lp.z * h.tag.y, 0.0, h.tag.x); r.v = h.lp.y + h.dim.y - slope; r.top = h.dim.y - h.lp.y; if (w.x < w.z) { r.u = h.lp.z; r.corner = w.z; } else { r.u = h.lp.x; r.corner = w.x; } r.hall = min(h.dim.x, h.dim.z); r.e = min(w.x, w.z); return r; }
   if (r.flag == 48u) { let a = (h.dim.y - 0.05) * 100.0 - PI; r.q = vec2f(cos(a) * h.lp.x + sin(a) * h.lp.z, -sin(a) * h.lp.x + cos(a) * h.lp.z) + h.tag; return r; }
   if (r.flag == 16u && h.dim.y < 0.046) { return r; }
   r.v = h.lp.y + h.tag.y; r.xw = h.dim.x < 0.051 && h.dim.x > 0.049; r.u = select(h.lp.x, h.lp.z, r.xw) + h.tag.x; return r;
