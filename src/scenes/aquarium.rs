@@ -394,6 +394,7 @@ fn glass_way(s: &mut S, a: Vec3, b: Vec3, y: f32) {
 pub struct Aquarium;
 impl Aquarium { fn halls(seed: u32, c: Vec3, r: f32) -> Vec<Site> { let mut w = net(seed, &Aabb::around(c, vec3(r, 50.0, r))).0; w.retain(|w| w.p.distance(c) < r + 90.0); w.sort_by(|a, b| a.p.distance(c).total_cmp(&b.p.distance(c))); w } }
 impl Scene for Aquarium {
+    fn hums(&self, m: u32) -> bool { m == LIT }
     fn ground(&self, m: u32, _: Vec3) -> Ground { match m { HALL | WALL => Ground::Lino, TANK | CONC => Ground::Concrete, ROCK | CORAL => Ground::Rock, SAND => Ground::WetSand, STEEL | PIPE | FRAME | DOOR => Ground::Plate, GRATE => Ground::Grating, WOOD => Ground::Wood, CLOTH => Ground::Carpet, RUBBER | PLASTIC => Ground::Rubber, _ => Ground::Concrete } }
     fn id(&self) -> &'static str { "aquarium" } fn title(&self) -> &'static str { "The Night Aquarium" } fn shader(&self) -> &'static str { "aquarium.wgsl" }
     fn env(&self) -> Env { Env { ambient: 0.0012, fog: vec3(0.85, 0.93, 1.0), fog_density: 0.0035, torch: vec3(1.0, 0.92, 0.80), torch_power: 5.0, ..Env::default() } }

@@ -19,6 +19,8 @@ pub trait Scene: Send + Sync {
     fn source(&self) -> String { with_defaults([crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), crate::gpu::shader(self.shader())].join("\n")) }
     /// (sound) what a material is to the foot and the ear; p = where
     fn ground(&self, _mat: u32, _p: Vec3) -> Ground { Ground::Rock }
+    /// (sound) a lamp's own material, where lamps hum
+    fn hums(&self, _mat: u32) -> bool { false }
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
