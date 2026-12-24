@@ -253,10 +253,14 @@ fn fallw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   else { let P = 5.0 + 4.0 * r.y; let f = fract(t / P + r.x); let turn = floor(t / P + r.x); let g = h33(vec3f(f32(i), id, 29.0 + turn)); let a = g.x * 6.2832; let R = 0.25 + 1.5 * f * (0.4 + g.y); s.p = q.pos - v * (0.45 * T) - vec3f(0.0, H - 0.03 - 0.7 * f * g.z, 0.0) + u * (r2.x * 2.0 - 1.0) * W * 0.8 + vec3f(cos(a), 0.0, sin(a)) * R; s.a = vec3f(0.10 + 0.28 * f); s.body = q.color; s.alpha = 0.055 * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.45, f) * q.par.w; s.cover = 0.5; }
   if (k < 0.72) { s.alpha *= q.par.w; } return s; }
 fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { return fallw(q, i, n, t); }
+<<<<<<< HEAD
 // ---- ferns, where day comes down a hole. A frond rises from the crown, bows over, and carries its leaflets in pairs
 var<private> LEAF: bool;
 fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
   LEAF = true; let id = f32(q.seed % 4096u); let F = 8u; let f = i % F; let k = i / F; let r = h33(vec3f(f32(f), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let a = (f32(f) + 0.7 * r.x) / f32(F) * 6.2832; let L = q.par.x * (0.55 + 0.6 * r.y); let out = vec3f(cos(a), 0.0, sin(a)); let per = f32(n / F) * 0.5; let u = (floor(f32(k) * 0.5) + 0.6) / per; let sd = select(-1.0, 1.0, (k & 1u) == 0u);
   let lean = 0.45 + 0.5 * r.z; let sway = 0.012 * sin(t * 0.9 + id + u * 2.0) * u; let pos = q.pos + out * L * (lean * u + 0.25 * u * u) + vec3f(0.0, L * (0.95 * u - 0.72 * u * u) + sway, 0.0); let tan_ = normalize(out * (lean + 0.5 * u) + vec3f(0.0, 0.95 - 1.44 * u, 0.0)); let side = normalize(cross(tan_, vec3f(0.0, 1.0, 0.0))); let len = 0.17 * L * pow(sin(3.1 * min(u * 0.80 + 0.17, 1.0)), 0.8) * (0.85 + 0.3 * r2.x);
   var s: Leaf; s.b = (side * sd * 0.94 + tan_ * 0.30 - vec3f(0.0, 0.16, 0.0)) * len; s.a = tan_ * (0.40 * L / per); s.p = pos + s.b * 0.95; s.n = normalize(cross(s.a, s.b) * sd + vec3f(0.0, 0.2, 0.0)); s.alb = mix(q.color, vec3f(0.26, 0.17, 0.07), step(0.93, r.x) * 0.8) * (0.7 + 0.6 * r2.y); s.rough = 0.5; s.thru = 0.45; s.open = 0.0; return s; }
-fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { if (!LEAF) { return vec3f(0.0); } var L = vec3f(0.0); for (var i = 0u; i < min(fld.cnt.y, 6u); i++) { let q = lights[i]; let w = q.pos - p; let r = length(w); if (r > q.reach || q.kind > 1u) { continue; } var k = (0.35 + 0.65 * abs(dot(n, w / r))) / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { k *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / r, q.dir)); } L += q.color * k; } return L; }
+fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { if (!LEAF) { return vec3f(0.0); } var L = vec3f(0.0); for (var i = 0u; i < min(fld.cnt.y, 6u); i++) { let q = lights[i]; let w = q.pos - p; let r = length(w); if (r > q.reach || q.kind > 1u) { continue; } var k = (0.35 + 0.65 * abs(dot(n, w / r))) / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { k *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / r, q.dir)); } L += q.color * k * 0.45; } return L; }
+=======
+const REACH_: f32 = 0.02; // how far the broad relief may set a surface back outside the box of its solid
+>>>>>>> master
