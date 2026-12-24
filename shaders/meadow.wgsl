@@ -86,9 +86,9 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
 // ---- the air. The sun is still under the hills over there, and the fog on that side already knows it
 const EAST = vec3f(0.80, 0.10, -0.59);
 fn dawn(d: vec3f) -> f32 { return 0.5 + 0.5 * dot(normalize(vec3f(d.x, 0.0, d.z) + vec3f(1e-4, 0.0, 0.0)), normalize(vec3f(0.80, 0.0, -0.59))); }
-fn scene_haze(d: vec3f) -> vec3f { let k = dawn(d); let w = k * k * k; let c = mix(vec3f(0.455, 0.500, 0.555), vec3f(0.800, 0.745, 0.680), w); let up = sst(-0.25, 0.45, d.y); let l = max(length(d.xz), 0.05); return c * mix(0.86, 1.10, up) * (1.0 + 0.075 * gn(vec3f(d.x / l * 1.9, d.y * 5.0 + 0.5, d.z / l * 1.9)) + 0.03 * gn(vec3f(d.x / l * 5.0, d.y * 14.0 + 3.5, d.z / l * 5.0))); }
+fn scene_haze(d: vec3f) -> vec3f { let k = dawn(d); let w = k * k * k; let c = mix(vec3f(0.500, 0.540, 0.590), vec3f(0.800, 0.750, 0.690), w); let up = sst(-0.25, 0.45, d.y); let l = max(length(d.xz), 0.05); return c * mix(0.93, 1.02, up) * (1.0 + 0.075 * gn(vec3f(d.x / l * 1.9, d.y * 5.0 + 0.5, d.z / l * 1.9)) + 0.03 * gn(vec3f(d.x / l * 5.0, d.y * 14.0 + 3.5, d.z / l * 5.0))); }
 fn scene_sky(d: vec3f) -> vec3f {
-  if (d.y > 0.999) { return vec3f(0.62, 0.66, 0.70); } var c = scene_haze(d); let l = max(length(d.xz), 1e-4); let e = d.y / l; let dh = d.xz / l; if (e < -0.05) { return c; }
+  if (d.y > 0.999) { return vec3f(0.78, 0.82, 0.86); } var c = scene_haze(d); let l = max(length(d.xz), 1e-4); let e = d.y / l; let dh = d.xz / l; if (e < -0.05) { return c; }
   // where the bank is thin one looks out over it: a first and a second ridge, and a paler sky
   var n = vec3f(0.0); for (var i = 0; i < 3; i++) { n[i] = gn(vec3f(dh * vec3f(1.7, 4.3, 15.0)[i], f32(i) * 3.0 + 0.5)); } let thin = sst(-0.35, 0.35, n.x + 0.3 * n.y) * sst(0.035, 0.14, e + 0.02 * n.y);
   let r2 = 0.185 + 0.055 * n.x + 0.022 * n.y + 0.004 * n.z; let r1 = 0.120 - 0.050 * n.x + 0.028 * n.y + 0.006 * n.z; let sky = mix(c * 1.06, vec3f(0.60, 0.66, 0.74) * (0.95 + 0.25 * dawn(d)), sst(0.1, 0.9, d.y) * 0.65); c = mix(c, sky, sst(0.05, 0.4, e)); let far = mix(c, vec3f(0.36, 0.42, 0.49), 0.24); let near = mix(c, vec3f(0.25, 0.29, 0.32), 0.34); var o = mix(c, far, sst(0.003, -0.003, e - r2)); o = mix(o, near, sst(0.004, -0.004, e - r1)); return mix(c, o, thin);
