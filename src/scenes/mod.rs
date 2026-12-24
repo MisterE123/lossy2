@@ -13,6 +13,8 @@ pub trait Scene: Send + Sync {
     fn spawn(&self, seed: u32) -> (Vec3, f32);
     /// everything whose bounds touch `a`. Called again and again for neighbouring boxes: must give the same solids every time.
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan);
+    /// how far the line of sight is followed to the exact surface (metres; 0: as the engine thinks best). Less is faster.
+    fn near(&self) -> f32 { 0.0 }
     /// which way is up at p (one of the six axis directions). Must be the same at the same place whoever asks. The player's body turns when he crosses into a region with another up; give him a quarter-round of more than 1.2 m or a stair there.
     fn up(&self, _seed: u32, _p: Vec3) -> Vec3 { Vec3::Y }
     /// scene_macro, scene_micro, scene_material: file name in shaders/

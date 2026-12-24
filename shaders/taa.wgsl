@@ -1,5 +1,5 @@
 // Many looks at the same thing, each a fraction of a pixel apart, gathered into one steady picture
-struct Was { pvp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f }
+struct Was { pvp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, j: vec4f } // j: where inside its pixel this look was taken (-0.5..0.5)
 @group(0) @binding(0) var now: texture_2d<f32>;
 @group(0) @binding(1) var old: texture_2d<f32>;
 @group(0) @binding(2) var smp: sampler;
@@ -10,10 +10,11 @@ fn tame(c: vec3f) -> vec3f { let q = c * max(ex[0], 0.01); let v = q / (1.0 + do
 fn wild(y: vec3f) -> vec3f { let v = max(vec3f(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), vec3f(0.0)); return v / max(1.0 - y.x, 0.02) / max(ex[0], 0.01); }
 fn before(uv: vec2f, sz: vec2f) -> vec3f { let q = uv * sz; let c = floor(q - 0.5) + 0.5; let f = q - c; let w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); let w1 = 1.0 + f * f * (-2.5 + 1.5 * f); let w2 = f * (0.5 + f * (2.0 - 1.5 * f)); let w3 = f * f * (-0.5 + 0.5 * f); let w = w1 + w2; let a = (c - 1.0) / sz; let b = (c + w2 / w) / sz; let e = (c + 2.0) / sz;
   var s = vec4f(0.0); let k0 = w.x * w0.y; let k1 = w0.x * w.y; let k2 = w.x * w.y; let k3 = w3.x * w.y; let k4 = w.x * w3.y; s += vec4f(tame(textureSampleLevel(old, smp, vec2f(b.x, a.y), 0.0).rgb), 1.0) * k0 + vec4f(tame(textureSampleLevel(old, smp, vec2f(a.x, b.y), 0.0).rgb), 1.0) * k1 + vec4f(tame(textureSampleLevel(old, smp, b, 0.0).rgb), 1.0) * k2 + vec4f(tame(textureSampleLevel(old, smp, vec2f(e.x, b.y), 0.0).rgb), 1.0) * k3 + vec4f(tame(textureSampleLevel(old, smp, vec2f(b.x, e.y), 0.0).rgb), 1.0) * k4; return s.rgb / s.w; }
+// the picture that comes in may be coarser than the one that goes out: every look is laid down where it was really taken, and what one look does not say the next ones do
 @fragment fn taa(@builtin(position) fp: vec4f) -> @location(0) vec4f {
-  let sz = vec2i(textureDimensions(now)); let c = vec2i(fp.xy); let me = textureLoad(now, c, 0); var m1 = vec3f(0.0); var m2 = vec3f(0.0); var near = me.w; let mine = tame(me.rgb);
-  for (var i = 0; i < 9; i++) { let t = textureLoad(now, clamp(c + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), sz - 1), 0); let y = tame(t.rgb); m1 += y; m2 += y * y; near = min(near, t.w); }
-  if (wu.fwd.w < 0.5) { return me; } m1 /= 9.0; let sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0))) * 1.25 + vec3f(0.0005);
-  let q = fp.xy / vec2f(sz) * 2.0 - 1.0; let d = normalize(wu.fwd.xyz + wu.right.xyz * q.x * wu.right.w - wu.up.xyz * q.y * wu.up.w); let k = wu.pvp * vec4f(wu.eye.xyz + d * near, 1.0); if (k.w < 0.02) { return me; } let uv = k.xy / k.w * vec2f(0.5, -0.5) + 0.5; if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return me; }
-  var h = before(uv, vec2f(sz)); let o = h - m1; let u = max(max(abs(o.x) / sd.x, abs(o.y) / sd.y), abs(o.z) / sd.z); if (u > 1.0) { h = m1 + o / u; } let moved = length((uv - fp.xy / vec2f(sz)) * vec2f(sz)); return vec4f(wild(mix(h, mine, mix(0.07, 0.14, clamp(moved * 0.25, 0.0, 1.0)))), me.w);
+  let sz = vec2f(textureDimensions(now)); let full = vec2f(textureDimensions(old)); let up = full / sz; let L = fp.xy / up; let c = clamp(vec2i(floor(L - wu.j.xy)), vec2i(0), vec2i(sz) - 1); var m1 = vec3f(0.0); var m2 = vec3f(0.0); var near = textureLoad(now, c, 0).w; let own = near; var fine = vec4f(0.0); var soft = vec4f(0.0); var best = 0.0;
+  for (var i = 0; i < 9; i++) { let q = clamp(c + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), vec2i(sz) - 1); let t = textureLoad(now, q, 0); let y = tame(t.rgb); m1 += y; m2 += y * y; near = min(near, t.w); let o = vec2f(q) + 0.5 + wu.j.xy - L; let d2 = dot(o, o); let a = exp(-dot(o * up, o * up) * 2.2); fine += vec4f(y, 1.0) * a; best = max(best, a); soft += vec4f(y, 1.0) * exp(-d2 * 2.2); }
+  let plain = vec4f(wild(soft.rgb / soft.w), own); if (wu.fwd.w < 0.5) { return plain; } let mine = mix(soft.rgb / soft.w, fine.rgb / max(fine.w, 1e-4), smoothstep(0.02, 0.2, best)); m1 /= 9.0; let sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0))) * 1.25 + vec3f(0.0005);
+  let q = fp.xy / full * 2.0 - 1.0; let d = normalize(wu.fwd.xyz + wu.right.xyz * q.x * wu.right.w - wu.up.xyz * q.y * wu.up.w); let k = wu.pvp * vec4f(wu.eye.xyz + d * near, 1.0); if (k.w < 0.02) { return plain; } let uv = k.xy / k.w * vec2f(0.5, -0.5) + 0.5; if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return plain; }
+  var h = before(uv, full); let o = h - m1; let u = max(max(abs(o.x) / sd.x, abs(o.y) / sd.y), abs(o.z) / sd.z); if (u > 1.0) { h = m1 + o / u; } let moved = length((uv - fp.xy / full) * full); return vec4f(wild(mix(h, mine, mix(0.09, 0.16, clamp(moved * 0.25, 0.0, 1.0)) * clamp(best * 1.5, 0.12, 1.0))), own);
 }
