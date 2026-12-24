@@ -9,7 +9,7 @@ struct Ctr { bricks: atomic<u32>, splats: atomic<u32>, a: atomic<u32>, b: atomic
 @group(1) @binding(6) var<storage, read_write> soft: array<u32>;
 const BMAX = 24000u;
 @compute @workgroup_size(4, 4, 4) fn bricks(@builtin(global_invocation_id) g: vec3u) {
-  let s = ch.delta * 8.0; let c = ch.lo + (vec3f(g) + 0.5) * s; let d = dist(c); if (abs(d) < s * 1.05 + 0.02) { let k = atomicAdd(&ctr.bricks, 1u); if (k < BMAX) { blist[k] = g.x | (g.y << 8u) | (g.z << 16u); } }
+  let s = ch.delta * 8.0; let c = ch.lo + (vec3f(g) + 0.5) * s; let d = dist(c); if (abs(d) < s * 1.3 + 0.02) { let k = atomicAdd(&ctr.bricks, 1u); if (k < BMAX) { blist[k] = g.x | (g.y << 8u) | (g.z << 16u); } }
 }
 @compute @workgroup_size(1) fn prep() { args[0] = min(atomicLoad(&ctr.bricks), BMAX); args[1] = 2u; args[2] = 1u; }
 fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9))); return mat3x3f(t, cross(n, t), n); }

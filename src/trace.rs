@@ -8,7 +8,7 @@ pub struct Job { pub name: String, pub w: u32, pub h: u32, pub spp: u32, pub ev:
 impl Job {
     pub fn new(s: &dyn Scene, seed: u32, c: &Shot, name: &str) -> Job {
         let r = c.reach; let a = Aabb::around(c.eye, vec3(r, r.min(24.0), r)); let p = plan(s, seed, &a); let gr = Grid::build(&p.prims, &a); let env = s.env();
-        let mut li = p.lights.clone(); li.sort_by(|x, y| (x.kind != 3).cmp(&(y.kind != 3)).then(x.pos.distance_squared(c.eye).total_cmp(&y.pos.distance_squared(c.eye)))); li.truncate(48);
+        let mut li = p.lights.clone(); li.sort_by(|x, y| (x.kind != 3).cmp(&(y.kind != 3)).then(x.pos.distance_squared(c.eye).total_cmp(&y.pos.distance_squared(c.eye)))); li.truncate(400);
         let f = vec3(-c.yaw.sin() * c.pitch.cos(), c.pitch.sin(), -c.yaw.cos() * c.pitch.cos()); let ri = f.cross(Vec3::Y).normalize(); let up = ri.cross(f); let th = (c.fov.to_radians() * 0.5).tan();
         println!("{name}: {} solids, {} in the fullest cell, {} lights, {} waters", p.prims.len(), gr.fullest(), li.len(), p.waters.len());
         let u = U { eye: c.eye.extend(th), right: ri.extend(0.0), up: up.extend(0.0), fwd: f.extend(c.bounces as f32), res: [c.w, c.h, 0, 0], torch: env.torch.extend(env.torch_power * c.torch), sky: env.sky.extend(env.ambient), fog: env.fog.extend(env.fog_density), org: [gr.org[0], gr.org[1], gr.org[2], 0], dim: [gr.dim[0], gr.dim[1], gr.dim[2], env.solid as u32], cnt: [p.prims.len() as u32, li.len() as u32, p.waters.len() as u32, 0], haze: env.haze.extend(0.0) };
