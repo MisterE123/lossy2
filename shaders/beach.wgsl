@@ -7,7 +7,7 @@ fn sst(a: f32, b: f32, x: f32) -> f32 { let t = clamp((x - a) / (b - a), 0.0, 1.
 fn land(q: vec2f) -> Land {
   let k = floor(q.x / 340.0); var n: array<f32, 11>; for (var i = 0; i < 11; i++) { let t = LT[i]; n[i] = gn(vec3f(select(q.x * t.x, k * 7.31 + 0.37, i > 8), t.y, q.y * t.x)); }
   let rk = sst(0.04, 0.38, n[3]); let s = q.y + 175.0 * n[0] + 60.0 * n[1] + 10.0 * n[2] + 2.4 * n[4] + 26.0 * rk; let u = s / (mix(0.75, 2.0, sst(-0.25, 0.3, n[7])) * (1.0 - 0.35 * rk));
-  var h = 0.0; if (u < 0.0) { h = -0.26 * (1.0 - exp(u / 4.0)) - 0.90 * (1.0 - exp(u / 27.0)) + 0.55 * n[6] * (1.0 - sst(-20.0, 0.0, u)); }
+  var h = 0.0; if (u < 0.0) { h = -0.20 * (1.0 - exp(u / 4.0)) - 4.4 * (1.0 - exp(u / 90.0)) + 0.55 * n[6] * (1.0 - sst(-20.0, 0.0, u)); }
   h += 0.46 * sst(0.0, 5.5, u) - 0.19 * sst(6.5, 11.0, u) + sst(17.0, 28.0, u); let e = (u - 32.0) / 5.0; h += exp(-e * e) * max(0.55 + 1.1 * n[4], 0.0) + sst(34.0, 90.0, u) * (1.2 + 3.0 * n[6]);
   let jf = sst(30.0, 45.0, u); h += n[5] * (0.05 + 0.13 * jf) + n[8] * 0.05 * jf + rk * 1.5 * sst(3.0, 15.0, u);
   let cx = (k + 0.5 + 0.20 * sin(k * 12.9898)) * 340.0 + 72.0 * n[9] + 24.0 * n[10]; let dr = abs(q.x - cx); let j2 = sin(k * 78.233 + 1.0); let w = 3.2 + 2.2 * j2 - select(0.0, 40.0, j2 < -0.45) + 2.0 * n[4] + 9.0 * sst(13.0, 20.0, u) * (1.0 - sst(30.0, 46.0, u));
@@ -67,7 +67,6 @@ fn groundMat(p: vec3f, n: vec3f, c: Ctx) -> Mat {
   var a = mix(srgb(vec3f(0.635, 0.595, 0.535)), srgb(vec3f(0.725, 0.69, 0.635)), sat(0.5 + 0.8 * B[2] + 0.4 * B[4])); a = mix(a, srgb(vec3f(0.56, 0.515, 0.45)), sst(0.0, 0.5, B[1] + 0.5 * B[3]) * 0.6); a *= 0.80 + 0.42 * grit.x; a = mix(a, srgb(vec3f(0.27, 0.23, 0.20)), step(0.94, grit.y) * 0.7); a = mix(a, vec3f(0.72, 0.67, 0.60), step(0.985, big.x) * 0.8);
   let black = sst(-0.25, 0.9, 0.7 * B[4] + 0.6 * B[2] + 0.6 * B[1] + 0.3 * B[6]) * (1.0 - sst(17.0, 22.0, u)); a = mix(a, srgb(vec3f(0.30, 0.275, 0.255)) * (0.7 + 0.6 * grit.z), black * 0.5);
   let w = sst(0.78, 0.40, y + 0.10 * B[1] + 0.06 * B[3]) * (1.0 - 0.0 * jf); var m = mat0(a, 0.95); m = wetten(m, w * 0.86); m.rough = mix(m.rough, 0.30 + 0.2 * B[4], w * 0.7);
-  let q = p * vec3f(5.5, 1.0, 8.0) + vec3f(0.9 * B[3] + 0.4 * B[5], 0.0, 0.9 * B[2] + 0.35 * B[4]); let e1 = cells(vec3f(q.x, 3.5, q.z)); let net = sst(0.10, 0.015, e1.y + 0.05 * B[5] + 0.03 * B[6]) * step(0.25, e1.z) + 0.5 * step(0.90, h33(p * 90.0).y); let foam = net * sst(-1.5, 0.5, u) * (1.0 - sst(1.4, 3.6, u + 1.8 * B[1])) * sst(-0.25, 0.2, B[1] + 0.4 * B[0] + 0.15); m.albedo = mix(m.albedo, vec3f(0.62, 0.61, 0.57), sat(foam) * 0.42);
   if (jf > 0.0) { var f = mix(srgb(vec3f(0.19, 0.16, 0.125)), srgb(vec3f(0.335, 0.285, 0.215)), sat(0.45 + 0.8 * B[4] + 0.6 * B[6])); f = mix(f, srgb(vec3f(0.43, 0.35, 0.25)), step(0.80, h33(p * 60.0 + 0.5 * vec3f(B[5], B[6], B[4])).x) * 0.6); f = mix(f, srgb(vec3f(0.17, 0.13, 0.10)), sst(0.05, 0.4, B[2] + 0.4 * B[3])); f *= 0.72; f *= (0.72 + 0.5 * B[7] + 0.4 * B[8] + 0.2) * (1.0 - 0.5 * c.cav); f = mix(f, mossCol(p), sst(0.30, 0.75, B[2] + 0.5 * B[3] + 0.45 * B[5] + 0.4 * B[6] + 0.25 * B[7]) * 0.55); var g = mat0(max(f, vec3f(0.01)), 0.92); g = wetten(g, sat(sst(0.75, 0.32, y + 0.15 * B[2]) + 0.35 * sst(0.0, 0.4, B[3]))); g.rough = max(g.rough, 0.22);
     m = Mat(mix(m.albedo, g.albedo, jf), mix(m.rough, g.rough, jf), 0.0, mix(m.wet, g.wet, jf), vec3f(0.0), 0.0); }
   return m;
@@ -106,7 +105,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
 // ---- the sky: a veil of high cloud, ribs of middle cloud, a bank low over the sea; behind the forest its own ridges, one paler than the other
 var<private> ST: array<vec4f, 14> = array<vec4f, 14>(vec4f(2.1, 2.1, 1.5, 0.0), vec4f(7.3, 7.3, 2.5, 0.0), vec4f(37.0, 37.0, 3.5, 0.0), vec4f(2.9, 2.9, 4.5, 0.0), vec4f(9.7, 9.7, 5.5, 0.0), vec4f(61.0, 61.0, 6.5, 0.0), vec4f(3.7, 3.7, 7.5, 0.0), vec4f(13.0, 13.0, 8.5, 0.0), vec4f(0.35, 0.9, 9.5, 1.0), vec4f(1.3, 3.1, 10.5, 1.0), vec4f(3.1, 5.3, 11.5, 1.0), vec4f(9.0, 13.0, 12.5, 1.0), vec4f(6.0, 6.0, 0.0, 2.0), vec4f(19.0, 19.0, 0.0, 2.0));
 fn landward(z: f32) -> f32 { return sst(-0.10, 0.60, z); }
-fn air(d: vec3f) -> vec3f { let m = max(dot(d, SUN), 0.0); let y = max(d.y, 0.0); var c = mix(vec3f(0.92, 0.87, 0.785), vec3f(0.40, 0.50, 0.60), pow(sat(y * 1.05), 0.62)); return c + vec3f(1.0, 0.80, 0.56) * (0.42 * pow(m, 5.0) + 0.55 * pow(m, 28.0)); }
+fn air(d: vec3f) -> vec3f { let m = max(dot(d, SUN), 0.0); let y = max(d.y, 0.0); var c = mix(vec3f(0.96, 0.90, 0.80), vec3f(0.33, 0.475, 0.64), pow(sat(y * 1.05), 0.60)); return c + vec3f(1.0, 0.80, 0.56) * (0.42 * pow(m, 5.0) + 0.55 * pow(m, 28.0)); }
 fn scene_haze(d: vec3f) -> vec3f { return hazed(d, vec3f(0.105, 0.128, 0.098)); }
 fn hazed(d: vec3f, wood: vec3f) -> vec3f { let l = max(length(d.xz), 1e-4); let w = landward(d.z / l) * sst(0.62, 0.12, d.y); let f = normalize(vec3f(d.x, max(d.y, 0.0), d.z)); var c = air(f); let sea = mix(vec3f(1.0), vec3f(0.80, 0.86, 0.87), sst(0.0, -0.035, d.y)); return mix(c * sea * 0.94, wood * (1.0 + 0.5 * sst(0.0, 0.5, d.y)), w); }
 fn scene_sky(d: vec3f) -> vec3f {
