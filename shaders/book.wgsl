@@ -65,7 +65,7 @@ fn binding(q: vec2f, n: vec3f, px: f32, edge: f32) -> vec4f { // q in cm; edge: 
     a = mix(a, u.paper.rgb * vec3f(0.55, 0.42, 0.28), 0.55 * smoothstep(9.0, 0.0, e + 5.0 * fb(q * 1.5, s))); open = 1.0 - 0.6 * exp(-v.uv.x / 13.0); }
   // the torch, held over the left shoulder; the room gives the rest
   let L = u.lamp.xyz - v.p; let d = length(L); let l = L / d; let sh = shade(v.p, n, v.at.xy); let nl = dot(n, l); let beam = u.lamp.w * (900.0 / (d * d)) ; let spot = 0.70 + 0.30 * exp(-dot(v.p.xy - vec2f(-1.0, 10.5), v.p.xy - vec2f(-1.0, 10.5)) / 190.0); let warm = vec3f(1.0, 0.905, 0.77);
-  let uv = v.at.xy / u.res.xy; let side = textureSampleLevel(room, smp, vec2f(0.5) + (uv - 0.5) * 0.8, 0.0).rgb; let avg = (textureSampleLevel(room, smp, vec2f(0.2, 0.3), 0.0).rgb + textureSampleLevel(room, smp, vec2f(0.8, 0.3), 0.0).rgb + textureSampleLevel(room, smp, vec2f(0.5, 0.15), 0.0).rgb + textureSampleLevel(room, smp, vec2f(0.5, 0.7), 0.0).rgb) * 0.25; let amb = (avg * 0.55 + side * 0.15 + vec3f(0.060, 0.054, 0.047)) * open;
+  let uv = v.at.xy / u.res.xy; let side = textureSampleLevel(room, smp, vec2f(0.5) + (uv - 0.5) * 0.8, 0.0).rgb; let avg = (textureSampleLevel(room, smp, vec2f(0.2, 0.3), 0.0).rgb + textureSampleLevel(room, smp, vec2f(0.8, 0.3), 0.0).rgb + textureSampleLevel(room, smp, vec2f(0.5, 0.15), 0.0).rgb + textureSampleLevel(room, smp, vec2f(0.5, 0.7), 0.0).rgb) * 0.25; let amb = (avg * 0.55 + side * 0.15 + vec3f(0.088, 0.080, 0.070)) * open;
   let dif = mix(max(nl, 0.0), max((nl + 0.22) / 1.22, 0.0), thin); var c = a * (warm * beam * spot * dif * mix(sh, 1.0, 0.04 * thin) * mix(open, 1.0, 0.45) + amb);
   // light through a lifted leaf
   if (kind == 5u) { let bl = max(-nl, 0.0); c += a * vec3f(1.0, 0.70, 0.40) * beam * bl * 0.22; }

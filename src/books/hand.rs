@@ -56,6 +56,8 @@ impl Hand {
         Hand { ask, say, gen: 0, order: None, look: Look { cover: Vec3::splat(0.05), kind: 0, gold: vec3(0.6, 0.42, 0.18), gilt: 0.7, paper: vec3(0.62, 0.53, 0.38), age: 0.5, wet: 0.0, face: 0, seed: 1.0 }, set: None, size: 2, stage: Stage::Away, o: 0.0, time: 0.0, now: 0, left: 0, right: 0, at: 0, leaves: vec![], mark: (0, 0), ink: None, scr: None, format, srgb: format!("{format:?}").ends_with("Srgb"), vb: g.zeros(48 * 60000, wgpu::BufferUsages::VERTEX), ub: g.zeros(std::mem::size_of::<Un>() as u64, wgpu::BufferUsages::UNIFORM), smp, cmp, shad, lay, lay2, pipes, blank, bg: None, torch: 1.0, vp: Mat4::IDENTITY, heard: 0, come: vec![] }
     }
     pub fn up(&self) -> bool { self.stage != Stage::Away }
+    /// lies open, no leaf in the air
+    #[cfg(test)] pub fn settled(&self) -> bool { self.stage == Stage::Reading && self.leaves.is_empty() }
     /// is it open and to be read, so that keys go to it?
     pub fn reading(&self) -> bool { matches!(self.stage, Stage::Coming | Stage::Reading) }
     pub fn take(&mut self, o: Order, look: Look, mark: (u32, u32)) { self.gen = ((self.gen >> 8) + 1) << 8; self.look = look; self.mark = mark; self.set = None; self.leaves.clear(); self.stage = Stage::Coming; self.o = 0.0; self.heard = 2; self.come.clear(); if let Some(i) = &mut self.ink { i.who.iter_mut().for_each(|w| *w = None); i.asked.clear(); } let _ = self.ask.send(Ask::Open(self.gen, o.clone(), SIZES[self.size])); self.order = Some(o); }

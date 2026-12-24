@@ -38,6 +38,7 @@ fn wide(s: &str) -> usize { s.chars().count() }
 /// broken only where the line was full: then it is prose, and the breaks mean nothing. Verse begins its lines with capitals; prose does so only by chance
 fn flows(l: &[&str], w: usize) -> bool { if l.len() < 2 { return true; }
     let big = l.iter().map(|s| wide(s.trim())).max().unwrap(); let caps = l[1..].iter().filter(|s| s.trim_start().trim_start_matches(['_', '"', '“', '\'', '‘', '(', '[']).chars().next().is_some_and(|c| c.is_uppercase())).count(); let mean = l[..l.len() - 1].iter().map(|s| wide(s.trim())).sum::<usize>() / (l.len() - 1);
+    if l.len() > 2 && caps * 10 >= (l.len() - 1) * 8 && big < 64 { return false; }
     if big >= 38 && caps * 2 < l.len() - 1 + (l.len() == 2) as usize && mean * 100 >= big * 76 && (l.len() > 2 || wide(l[0].trim()) > 44) { return true; } let mut full = 0; for k in 0..l.len() - 1 { let next = l[k + 1].trim_start(); let word = next.split([' ', '-']).next().map(wide).unwrap_or(0); if wide(l[k]) + 1 + word + 3 > w { full += 1; } } full * 3 >= (l.len() - 1) * 2 }
 /// columns, held apart by blanks
 fn tabular(l: &[&str]) -> bool { let n = l.iter().filter(|s| { let t = s.trim(); t.contains("   ") || t.contains('|') || t.contains(". . . .") || t.contains("......") }).count(); l.len() > 1 && n * 2 >= l.len() || l.len() == 1 && l[0].trim().contains("     ") && wide(l[0].trim()) > 24 }
@@ -52,7 +53,7 @@ pub fn tidy(s: &str) -> String {
             ' ' | '\t' | '\n' => { if !space && !o.is_empty() { o.push(' '); } space = true; i += 1; continue; }
             '-' if c.get(i + 1) == Some(&'-') => { let mut n = 0; while c.get(i) == Some(&'-') { n += 1; i += 1; } while o.ends_with(' ') && n < 4 { o.pop(); } o.push('—'); if n >= 4 { o.push('—'); } else { while c.get(i) == Some(&' ') { i += 1; } } space = false; continue; }
             '"' => { let next = c.get(i + 1).copied().unwrap_or(' '); o.push(if opens && !next.is_whitespace() || (i == 0) { '“' } else { '”' }); }
-            '\'' | '`' => { let rest: String = c[i + 1..].iter().take(5).collect::<String>().to_lowercase(); let cut = ["tis", "twas", "twere", "twill", "em ", "em,", "em.", "im ", "ere", "neath", "gainst", "cause", "bout", "til "].iter().any(|k| rest.starts_with(k)) || rest.starts_with(|c: char| c.is_ascii_digit()); o.push(if ch == '`' || (opens && !cut && !rest.starts_with(' ') && !rest.is_empty()) { '‘' } else { '’' }); }
+            '\'' | '`' => { let rest: String = c[i + 1..].iter().take(7).collect::<String>().to_lowercase(); let cut = ["tis", "twas", "twere", "twill", "em ", "em,", "em.", "im ", "ere", "neath", "gainst", "cause", "bout", "til "].iter().any(|k| rest.starts_with(k)) || rest.starts_with(|c: char| c.is_ascii_digit()); o.push(if ch == '`' || (opens && !cut && !rest.starts_with(' ') && !rest.is_empty()) { '‘' } else { '’' }); }
             '=' => {}
             _ => o.push(ch) }
         space = false; i += 1;
@@ -88,6 +89,8 @@ pub fn clean(raw: &str, title: &str, author: &str) -> String {
             if found && j > i { bl.drain(i..j); continue; } } i += 1; }
     // the old title page
     let mut n = 0; while n < bl.len().min(16) { let b = &bl[n]; if numeral(b.l[0]) || names(b.l[0]) && b.l.len() < 5 && !b.l[0].to_uppercase().starts_with("BOOK OF") || b.l.len() > 14 || (b.l.len() > 2 && flows(&b.l, w) && !echoes(&b.l, &said)) { break; } if echoes(&b.l, &said) || b.l.iter().any(|l| { let u = l.to_lowercase(); u.contains("copyright") || u.contains("publishers") || u.contains("all rights") }) { bl.remove(n); } else { n += 1; } }
+    // a book of verse or a play in verse: there a short line is a line
+    let (mut all, mut metre) = (0, 0); for b in bl.iter().filter(|b| b.l.len() > 2) { all += 1; let caps = b.l[1..].iter().filter(|s| s.trim_start().trim_start_matches(['_', '"', '“', '\'', '‘', '(', '[']).chars().next().is_some_and(|c| c.is_uppercase())).count(); if caps * 10 >= (b.l.len() - 1) * 8 { metre += 1; } } let w = if metre * 5 > all * 2 { 110 } else { w };
     let count = |f: &dyn Fn(&str) -> bool| bl.iter().filter(|b| b.l.len() < 4 && f(b.l[0])).count(); let numbered = count(&|s| { let u = s.trim().to_uppercase(); ["CHAPTER", "CANTO", "STAVE", "LECTURE", "BOOK ", "ADVENTURE", "LETTER", "ACT "].iter().any(|h| u.starts_with(h)) }) < 4 && count(&|s| numeral(s) || s.trim().split_once('.').is_some_and(|(a, _)| numeral(a) && !a.contains(' '))) > 2;
     let last_chapter = |o: &Vec<String>| o.iter().rev().take_while(|l| !l.starts_with(['P', 'V', 'Q', 'T', 'N'])).any(|l| l.starts_with('C'));
     let big = { let mut v: Vec<usize> = bl.iter().map(|b| b.gap).collect(); v.sort_unstable(); v[(v.len() * 97 / 100).min(v.len().saturating_sub(1))].max(3) }; let _ = big;

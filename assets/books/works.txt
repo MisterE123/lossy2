@@ -48,7 +48,7 @@
 26|PARADISE/LOST//MILTON|Paradise Lost|John Milton|1667
 2383|THE/CANTERBURY/TALES/CHAUCER|The Canterbury Tales, and Other Poems|Geoffrey Chaucer; edited by D. Laing Purves|1870
 1540|THE/TEMPEST//SHAKESPEARE|The Tempest|William Shakespeare|1611
-1524|HAMLET///SHAKESPEARE|Hamlet, Prince of Denmark|William Shakespeare|1601
+27761|HAMLET///SHAKESPEARE|Hamlet, Prince of Denmark: Arranged for Representation at the Princess’s Theatre|William Shakespeare; with explanatory notes by Charles Kean|1859
 1532|KING/LEAR//SHAKESPEARE|King Lear|William Shakespeare|1606
 731|DECLINE/AND FALL/OF ROME/GIBBON|The History of the Decline and Fall of the Roman Empire, Volume I|Edward Gibbon|1776
 1564|LIFE OF/JOHNSON//BOSWELL|The Life of Samuel Johnson, LL.D.|James Boswell|1791

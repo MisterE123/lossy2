@@ -1,0 +1,5 @@
+#[path = "/home/builder/l2-books/src/books/clean.rs"] mod clean;
+fn main() { let mut a = std::env::args().skip(1); let list = std::fs::read_to_string(a.next().unwrap()).unwrap(); let cuts = std::fs::read_to_string(a.next().unwrap()).unwrap(); let (from, to) = (a.next().unwrap(), a.next().unwrap()); std::fs::create_dir_all(&to).unwrap();
+ for l in list.lines() { let f: Vec<&str> = l.split('|').collect(); let raw = std::fs::read(format!("{from}/{}.txt", f[0])).unwrap(); let mut c = clean::clean(&clean::decode(&raw), f[2], f[3]);
+  if let Some(q) = cuts.lines().find(|q| q.starts_with(&format!("{}|", f[0]))) { let q: Vec<&str> = q.split('|').collect(); match clean::cut(&c, q[1], q[2], q.get(3).copied().unwrap_or("")) { Ok(t) => c = t, Err(e) => println!("  !! {} {e}", f[0]) } }
+  let n = |k: char| c.lines().filter(|l| l.starts_with(k)).count(); println!("{:>6} {:>8}->{:>8} C{} D{} S{} P{} Q{} V{} T{} N{} B{}  {}", f[0], raw.len(), c.len(), n('C'), n('D'), n('S'), n('P'), n('Q'), n('V'), n('T'), n('N'), n('B'), f[2]); std::fs::write(format!("{to}/{}.t", f[0]), c).unwrap(); } }
