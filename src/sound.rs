@@ -70,6 +70,8 @@ impl Hearing {
     fn loud(&self) { self.ring.put(Msg::Loud(if self.muted || !self.here { 0.0 } else { self.volume * 1.35 })); }
     pub fn here(&mut self, on: bool) { if on != self.here { self.here = on; self.loud(); } }
     pub fn mute(&mut self) { self.muted = !self.muted; self.loud(); }
+    /// 0 when muted
+    pub fn level(&self) -> f32 { if self.muted { 0.0 } else { self.volume } }
     pub fn louder(&mut self, by: f32) { self.volume = (self.volume * 10f32.powf(by * 2.0 / 20.0)).clamp(0.03, 3.2); self.muted = false; self.loud(); }
 
     // ---- voices
