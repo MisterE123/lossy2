@@ -112,7 +112,9 @@ var<private> ST: array<vec4f, 16> = array<vec4f, 16>(vec4f(2.1, 2.1, 1.5, 0.0), 
 fn landward(z: f32) -> f32 { return sst(-0.10, 0.60, z); }
 fn air(d: vec3f) -> vec3f { let m = max(dot(d, SUN), 0.0); let y = max(d.y, 0.0); var c = mix(vec3f(1.02, 0.925, 0.785), vec3f(0.33, 0.475, 0.64), pow(sat(y * 1.05), 0.60)); return c + vec3f(1.0, 0.80, 0.56) * (0.55 * pow(m, 5.0) + 0.75 * pow(m, 28.0)); }
 fn scene_haze(d: vec3f) -> vec3f { return hazed(d, vec3f(0.030, 0.038, 0.028)); }
-fn hazed(d: vec3f, wood: vec3f) -> vec3f { let l = max(length(d.xz), 1e-4); let w = landward(d.z / l) * sst(0.62, 0.12, d.y); let f = normalize(vec3f(d.x, max(d.y, 0.0), d.z)); var c = air(f); let sea = mix(vec3f(1.0), vec3f(0.80, 0.86, 0.87), sst(0.0, -0.035, d.y)); c *= mix(1.0, 0.22, sst(0.16, 0.55, d.y)); return mix(c * sea * 0.94, wood * (1.0 + 0.5 * sst(0.0, 0.5, d.y)), w); }
+var<private> inW: f32 = -1.0;
+fn woods() -> f32 { if (inW < 0.0) { inW = 0.0; if (dot(EYE, EYE) > 0.0) { inW = sst(40.0, 58.0, land(EYE.xz).u); } } return inW; } // how deep in the wood the eye stands: there the distance is dark whichever way one looks
+fn hazed(d: vec3f, wood: vec3f) -> vec3f { let l = max(length(d.xz), 1e-4); let w = max(landward(d.z / l) * sst(0.62, 0.12, d.y), 0.90 * woods() * sst(0.95, 0.45, d.y)); let f = normalize(vec3f(d.x, max(d.y, 0.0), d.z)); var c = air(f); let sea = mix(vec3f(1.0), vec3f(0.80, 0.86, 0.87), sst(0.0, -0.035, d.y)); c *= mix(1.0, 0.22, sst(0.16, 0.55, d.y)); return mix(c * sea * 0.94, wood * (1.0 + 0.5 * sst(0.0, 0.5, d.y)), w); }
 fn scene_sky(d: vec3f) -> vec3f {
   if (d.y > 0.999) { return vec3f(0.60, 0.63, 0.65); } if (d.y < -0.004) { return scene_haze(d); }
   let l = max(length(d.xz), 1e-4); let dh = d.xz / l; let e = d.y / l; let q = d.xz / (d.y + 0.07); let m = max(dot(d, SUN), 0.0); var N: array<f32, 16>; let hills = dh.y > -0.55 && e < 0.45;
@@ -123,6 +125,7 @@ fn scene_sky(d: vec3f) -> vec3f {
   // ridges of the same forest farther and farther off: treetops along their backs, crowns with a light and a dark side, mist lying in the folds
   if (hills) { for (var k = 0; k < 3; k++) { let c0 = vec3f(-0.42, -0.20, 0.10)[k]; let on = sst(c0, c0 + 0.62, dh.y + 0.10 * N[0]); if (on < 0.002) { continue; } let tops = (0.35 + 0.65 * abs(N[2])) * vec3f(0.0008, 0.0035, 0.0105)[k]; let hgt = on * (vec3f(0.150, 0.150, 0.150)[k] + vec3f(0.12, 0.10, 0.07)[k] * N[k * 3] + vec3f(0.030, 0.030, 0.034)[k] * N[k * 3 + 1 - (k / 2) * 3] + tops * (N[5] * 1.3 + N[2]));
       let fold = sst(-0.35, 0.45, N[12] + 0.6 * N[13] - 0.25 + e * 3.0); let wood = vec3f(0.150, 0.185, 0.145) * (1.0 + vec3f(0.0, 0.35, 0.85)[k] * N[14] + vec3f(0.0, 0.25, 0.75)[k] * N[15]); let pale = hazed(vec3f(d.x, 0.02, d.z), vec3f(0.40, 0.43, 0.40)); let col = mix(mix(pale, vec3f(0.56, 0.60, 0.605), 0.55 * f32(k < 2)), wood, vec3f(0.10, 0.34, 0.66)[k] * mix(0.55, 1.0, fold)); c = mix(c, col, sst(0.0016, -0.0010, e - hgt)); } }
+  let iw = woods(); if (iw > 0.01) { let a = gn(vec3f(dh * 5.0, 3.0)); let g = gn(vec3f(dh * 26.0, e * 21.0)); let h = gn(vec3f(dh * 75.0, e * 70.0)); c = mix(c, vec3f(0.040, 0.058, 0.024) * (1.1 + 0.9 * g + 0.8 * h), iw * sst(0.10, -0.10, e - 0.42 - 0.30 * a + 0.35 * g + 0.22 * h)); }
   return mix(scene_haze(d), c, sst(-0.004, 0.004, d.y));
 }
 // flecks of sun on the floor of the forest, and the net of light under clear water
