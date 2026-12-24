@@ -17,7 +17,7 @@ pub fn bed(q: f32) -> Bed {
 fn ss(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 fn relief(q: f32) -> f32 { let b = bed(q); let up = b.hi - q < q - b.lo; let a = (b.hi - q).min(q - b.lo).max(0.0); let t = (b.hi - b.lo).min(0.9); let c = bed(if up { b.hi + 0.004 } else { b.lo - 0.004 }); let tc = (c.hi - c.lo).min(0.9); let v = (b.r * tc + c.r * t) / (t + tc); v + (b.r - v) * ss(0.0, 0.5 * t, a) }
 /// how far the block of country at p slipped, and the distance to the nearest fault
-pub fn fault(p: Vec3) -> (f32, f32) { let (mut o, mut d) = (0.0, 99f32); for k in 0..2 { let f = k as f32; let t = 0.68 + 1.47 * f; let s = p.dot(vec3(t.cos(), 0.24 - 0.44 * f, t.sin())); let c = split(s, 0.0, 46.0 + 39.0 * f, 0.0, 31.0 + f); o += (cp(c.0, 41.0 + f, 7.0).x - 0.5) * (2.6 + 1.6 * f); d = d.min((s - c.1).min(c.2 - s)); } (o, d.max(0.0)) }
+pub fn fault(p: Vec3) -> (f32, f32) { let (mut o, mut d) = (0.0, 99f32); for k in 0..2 { let f = k as f32; let t = 0.68 + 1.47 * f; let s = p.dot(vec3(t.cos(), 0.24 - 0.44 * f, t.sin())); let c = split(s, 0.0, 88.0 + 47.0 * f, 0.0, 31.0 + f); o += (cp(c.0, 41.0 + f, 7.0).x - 0.5) * (2.6 + 1.6 * f); d = d.min((s - c.1).min(c.2 - s)); } (o, d.max(0.0)) }
 /// height in the pile of rock at p
 pub fn height(p: Vec3) -> f32 { p.y + 0.07 * p.x - 0.045 * p.z + 4.0 * gn(vec3(p.x * 0.007, 0.0, p.z * 0.007) + 3.5) + 0.10 * gn(p * 0.17) + fault(p).0 }
 /// everything there is to know about the rock at p

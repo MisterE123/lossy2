@@ -2,10 +2,10 @@
 use crate::{grid::{Grid, CS}, plan::*, scenes::Scene};
 
 /// what a surface is to the foot and to the ear
-#[derive(Clone, Copy, PartialEq, Debug)] pub enum Ground { Rock, WetRock, Silt, Gravel, Rubble, Concrete, Brick, Plaster, Plate, Grating, Tile, Lino, Carpet, Cloth, Sand, WetSand, Litter, Wood, Glass, Bone, Rubber, Water }
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Ground { Rock, WetRock, Silt, Gravel, Rubble, Concrete, Brick, Plaster, Plate, Grating, Tile, Lino, Carpet, Cloth, Sand, WetSand, Litter, Grass, Wood, Glass, Bone, Rubber, Water }
 impl Ground {
     /// share of the sound it keeps: low, middle, high (as measured for such things, a little more for what is rough)
-    pub fn takes(self) -> [f32; 3] { use Ground::*; match self { Rock | WetRock => [0.05, 0.07, 0.10], Silt => [0.12, 0.25, 0.40], Gravel | Rubble => [0.15, 0.35, 0.45], Concrete | Brick => [0.02, 0.035, 0.06], Plaster => [0.10, 0.05, 0.06], Plate => [0.09, 0.05, 0.04], Grating => [0.6, 0.6, 0.6], Tile | Glass => [0.015, 0.02, 0.03], Lino => [0.03, 0.05, 0.08], Carpet => [0.08, 0.25, 0.55], Cloth => [0.15, 0.45, 0.65], Sand => [0.15, 0.35, 0.55], WetSand => [0.05, 0.12, 0.25], Litter => [0.20, 0.45, 0.70], Wood => [0.12, 0.08, 0.09], Bone => [0.12, 0.25, 0.35], Rubber => [0.05, 0.10, 0.10], Water => [0.01, 0.012, 0.03] } }
+    pub fn takes(self) -> [f32; 3] { use Ground::*; match self { Rock | WetRock => [0.05, 0.07, 0.10], Silt => [0.12, 0.25, 0.40], Gravel | Rubble => [0.15, 0.35, 0.45], Concrete | Brick => [0.02, 0.035, 0.06], Plaster => [0.10, 0.05, 0.06], Plate => [0.09, 0.05, 0.04], Grating => [0.6, 0.6, 0.6], Tile | Glass => [0.015, 0.02, 0.03], Lino => [0.03, 0.05, 0.08], Carpet => [0.08, 0.25, 0.55], Cloth => [0.15, 0.45, 0.65], Sand => [0.15, 0.35, 0.55], WetSand => [0.05, 0.12, 0.25], Litter | Grass => [0.20, 0.45, 0.70], Wood => [0.12, 0.08, 0.09], Bone => [0.12, 0.25, 0.35], Rubber => [0.05, 0.10, 0.10], Water => [0.01, 0.012, 0.03] } }
 }
 pub struct World<'a> { pub scene: &'a dyn Scene, pub plan: &'a Plan, pub grid: &'a Grid, pub solid: bool }
 /// what a ray met

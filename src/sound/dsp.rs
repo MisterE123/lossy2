@@ -52,6 +52,7 @@ impl Ring {
     pub fn new() -> Arc<Ring> { Arc::new(Ring { buf: (0..2048).map(|_| UnsafeCell::new(MaybeUninit::uninit())).collect(), head: 0.into(), tail: 0.into(), rate: 48000.into(), born: 0.into() }) }
     /// only the game thread calls this. Full = dropped
     pub fn put(&self, m: Msg) -> bool { let h = self.head.load(Relaxed); if h - self.tail.load(Acquire) >= self.buf.len() { return false; } unsafe { (*self.buf[h % self.buf.len()].get()).write(m); } self.head.store(h + 1, Release); true }
+    pub fn room(&self) -> usize { self.buf.len() - (self.head.load(Relaxed) - self.tail.load(Acquire)) }
     /// only the sound thread calls this
     fn get(&self) -> Option<Msg> { let t = self.tail.load(Relaxed); if t == self.head.load(Acquire) { return None; } let m = unsafe { (*self.buf[t % self.buf.len()].get()).assume_init_read() }; self.tail.store(t + 1, Release); Some(m) }
 }
@@ -143,7 +144,7 @@ pub struct Mixer { ring: Arc<Ring>, pub sr: f32, voices: Vec<Voice>, halls: [Hal
 impl Mixer {
     pub fn new(ring: Arc<Ring>, sr: f32) -> Mixer { ring.rate.store(sr as u32, Relaxed); Mixer { ring, sr, voices: (0..VOICES).map(|_| Voice::new()).collect(), halls: [Hall::new(sr), Hall::new(sr)], live: 0, wait: 0.0, taps: [TapS::default(); TAPS], early: vec![0.0; ((sr * 0.45) as usize).next_power_of_two()], eat: 0, eye: Vec3::ZERO, look: Quat::IDENTITY, eye_t: Vec3::ZERO, look_t: Quat::IDENTITY, still: [0.0, 900.0, 0.0, 900.0], dice: Dice(0x1234567), sn: [0.0; 6], loud: 0.0, loud_t: 1.0, hold: [0.0; 512], hat: 0, peak: 0.0, duck: 1.0, buf: [[0.0; 2]; B], used: B, dc: [0.0; 4], most: 0.0 } }
     #[cfg_attr(not(windows), allow(dead_code))] pub fn retune(&mut self, sr: f32) { if sr != self.sr { *self = Mixer::new(self.ring.clone(), sr); } }
-    fn hear(&mut self, m: Msg) { match m {
+    fn hear(&mut self, m: Msg) { if let Msg::Start(_, _, _, at) | Msg::Move(_, at) = &m { if !(at.pos.is_finite() && at.gain.is_finite() && at.cut > 1.0 && at.wet.is_finite()) { return; } } if let Msg::Head(p, q) = &m { if !p.is_finite() || !(q.length_squared() > 0.5) { return; } } if let Msg::Room(r) = &m { if !(r.path.is_finite() && r.level.is_finite() && r.rt.iter().all(|t| t.is_finite())) { return; } } if let Msg::Wall(_, t) = &m { if !(t.dir.is_finite() && t.dist.is_finite() && t.gain.is_finite()) { return; } } match m {
         Msg::Start(i, s, p, at) => { let sr = self.sr; if let Some(v) = self.voices.get_mut(i as usize) { v.start(s, p, at, sr); } }
         Msg::Move(i, at) => if let Some(v) = self.voices.get_mut(i as usize) { v.goal = at; }, Msg::Hands(i, h) => if let Some(v) = self.voices.get_mut(i as usize) { v.want = h; }, Msg::Stop(i, t) => if let Some(v) = self.voices.get_mut(i as usize) { v.fade = 1.0 / t.max(0.01); },
         Msg::Wall(i, t) => if let Some(q) = self.taps.get_mut(i as usize) { q.goal = t; }, Msg::Head(p, q) => { if p.distance(self.eye_t) > 6.0 { self.eye = p; self.look = q; } self.eye_t = p; self.look_t = q; }
@@ -153,7 +154,7 @@ impl Mixer {
     fn block(&mut self) {
         while let Some(m) = self.ring.get() { self.hear(m); } let sr = self.sr; let bt = B as f32 / sr; self.wait -= bt; let k = 1.0 - (-bt / 0.012).exp(); self.eye += (self.eye_t - self.eye) * k; let q = if self.look.dot(self.look_t) < 0.0 { -self.look_t } else { self.look_t }; self.look = (self.look + (q - self.look) * k).normalize(); let inv = self.look.conjugate(); let eye = self.eye;
         let (mut dry, mut send, mut echo) = ([[0.0f32; 2]; B], [0.0f32; B], [0.0f32; B]); let mut o = [0.0f32; B];
-        for v in &mut self.voices { if !v.on { continue; } v.make(&mut o, sr); let was = v.place; let g = v.goal; let kk = 1.0 - (-bt / 0.09).exp(); v.place.pos += (g.pos - v.place.pos) * (kk * 0.7); v.place.gain += (g.gain - v.place.gain) * kk; v.place.cut *= (g.cut / v.place.cut).powf(kk); v.place.wet += (g.wet - v.place.wet) * kk;
+        for v in &mut self.voices { if !v.on { continue; } v.make(&mut o, sr); if !o.iter().all(|x| x.abs() < 100.0) { v.on = false; continue; } let was = v.place; let g = v.goal; let kk = 1.0 - (-bt / 0.09).exp(); v.place.pos += (g.pos - v.place.pos) * (kk * 0.7); v.place.gain += (g.gain - v.place.gain) * kk; v.place.cut *= (g.cut / v.place.cut).powf(kk); v.place.wet += (g.wet - v.place.wet) * kk;
             let rel = v.place.pos - eye; let d = rel.length(); let h = inv * rel; let wide = v.place.size.max(0.3); let near = 1.0 / (d * d + wide * wide).sqrt(); let h = { let f = d / (d + wide * 0.35); vec3x(h, f) }; let a = pole((v.place.cut / (1.0 + d * 0.004)).min(20000.0), sr); let full = v.place.cut > 19000.0 && d < 12.0;
             if !full { for x in o.iter_mut() { v.cut[0] += a * (*x - v.cut[0]); v.cut[1] += a * (v.cut[0] - v.cut[1]); *x = v.cut[1]; } }
             // near by, the room hears a thing before the ears do; far off, its walls get less of it
@@ -176,7 +177,7 @@ impl Mixer {
     /// the strongest voices of the last moment: (slot, rms at the ear, metres, first noise), for looking into it
     pub fn who(&self) -> Vec<(usize, f32, f32, f32)> { let mut v: Vec<_> = self.voices.iter().enumerate().filter(|v| v.1.on).map(|(i, v)| (i, v.felt.sqrt(), v.place.pos.distance(self.eye), v.p.air[0].lo)).collect(); v.sort_by(|a, b| b.1.total_cmp(&a.1)); v }
     /// fills a card's buffer of any size and number of channels: the first two get the ears
-    pub fn fill(&mut self, out: &mut [f32], ch: usize) { for f in out.chunks_mut(ch.max(1)) { if self.used >= B { self.block(); self.used = 0; } let v = self.buf[self.used]; self.used += 1; if ch == 1 { f[0] = (v[0] + v[1]) * 0.5; } else { f.fill(0.0); f[0] = v[0]; f[1] = v[1]; } } }
+    pub fn fill(&mut self, out: &mut [f32], ch: usize) { for f in out.chunks_mut(ch.max(1)) { if self.used >= B { self.block(); self.used = 0; } let v = self.buf[self.used]; self.used += 1; if ch == 1 { f[0] = (v[0] + v[1]) * 0.5; } else { f.fill(0.0); for (o, x) in f.iter_mut().zip(v) { *o = x; } } } }
     #[cfg(test)] pub fn hall_test(sr: f32, room: Room, secs: f32) -> Vec<(f32, f32)> { let mut h = Hall::new(sr); h.build(room.path, sr); h.tune(&room, sr); h.in_g = 1.0; h.in_t = 1.0; h.out = h.out_t; (0..(secs * sr) as usize).map(|i| h.go(if i == 0 { 1.0 } else { 0.0 })).collect() }
 }
 /// very small numbers are slow numbers: tell the processor to call them nothing

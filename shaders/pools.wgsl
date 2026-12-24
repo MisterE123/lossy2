@@ -133,7 +133,8 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   if (m == 9u) { var A = array<vec3f, 4>(vec3f(0.6), vec3f(0.590, 0.745, 0.740), vec3f(0.800, 0.690, 0.475), vec3f(0.765, 0.545, 0.480)); var a = srgb(A[h.seed & 3u]) * (0.93 + 0.10 * N[1] + 0.05 * N[9]); a = wash(a, vec3f(0.78, 0.77, 0.73), smoothstep(0.0, 0.8, N[9] + 0.5 * N[1]) * 0.5); return mat0(a, 0.20 + 0.2 * smoothstep(-0.2, 0.5, N[9])); }
   return o;
 }
-const CAU = 0.8;
+const CAU = 0.0; // the net of light under water moves: scene_caus, asked for by the light pass
+fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { let side = abs(n.y) < 0.6; let k = caus(p.xz + p.y * SUN_.xz * -1.2 + select(vec2f(0.0), vec2f(p.y * 0.7, p.y * 0.4), side), t, 2.1 + 1.5 * smoothstep(0.0, -1.1, p.y)); return mix(1.0, 0.66 + 0.62 * k, select(1.0, 0.55, side) * smoothstep(0.0, -0.22, p.y) * smoothstep(-5.5, -1.2, p.y) * 0.8); }
 // ---- the sky over the wells; low down it is never seen, so there it is what a room is like: water that finds nothing to mirror takes this
 fn scene_sky(d: vec3f) -> vec3f { let y = d.y; let room = vec3f(0.026, 0.028, 0.027); if (y < 0.30) { return room; } var c = mix(vec3f(0.100, 0.106, 0.108), vec3f(0.050, 0.074, 0.104), smoothstep(0.35, 1.0, y)); let q = d / max(y, 0.1); let k = gn(vec3f(q.xz * 1.6, 0.0)) * 0.7 + 0.35 * gn(vec3f(q.xz * 4.1, 3.0)); c = mix(c, vec3f(0.122, 0.120, 0.115), smoothstep(-0.25, 0.55, k)); return mix(room, c, smoothstep(0.30, 0.55, y)); }
 fn scene_haze(d: vec3f) -> vec3f { return vec3f(0.045, 0.048, 0.046); }
@@ -141,3 +142,4 @@ fn scene_haze(d: vec3f) -> vec3f { return vec3f(0.045, 0.048, 0.046); }
 fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { if (p.y < 0.01) { return vec3f(0.0); } var s = 0.0;
   for (var i = 0u; i < fld.cnt.y; i++) { if (lights[i].reach > 0.02) { continue; } let q = lights[i]; let v = p - q.pos; let ca = cos(q.cone); let sa = sin(q.cone); let l = vec2f(v.x * ca - v.z * sa, v.x * sa + v.z * ca); if (abs(l.x) < q.dir.x + 0.25 && abs(l.y) < q.dir.z + 0.25) { s = max(s, q.flicker * smoothstep(q.dir.y + 1.5, 0.3, p.y)); } }
   if (s < 0.01) { return vec3f(0.0); } let nh = normalize(n.xz + vec2f(1e-4)); let wl = smoothstep(0.85, 0.5, abs(n.y)); let q = mix(p.xz, vec2f(dot(p.xz, vec2f(-nh.y, nh.x)), p.y * 0.8), wl); let f = mix(1.0, 0.55 * smoothstep(3.2, 0.2, p.y), wl) * smoothstep(0.75, 0.1, n.y); let k = caus(q * 0.8, t * 0.8, 3.0); return vec3f(1.0, 1.0, 0.93) * s * f * max(k - 0.28, 0.0) * 0.10; }
+const REACH_: f32 = 0.00; // how far the broad relief may set a surface back outside the box of its solid

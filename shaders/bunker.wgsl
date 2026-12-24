@@ -182,3 +182,4 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     default: { return mat0(wash(srgb(vec3f(0.50, 0.465, 0.405)) * (0.85 + 0.5 * bN_[60]), vec3f(0.55, 0.535, 0.50), smoothstep(0.02, 0.05, bN_[67])) * cav, 0.95); }
   }
 }
+const REACH_: f32 = 0.30; // how far the broad relief may set a surface back outside the box of its solid

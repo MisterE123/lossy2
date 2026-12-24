@@ -75,3 +75,13 @@ Small previews in search lists only, scene page not opened, so licence not read:
 - "Oil platform", Wikipedia, https://en.wikipedia.org/wiki/Oil_platform : kinds of platform, jackets, concrete shafts, jack-ups with three lattice legs, quarters platforms joined by bridges (text, CC BY-SA)
 - "Oil platform P-51 (Brazil).jpg" and "Oil platform in the North SeaPros.jpg", Wikimedia Commons: seen as small search pictures only (silhouettes, density of pipes); author and licence stand on the file pages and were not read
 - refs/oil_rig.md: sizes and colours of rust, aged yellow and grey deck paint
+
+## Night Aquarium scene
+Built from refs/aquarium.md (its sources are listed above) and from general knowledge of the anatomy of Aurelia, Chrysaora, Periphylla, Cyanea and comb jellies. No photograph, model or text was copied; label texts are our own.
+
+## The Lot and The Trailer Park scenes
+Built from refs/lot_fog.md and refs/trailer_park.md (their sources are listed above) and from general knowledge of how cars of the 1970s to 2010s, light poles, car parks and mobile homes are built. Small search pictures of overturned cars were seen for the look of an underside (three news pictures: Liberty Fire District, Post Journal, Cape Gazette; authors and licences not read; nothing copied). All vehicles, homes, signs and number plates are our own designs.
+## The High Meadow and More Forest Than Fits: looked at while building (study only, nothing copied)
+- refs/meadow_fog.md and refs/forest.md: colours in fog, distances, sizes (their sources are listed above)
+- Search pictures seen small, for the palette and density of autumn grass in fog and of old mountain woods; the authors' pages were not opened: "Mystery Meadow, Shenandoah National Park" and "Autumn Breathing, Shenandoah National Park" (Joseph Rossbach), "Big Meadows in Fall, Shenandoah National Park, VA", "Shenandoah Fall Snow 2017" (Ed Fuhr Photography), "Smoky Mountains, old growth hemlock & tulip tree"
+- Everything else (worm fences, farm ponds with dams, broomsedge, goldenrod, milkweed, bark of oak, tulip tree, hemlock and beech, rhododendron) is from general knowledge; every shape is made by our own rules
