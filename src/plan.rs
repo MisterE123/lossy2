@@ -92,16 +92,40 @@ pub struct Pane { pub c: Vec3, pub murk: f32, pub x: Vec3, pub dirt: f32, pub y:
 #[derive(Clone, Debug)] pub struct Sound { pub pos: Vec3, pub kind: &'static str, pub gain: f32, pub seed: u32 }
 #[derive(Clone, Debug)] pub struct Note { pub pos: Vec3, pub title: String, pub text: String }
 
+/// One place where water drips, seen and heard as the same drops. All of it follows from one law of time (t = the engine's seconds, `t` in the shaders): drop number n lets go of the tip at (n + phase) * period and lands `fall()` seconds later; between, the next one swells.
+/// The picture is made from it by the scene (an Alive with the same numbers), the sound by sound.rs; nobody rolls dice of his own about when.
+#[derive(Clone, Copy, PartialEq, Debug)] pub struct Drip { /// where the drop hangs, and where it lands (straight below)
+    pub tip: Vec3, pub land: Vec3, /// what it lands on
+    pub on: Lands, /// depth of the water there in metres (0 if none)
+    pub depth: f32, /// seconds from drop to drop (2 to 40), and what part of one is over at time 0 (0..1)
+    pub period: f32, pub phase: f32, /// size of the drop against a usual one of 5 mm (0.7 to 1.3)
+    pub size: f32, pub seed: u32 }
+#[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)] pub enum Lands { /// bare rock or a dry block: a hard tick
+    Rock = 0, /// a stalagmite, flowstone, a splash cup: rock under a film of water
+    Wet = 1, /// a pool of up to 12 cm: the note of a small bubble
+    Shallow = 2, /// deeper water: a low, round note
+    Deep = 3, /// sand, silt, mud: hardly more than a tap
+    Soft = 4 }
+impl Drip {
+    /// how long a drop is in the air
+    pub fn fall(&self) -> f32 { ((self.tip.y - self.land.y).max(0.0) * 2.0 / 9.81).sqrt() }
+    /// seconds since the last drop let go
+    pub fn since(&self, t: f32) -> f32 { (t / self.period - self.phase).rem_euclid(1.0) * self.period }
+    /// the first moment after t at which a drop lands
+    pub fn next_landing(&self, t: f32) -> f32 { let k = (self.phase * self.period + self.fall()).rem_euclid(self.period); let n = ((t - k) / self.period).floor() + 1.0; k + n * self.period }
+}
+
 #[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
-#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note> }
+#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip> }
 impl Plan {
     pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
         self.prims.retain(|p| a.hits(p.lo, p.hi)); for p in &mut self.prims { p.id = hash_prim(p); } self.prims.sort_by_key(|p| ((p.layer as u64) << 32) | p.id as u64); self.prims.dedup_by_key(|p| ((p.layer as u64) << 32) | p.id as u64);
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.waters.retain(|w| a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
+        let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d));
     }
 }
 fn hash_prim(p: &Prim) -> u32 { hash(&[p.kind, p.pos.x.to_bits(), p.pos.y.to_bits(), p.pos.z.to_bits(), p.size.x.to_bits(), p.size.y.to_bits(), p.size.z.to_bits(), p.rot.x.to_bits(), p.rot.y.to_bits(), p.rot.z.to_bits(), p.mat, p.op, p.round.to_bits(), p.seed]) }
@@ -144,4 +168,7 @@ pub fn links(s: &[(Vec3, u32)], max: f32) -> Vec<(usize, usize)> {
 pub fn noise(p: Vec3, seed: u32) -> f32 {
     let i = p.floor(); let f = p - i; let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); let h = |x: i32, y: i32, z: i32| (hash(&[seed, (i.x as i32 + x) as u32, (i.y as i32 + y) as u32, (i.z as i32 + z) as u32]) >> 8) as f32 / 8388608.0 - 1.0;
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t; l(l(l(h(0, 0, 0), h(1, 0, 0), w.x), l(h(0, 1, 0), h(1, 1, 0), w.x), w.y), l(l(h(0, 0, 1), h(1, 0, 1), w.x), l(h(0, 1, 1), h(1, 1, 1), w.x), w.y), w.z)
+}
+#[cfg(test)] mod drip_law { use super::*;
+    #[test] fn one_law() { let d = Drip { tip: vec3(0.0, 3.0, 0.0), land: Vec3::ZERO, on: Lands::Wet, depth: 0.0, period: 7.3, phase: 0.42, size: 1.0, seed: 1 }; for i in 0..400 { let t = i as f32 * 0.37; let l = d.next_landing(t); assert!(l > t - 1e-3 && l <= t + d.period + 1e-3, "{t} {l}"); let s = d.since(l); assert!((s - d.fall()).abs() < 2e-3 || (s - d.fall()).abs() > d.period - 2e-3, "{s} {}", d.fall()); } }
 }
