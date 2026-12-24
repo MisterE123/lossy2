@@ -1,5 +1,5 @@
 // Which solids can matter to each small square of the picture, asked once for all its pixels
-struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f }
+struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f, haze: vec4f }
 @group(1) @binding(0) var<uniform> vw: View;
 @group(1) @binding(1) var ga: texture_2d<f32>;
 @group(1) @binding(2) var gc: texture_2d<f32>;

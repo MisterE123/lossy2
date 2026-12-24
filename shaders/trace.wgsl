@@ -1,5 +1,5 @@
 // Reference path tracer over the solids: what the splats must match. Also used to bake them.
-struct U { eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, res: vec4u, torch: vec4f, sky: vec4f, fog: vec4f, org: vec4i, dim: vec4u, cnt: vec4u }
+struct U { eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, res: vec4u, torch: vec4f, sky: vec4f, fog: vec4f, org: vec4i, dim: vec4u, cnt: vec4u, haze: vec4f }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> prims: array<Prim>;
 @group(0) @binding(2) var<storage, read> cellv: array<vec2u>;

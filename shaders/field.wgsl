@@ -1,11 +1,14 @@
 // The scene as one continuous solid field (group 0), for everything the engine does with it.
-struct Fld { org: vec4i, dim: vec4u, cnt: vec4u, amb: vec4f }
+struct Fld { org: vec4i, dim: vec4u, cnt: vec4u, amb: vec4f, more: vec4u } // more: how many living things, tufts of leaves, panes
 @group(0) @binding(0) var<uniform> fld: Fld;
 @group(0) @binding(1) var<storage, read> prims: array<Prim>;
 @group(0) @binding(2) var<storage, read> cellv: array<vec2u>;
 @group(0) @binding(3) var<storage, read> idx: array<u32>;
 @group(0) @binding(4) var<storage, read> lights: array<Light>;
 @group(0) @binding(5) var<storage, read> waters: array<Water>;
+@group(0) @binding(6) var<storage, read> alive: array<Alive>;
+@group(0) @binding(7) var<storage, read> tufts: array<Alive>;
+@group(0) @binding(8) var<storage, read> panes: array<Pane>;
 const CS = 2.0;
 var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }

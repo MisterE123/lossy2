@@ -1,6 +1,6 @@
 // Splats to picture. 1) every splat as a small solid disc, depth only, set back a little: nothing behind a surface can ever show.
 // 2) the splats that lie on that surface, blended together by their gaussian weights into colour, normal, gloss. 3) light, once per pixel (shade.wgsl).
-struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f }
+struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f, haze: vec4f }
 @group(0) @binding(0) var<uniform> vw: View;
 @group(0) @binding(1) var<storage, read> splats: array<Splat>;
 struct VO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) @interpolate(flat) i: u32, @location(2) dist: f32 }

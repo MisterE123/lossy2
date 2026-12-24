@@ -73,13 +73,21 @@ impl Prim {
 /// kind 0 point (radius = size of the glowing thing), 1 spot (dir, cos of outer angle), 2 daylight shaft (parallel light through a hole: radius of the hole)
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct Light { pub pos: Vec3, pub radius: f32, pub color: Vec3, pub kind: u32, pub dir: Vec3, pub cone: f32, pub reach: f32, pub flicker: f32, pub seed: u32, pub _p: u32 }
-impl Light { /// colour in linear light, watts-ish: a 40 W bulb is about (6,3.6,1.8)
+impl Light { /// parallel light from the sky: direction it travels, how blurred its edge is (0.01 clear sun, 0.1 veiled), what falls on a surface square to it
+    pub fn sun(dir: Vec3, blur: f32, color: Vec3) -> Self { Light { kind: 3, dir: dir.normalize(), ..Self::point(Vec3::ZERO, blur, color) } }
+    /// colour in linear light, watts-ish: a 40 W bulb is about (6,3.6,1.8)
     pub fn point(pos: Vec3, radius: f32, color: Vec3) -> Self { Light { pos, radius, color, kind: 0, dir: Vec3::NEG_Y, cone: -1.0, reach: 25.0, flicker: 0.0, seed: 0, _p: 0 } }
     pub fn spot(pos: Vec3, dir: Vec3, cone_deg: f32, radius: f32, color: Vec3) -> Self { Light { kind: 1, dir: dir.normalize(), cone: cone_deg.to_radians().cos(), ..Self::point(pos, radius, color) } }
 }
 /// a level surface of water inside a box; the solid world cuts its real outline
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct Water { pub lo: Vec3, pub level: f32, pub hi: Vec3, pub murk: f32, pub tint: Vec3, pub flow: f32 }
+/// a living or streaming thing made of `count` soft splats that scene_alive() places anew every frame, or (in `tufts`) of leaves placed by scene_leaf(). size = how far its splats may reach from pos (used to leave out what is not in view). For tufts par.w = distance to which all leaves are drawn
+#[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Alive { pub pos: Vec3, pub kind: u32, pub size: Vec3, pub count: u32, pub color: Vec3, pub seed: u32, pub par: Vec4 }
+/// a flat sheet of glass: centre, two half axes at right angles; what lies behind it is seen through `murk` per metre of water coloured `tint`, which itself shines with `glow`; dirt 0..1
+#[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Pane { pub c: Vec3, pub murk: f32, pub x: Vec3, pub dirt: f32, pub y: Vec3, pub glow: f32, pub tint: Vec3, pub kind: f32 }
 /// something that can be heard, read or found
 #[derive(Clone, Debug)] pub struct Sound { pub pos: Vec3, pub kind: &'static str, pub gain: f32, pub seed: u32 }
 #[derive(Clone, Debug)] pub struct Note { pub pos: Vec3, pub title: String, pub text: String }
@@ -87,13 +95,13 @@ pub struct Water { pub lo: Vec3, pub level: f32, pub hi: Vec3, pub murk: f32, pu
 #[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
-#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub sounds: Vec<Sound>, pub notes: Vec<Note> }
+#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note> }
 impl Plan {
     pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
         self.prims.retain(|p| a.hits(p.lo, p.hi)); for p in &mut self.prims { p.id = hash_prim(p); } self.prims.sort_by_key(|p| ((p.layer as u64) << 32) | p.id as u64); self.prims.dedup_by_key(|p| ((p.layer as u64) << 32) | p.id as u64);
-        self.lights.retain(|l| a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.waters.retain(|w| a.hits(w.lo, w.hi));
+        self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.waters.retain(|w| a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
     }
 }
 fn hash_prim(p: &Prim) -> u32 { hash(&[p.kind, p.pos.x.to_bits(), p.pos.y.to_bits(), p.pos.z.to_bits(), p.size.x.to_bits(), p.size.y.to_bits(), p.size.z.to_bits(), p.rot.x.to_bits(), p.rot.y.to_bits(), p.rot.z.to_bits(), p.mat, p.op, p.round.to_bits(), p.seed]) }

@@ -29,6 +29,13 @@ fn cells(p: vec3f) -> vec3f {
   return vec3f(sqrt(d1), e, cp(c1 + vec3f(31.0, 5.0, 2.0)).x);
 }
 fn warp(p: vec3f, f: f32, a: f32) -> vec3f { return p + a * vec3f(gn(p * f), gn(p * f + vec3f(31.7, 0.0, 0.0)), gn(p * f + vec3f(0.0, 47.3, 0.0))); }
+// ---- things that are not solid. count = how many splats one of them has; size, color, par, seed: the scene's own
+struct Alive { pos: vec3f, kind: u32, size: vec3f, count: u32, color: vec3f, seed: u32, par: vec4f }
+// one soft splat: centre, two half axes (b = 0: a round one facing the eye, radius |a|), its own light, what it throws back of the torch and of `sky` (light falling on it), density, cover (0 only adds light, 1 hides what is behind)
+struct Soft { p: vec3f, a: vec3f, b: vec3f, glow: vec3f, body: vec3f, sky: vec3f, alpha: f32, cover: f32 }
+// one leaf or blade: centre, half width, half length, normal, colour, gloss, how much light comes through it, how open to the sky it is (0..1)
+struct Leaf { p: vec3f, a: vec3f, b: vec3f, n: vec3f, alb: vec3f, rough: f32, thru: f32, open: f32 }
+struct Pane { c: vec4f, x: vec4f, y: vec4f, tint: vec4f }
 // ---- a surface as the light finds it
 struct Mat { albedo: vec3f, rough: f32, metal: f32, wet: f32, glow: vec3f, sss: f32 }
 fn mat0(c: vec3f, r: f32) -> Mat { return Mat(c, r, 0.0, 0.0, vec3f(0.0), 0.0); }
