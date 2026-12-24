@@ -125,9 +125,9 @@ struct Hall { buf: Vec<f32>, mask: usize, cap: usize, at: usize, len: [f32; LINE
 impl Hall {
     fn new(sr: f32) -> Hall { let cap = ((sr * 0.30) as usize).next_power_of_two(); let mut h = Hall { buf: vec![0.0; cap * LINES], mask: cap - 1, cap, at: 0, len: [100.0; LINES], lo: [0.0; LINES], hi: [0.0; LINES], g: [[0.0; 3]; LINES], out: 0.0, out_t: 0.0, room: Room { path: 3.0, rt: [0.3; 3], level: 0.0 }, in_g: 0.0, in_t: 0.0, wave: 0.0, al: pole(260.0, sr), ah: pole(3800.0, sr), pre: [[0.0; 1024]; 2], pat: 0, sway: [(2.0, 0.0); LINES / 2] }; h.build(3.0, sr); h }
     fn build(&mut self, path: f32, sr: f32) { self.room.path = path; let m = (path / C * sr).clamp(sr * 0.0032, self.cap as f32 * 0.52); for i in 0..LINES { let u = (i as f32 + 0.5) / LINES as f32; let j = ((i as f32 * 12.9898).sin() * 43758.547).fract().abs(); let l = m * (0.38 * (1.0 - u) + u * 1.75 + 0.09 * (j - 0.5)) * 0.94; self.len[i] = l.floor(); if i > 0 && self.len[i] <= self.len[i - 1] { self.len[i] = self.len[i - 1] + 3.0; } self.len[i] = self.len[i].min(self.cap as f32 - 8.0); } }
-    fn tune(&mut self, r: &Room, sr: f32) { let path = self.room.path; self.room = *r; self.room.path = path; let mean = self.len.iter().sum::<f32>() / LINES as f32; for i in 0..LINES { for b in 0..3 { self.g[i][b] = 10f32.powf(-3.0 * self.len[i] / (r.rt[b].clamp(0.05, 14.0) * sr)); } }
+    fn tune(&mut self, r: &Room, sr: f32) { let path = self.room.path; self.room = *r; self.room.path = path; let mean = self.len.iter().sum::<f32>() / LINES as f32; for i in 0..LINES { for b in 0..3 { self.g[i][b] = 10f32.powf(-3.0 * self.len[i] / (r.rt[b].clamp(0.05, 14.0) * 1.16 * sr)); } }
         // each turn through the lines gives back half of what is in them to each ear; the sum of all turns is made to be level^2
-        let t = r.rt[1].clamp(0.05, 14.0); let sum = 0.5 * t * sr / (13.8155 * mean); let want = r.level / (sum + 0.5).sqrt(); self.out_t = want; }
+        let t = r.rt[1].clamp(0.05, 14.0); let sum = 0.5 * t * sr / (13.8155 * mean); let want = r.level * 1.4 / (sum + 0.5).sqrt(); self.out_t = want; }
     #[inline] fn go(&mut self, x: f32) -> (f32, f32) {
         self.in_g += (self.in_t - self.in_g) * 0.0004; self.out += (self.out_t - self.out) * 0.0003; let mut x = x * self.in_g; for (k, n) in [(0usize, 211usize), (1, 487)] { let i = (self.pat + 1024 - n) & 1023; let d = self.pre[k][i]; let v = x - 0.6 * d; self.pre[k][self.pat] = v; x = d + 0.6 * v; } self.pat = (self.pat + 1) & 1023;
         let mut v = [0.0f32; LINES]; for i in 0..LINES { let base = i * self.cap; let l = self.len[i]; let y = if i % 2 == 1 { self.sway[i / 2].0 += self.sway[i / 2].1; let f = l - self.sway[i / 2].0; let n = f as usize; let q = f - n as f32; let a = self.buf[base + ((self.at + self.cap - n) & self.mask)]; let b = self.buf[base + ((self.at + self.cap - n - 1) & self.mask)]; a + (b - a) * q } else { self.buf[base + ((self.at + self.cap - l as usize) & self.mask)] };
@@ -142,7 +142,7 @@ pub struct Mixer { ring: Arc<Ring>, pub sr: f32, voices: Vec<Voice>, halls: [Hal
     pub most: f32 }
 impl Mixer {
     pub fn new(ring: Arc<Ring>, sr: f32) -> Mixer { ring.rate.store(sr as u32, Relaxed); Mixer { ring, sr, voices: (0..VOICES).map(|_| Voice::new()).collect(), halls: [Hall::new(sr), Hall::new(sr)], live: 0, wait: 0.0, taps: [TapS::default(); TAPS], early: vec![0.0; ((sr * 0.45) as usize).next_power_of_two()], eat: 0, eye: Vec3::ZERO, look: Quat::IDENTITY, eye_t: Vec3::ZERO, look_t: Quat::IDENTITY, still: [0.0, 900.0, 0.0, 900.0], dice: Dice(0x1234567), sn: [0.0; 6], loud: 0.0, loud_t: 1.0, hold: [0.0; 512], hat: 0, peak: 0.0, duck: 1.0, buf: [[0.0; 2]; B], used: B, dc: [0.0; 4], most: 0.0 } }
-    pub fn retune(&mut self, sr: f32) { if sr != self.sr { *self = Mixer::new(self.ring.clone(), sr); } }
+    #[cfg_attr(not(windows), allow(dead_code))] pub fn retune(&mut self, sr: f32) { if sr != self.sr { *self = Mixer::new(self.ring.clone(), sr); } }
     fn hear(&mut self, m: Msg) { match m {
         Msg::Start(i, s, p, at) => { let sr = self.sr; if let Some(v) = self.voices.get_mut(i as usize) { v.start(s, p, at, sr); } }
         Msg::Move(i, at) => if let Some(v) = self.voices.get_mut(i as usize) { v.goal = at; }, Msg::Hands(i, h) => if let Some(v) = self.voices.get_mut(i as usize) { v.want = h; }, Msg::Stop(i, t) => if let Some(v) = self.voices.get_mut(i as usize) { v.fade = 1.0 / t.max(0.01); },
@@ -180,4 +180,4 @@ impl Mixer {
     #[cfg(test)] pub fn hall_test(sr: f32, room: Room, secs: f32) -> Vec<(f32, f32)> { let mut h = Hall::new(sr); h.build(room.path, sr); h.tune(&room, sr); h.in_g = 1.0; h.in_t = 1.0; h.out = h.out_t; (0..(secs * sr) as usize).map(|i| h.go(if i == 0 { 1.0 } else { 0.0 })).collect() }
 }
 /// very small numbers are slow numbers: tell the processor to call them nothing
-pub fn flush_small() { #[cfg(target_arch = "x86_64")] unsafe { let mut c: u32 = 0; std::arch::asm!("stmxcsr [{0}]", "or dword ptr [{0}], 0x8040", "ldmxcsr [{0}]", in(reg) &mut c); } }
+#[cfg_attr(not(windows), allow(dead_code))] pub fn flush_small() { #[cfg(target_arch = "x86_64")] unsafe { let mut c: u32 = 0; std::arch::asm!("stmxcsr [{0}]", "or dword ptr [{0}], 0x8040", "ldmxcsr [{0}]", in(reg) &mut c); } }
