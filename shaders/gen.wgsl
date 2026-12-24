@@ -16,14 +16,14 @@ fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0
 // first: where is there surface? One point for every small cube the surface passes through, moved a little off the lattice
 @compute @workgroup_size(8, 8, 4) fn voxels(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) l: vec3u) {
   let b = blist[w.x]; let v = vec3f(f32((b & 255u) * 8u + l.x), f32(((b >> 8u) & 255u) * 8u + l.y), f32(((b >> 16u) & 255u) * 8u + l.z + w.y * 4u)); let D = ch.delta; let c = ch.lo + (v + 0.5) * D;
-  let d = dist(c); if (abs(d) > D * 1.2) { return; } gather(c, 0.05 + D * 3.5); let n = gradc(c, D * 0.5); var p = c - n * d; let r = h33(c * 977.0 / max(D, 0.001) + vec3f(3.0)); let m = tb(n);
+  let d = dist(c); if (abs(d) > D * 1.2) { return; } gather(c, 0.05 + REACH_ + D * 3.5); let n = gradc(c, D * 0.5); var p = c - n * d; let r = h33(c * 977.0 / max(D, 0.001) + vec3f(3.0)); let m = tb(n);
   for (var i = 0; i < 2; i++) { p -= n * dist(p); if (i == 0) { let q = (p - ch.lo) / D - v; if (any(q < vec3f(0.0)) || any(q >= vec3f(1.0))) { return; } p += (m[0] * (r.x - 0.5) + m[1] * (r.y - 0.5)) * D * 0.6; } }
   let at = atomicAdd(&ctr.splats, 1u); if (at < ch.cap) { outs[at] = Splat(p, octE(n), 0u, 0u, 0u, 0u); }
 }
 @compute @workgroup_size(1) fn prep2() { args[0] = (min(atomicLoad(&ctr.splats), ch.cap) + 63u) / 64u; args[1] = 1u; args[2] = 1u; }
 // then: what is it like there?
 @compute @workgroup_size(64) fn dress(@builtin(global_invocation_id) g: vec3u) {
-  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; gather(c, 0.85 + D * 2.0);
+  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; gather(c, 0.85 + REACH_ + D * 2.0);
   // everything there is to learn round this point, in one loop with one question in it
   var n = vec3f(1e-9); var fnn = vec3f(1e-9); var p = c; var m = mat3x3f(); var h0 = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); var lap = 0.0; var sky = 0.0; var ao = 1.0; var ak = 1.0; let e1 = max(D, 0.02); let e2 = max(D * 0.5, 0.0009); let b = max(0.045, D);
   for (var i = 0; i < 20; i++) { var q = c; var o = 0.0; var fineq = false;

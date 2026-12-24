@@ -259,3 +259,4 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   if (h.mat == 109u && ng.y > 0.5 && (h.seed & 1u) == 1u) { m.albedo = mix(m.albedo, srgb(vec3f(0.40, 0.33, 0.25)), 0.5); }
   return m;
 }
+const REACH_: f32 = 0.05; // how far the broad relief may set a surface back outside the box of its solid
