@@ -188,6 +188,7 @@ fn plants(seed: u32, a: &Aabb, o: &mut Plan, th: &[Thing], ls: &[Line]) {
 }
 
 impl Scene for Meadow {
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { GROUND | MOWN | MASS | APPLE => Ground::Grass, ROCK => Ground::Rock, BARK | RAIL | POLE | PAINT => Ground::Wood, MASON => Ground::Brick, CLOTH | QUILT => Ground::Carpet, BRASS | IRON | ENAMEL => Ground::Plate, CHINA => Ground::Tile, _ => Ground::Grass } }
     fn id(&self) -> &'static str { "meadow" } fn title(&self) -> &'static str { "The High Meadow" } fn shader(&self) -> &'static str { "meadow.wgsl" }
     fn env(&self) -> Env { Env { solid: false, fog: Vec3::ONE, fog_density: 0.038, haze: Vec3::splat(1.0), torch_power: 3.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let ls = lines(seed, &Aabb::around(Vec3::ZERO, vec3(140.0, 1.0, 140.0))); let mut b = (1e9f32, Vec3::ZERO, Vec3::X); for l in ls.iter().filter(|l| l.way == Way::Worm && l.bad < 0.35) { for k in 3..l.pts.len().saturating_sub(12) { let (p, d) = (l.pts[k], (l.pts[k + 6] - l.pts[k]).normalize()); let s = d.cross(Vec3::Y); for e in [-1.0, 1.0] { let q = p + s * e * 2.3; let bad: f32 = (0..9).map(|i| l.bad + 0.75 * gn(vec3((k + i) as f32 * 0.17, l.key as f32 % 900.0 + 0.5, 0.5))).fold(-1.0, f32::max); let v = trail(q.x, q.z).min(2.0) * 20.0 + bad.max(0.25) * 200.0 + q.length() * 0.3 + if land(q.x, q.z).1 < 2.4 { 999.0 } else { 0.0 }; if v < b.0 { b = (v, q, (d * 1.0 - s * e * 0.12).normalize()); } } } } (on(b.1, 1.62), (-b.2.x).atan2(-b.2.z)) }

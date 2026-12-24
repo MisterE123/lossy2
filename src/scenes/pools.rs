@@ -321,6 +321,8 @@ impl Pools { fn find(&self, seed: u32, at: Vec3, reach: f32) -> Vec<Room> { let 
 /// standing just inside the way into a room, looking at its middle
 fn stand(w: &Room, i: usize) -> Option<(Vec3, f32)> { let e = w.exits.get(i % w.exits.len().max(1))?; let p = e.wall - e.out * (e.ext + 0.35); let t = w.c - p; let t = (t.normalize_or(-e.out) - e.out * 0.6).normalize(); Some((vec3(p.x, e.lev + 1.62, p.z), (-t.x).atan2(-t.z))) }
 impl Scene for Pools {
+    fn hums(&self, m: u32) -> bool { m == OPAL }
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { PLASTER => Ground::Plaster, STEEL | BRASS => Ground::Plate, GRATE => Ground::Grating, WOOD => Ground::Wood, CLOTH => Ground::Cloth, RUBBER | PLASTIC | SLIDE | BUOY => Ground::Rubber, _ => Ground::Tile } }
     fn id(&self) -> &'static str { "pools" } fn title(&self) -> &'static str { "Poolrooms" } fn shader(&self) -> &'static str { "pools.wgsl" }
     // everything is lit at a tenth of true daylight: bounced light is cut off at a fixed brightness by the engine, and these rooms live on it
     fn env(&self) -> Env { Env { solid: false, fog: vec3(0.9, 1.0, 1.0), fog_density: 0.0035, haze: Vec3::splat(1.0), torch: vec3(1.0, 0.96, 0.90), torch_power: 0.30, ..Env::default() } }

@@ -1,4 +1,4 @@
-use crate::plan::*;
+use crate::plan::*; pub use crate::sound::Ground;
 /// The air, the dark, the torch.
 #[derive(Clone, Copy)] pub struct Env { /// the world begins as solid rock and is hollowed out (true), or begins as open air (false)
     pub solid: bool, /// light where no surface is hit (sky), and a whisper of light in the last bounce
@@ -19,6 +19,10 @@ pub trait Scene: Send + Sync {
     fn shader(&self) -> &'static str;
     /// (engine) solids, toolbox and scene as one text
     fn source(&self) -> String { with_defaults([crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), crate::gpu::shader(self.shader())].join("\n")) }
+    /// (sound) what a material is to the foot and the ear; p = where
+    fn ground(&self, _mat: u32, _p: Vec3) -> Ground { Ground::Rock }
+    /// (sound) a lamp's own material, where lamps hum
+    fn hums(&self, _mat: u32) -> bool { false }
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }

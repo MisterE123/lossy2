@@ -1,4 +1,4 @@
-mod engine; mod gpu; mod grid; mod plan; mod play; mod scenes; mod sdf; mod trace;
+mod engine; mod gpu; mod grid; mod plan; mod play; mod scenes; mod sdf; mod sound; mod trace;
 use plan::*;
 fn main() {
     env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.to_string_lossy().to_lowercase().contains("lab")).unwrap_or(false) { "lab" } else { "play" }.into());
@@ -16,6 +16,8 @@ fn main() {
         // the splats themselves, from the same viewpoints
         "splat" => { let inst = wgpu::Instance::default(); let (g, _) = gpu::Gpu::new(&inst, None); println!("{} on {}", s.title(), g.name); let mut q = if get("quality").as_deref() == Some("low") { engine::Quality::LOW } else { engine::Quality::HIGH }; q.delta = num("delta", q.delta * 1000.0) / 1000.0; q.reach = num("lod", q.reach); let vs: Vec<(String, Vec3, f32, f32)> = match get("view") { Some(v) => s.views(seed).into_iter().filter(|q| v == "all" || v.split(',').any(|n| n == q.0)).collect(), None => vec![("".into(), pos, num("yaw", sy), num("pitch", 0.0))] };
             let mut e = match engine::Engine::new(std::sync::Arc::new(g), s.into(), seed, q, wgpu::TextureFormat::Rgba8Unorm) { Ok(e) => e, Err(e) => { eprintln!("{e}"); std::process::exit(1) } }; for (n, eye, yaw, pitch) in vs { let (w, h) = (num("w", 640.0) as u32, num("h", 360.0) as u32); let p = e.still(&engine::Cam { eye, yaw, pitch, fov: num("fov", 62.0), torch: num("torch", 1.0), arm: 1.0, turn: glam::Quat::IDENTITY }, w, h); let f = if n.is_empty() { out.clone() } else { out.replace(".png", &format!("-{n}.png")) }; trace::save(&f, w, h, &p); println!("{f}"); } }
+        "touch" => sound::touch(&get("out").unwrap_or("/tmp/touch.wav".into())),
+        "hear" => sound::hear(&*s, seed, match get("view").and_then(|v| s.views(seed).into_iter().find(|q| q.0 == v)) { Some(q) => (q.1, q.2), None => (pos, num("yaw", sy)) }, num("secs", 30.0), &get("out").unwrap_or(format!("/tmp/{id}.wav")), &get),
         "map" => { let n = num("px", 900.0) as u32; trace::save(&out, n, n, &trace::map(&*s, seed, pos, num("size", 80.0), n, get("cut").as_deref() == Some("z"))); println!("{out}"); }
         "views" => for (n, p, y, t) in s.views(seed) { println!("{n} {:.1},{:.1},{:.1} yaw {y:.2} pitch {t:.2}", p.x, p.y, p.z); },
         "stats" => { let t = std::time::Instant::now(); let b = Aabb::around(pos, vec3(40.0, 24.0, 40.0)); let p = trace::plan(&*s, seed, &b); let g = grid::Grid::build(&p.prims, &b); let far = Aabb::around(pos + vec3(500.0, 0.0, -700.0), vec3(40.0, 24.0, 40.0)); let q = trace::plan(&*s, seed, &far); // the same place must be the same however it is asked for

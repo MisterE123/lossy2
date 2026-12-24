@@ -136,6 +136,7 @@ fn net(seed: u32, a: &Aabb) -> Net {
     Net { rows, feats }
 }
 impl Scene for Lot {
+    fn ground(&self, m: u32, _: Vec3) -> crate::sound::Ground { match m { CAR | POLE | TROL | IRON | PANEL | ALU => crate::sound::Ground::Plate, GRATE => crate::sound::Ground::Grating, PAPER | CLOTH => crate::sound::Ground::Cloth, WOOD => crate::sound::Ground::Wood, RUBBER | PLAST => crate::sound::Ground::Rubber, LIT => crate::sound::Ground::Glass, _ => crate::sound::Ground::Concrete } }
     fn id(&self) -> &'static str { "lot" } fn title(&self) -> &'static str { "The Lot" } fn shader(&self) -> &'static str { "lot.wgsl" }
     fn source(&self) -> String { let mut t = String::from("var<private> K: array<f32, 23>;\nfn carset(t: u32) { switch (t) {\n"); for (i, c) in CARS.iter().enumerate() { let v: Vec<String> = c.iter().map(|x| format!("{x:.4}")).collect(); t += &format!("{} {{ K = array<f32, 23>({}); }}\n", if i == 0 { "default:".into() } else { format!("case {i}u:") }, v.join(", ")); } t += "} }\n"; for (i, n) in COLS.iter().enumerate() { t += &format!("const K_{n} = {i}u;\n"); } with_defaults([crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), t, crate::gpu::shader("lot.wgsl")].join("\n")) }
     fn env(&self) -> Env { Env { solid: false, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.030, haze: Vec3::splat(0.02), torch_power: 1.8, ..Env::default() } }

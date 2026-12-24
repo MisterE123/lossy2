@@ -418,6 +418,7 @@ impl Dark {
     fn seen(seed: u32, c: Vec3, r: f32) -> Vec<(&'static str, Vec3, f32, f32)> { let mut o = Plan::default(); let mut m = Self::make(seed, &Aabb::around(c, vec3(r, 20.0, r)), &mut o); m.sort_by(|x, y| x.1.distance(c).total_cmp(&y.1.distance(c)).then(x.0.cmp(y.0))); m }
 }
 impl Scene for Dark {
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { 1..=99 => match m & 15 { TILED => Ground::Tile, BRICK => Ground::Brick, _ => Ground::Wood }, IRON | BRASS | PIPE | SPRINGS => Ground::Plate, SHEET | CURTAIN | TICKING | COAT | BUNDLE | LEATHER | NEWS => Ground::Cloth, CARPET => Ground::Carpet, CERAMIC | GLASS | MIRROR | MARBLE => Ground::Tile, RUBBLE => Ground::Gravel, _ => Ground::Wood } }
     fn id(&self) -> &'static str { "dark" } fn title(&self) -> &'static str { "Rooms of Darkness" } fn shader(&self) -> &'static str { "dark.wgsl" }
     fn env(&self) -> Env { Env { ambient: 0.0008, fog: vec3(1.0, 0.90, 0.76), fog_density: 0.007, torch: vec3(1.0, 0.86, 0.68), torch_power: 15.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); v.first().map(|q| (q.1, q.2)).unwrap_or((vec3(0.0, 1.62, 0.0), 0.0)) }

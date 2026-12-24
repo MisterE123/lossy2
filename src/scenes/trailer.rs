@@ -116,6 +116,7 @@ impl R { fn dir_(&self) -> Vec3 { self.0.borrow_mut().dir2() } }
 
 pub struct Trailer;
 impl Scene for Trailer {
+    fn ground(&self, m: u32, _: Vec3) -> crate::sound::Ground { match m { EARTH => crate::sound::Ground::Grass, FLOORM => crate::sound::Ground::Lino, DECK | PLANK | WOODP => crate::sound::Ground::Wood, WALLM | ROOFM | SKIRT | VAN | WHITE => crate::sound::Ground::Plate, LAUNDRY => crate::sound::Ground::Cloth, BURROW => crate::sound::Ground::Silt, CAR | POLE | IRON | ALU | PANEL => crate::sound::Ground::Plate, CLOTH => crate::sound::Ground::Carpet, WOOD => crate::sound::Ground::Wood, RUBBER | PLAST => crate::sound::Ground::Rubber, _ => crate::sound::Ground::Concrete } }
     fn id(&self) -> &'static str { "trailer" } fn title(&self) -> &'static str { "The Park" } fn shader(&self) -> &'static str { "trailer.wgsl" }
     fn source(&self) -> String { let t = Lot.source(); let a = t.find("var<private> K:").unwrap(); let b = t.find("//shared>").unwrap(); with_defaults([&t[..a], &t[a..b], &crate::gpu::shader("trailer.wgsl")].join("\n")) }
     fn env(&self) -> Env { Env { solid: false, fog: vec3(0.93, 0.96, 1.0), fog_density: 0.012, haze: Vec3::splat(0.05), torch_power: 2.2, ..Env::default() } }
