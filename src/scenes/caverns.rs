@@ -39,8 +39,9 @@ struct Feat { key: u32, what: What, body: Plan, lo: Vec3, hi: Vec3 }
 type Tile = Vec<Arc<Feat>>;
 const TILE: f32 = 96.0;
 
-/// The distance to a flattened solid is given short, so its melting reaches further than its box says; the engine leaves out what is beyond the box, and a floor would tear there. So the box is made to fit.
-fn roomy(p: Prim) -> Prim { p } // done by Prim::fit now
+/// The relief of the beds (rock()) sets the wall back into the rock by up to a third of a metre: beyond the box of the solid that was hewn out. Close to, the engine asks only solids whose box is within a few centimetres,
+/// finds none, and leaves a ragged hole. So the boxes of all that carries relief are made wider by as much.
+fn roomy(mut p: Prim) -> Prim { if p.op != Op::Paint as u32 && p.layer < L_FILL && matches!(p.mat, LIME | SKIN | SHAFT | FOSSIL | GYPR | MARB | LAVA | ICE) && !p.lo.is_nan() && p.id == 0 { p.lo -= 0.36; p.hi += 0.36; p.id = 1; } p }
 fn flat(v: Vec3) -> Vec3 { vec3(v.x, 0.0, v.z) }
 fn yawq(a: f32) -> Quat { Quat::from_rotation_y(a) }
 fn facing(d: Vec3) -> f32 { d.x.atan2(d.z) } // yaw that turns local +z to d
