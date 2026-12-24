@@ -24,7 +24,7 @@ fn fbm(p0: Vec3, oct: i32) -> f32 { let (mut p, mut a, mut s) = (p0, 0.5, 0.0); 
 /// height of the old water table: the whole cave drapes over it
 fn table(p: Vec3) -> f32 { 9.0 * gn(vec3(p.x / 210.0, 0.5, p.z / 210.0)) }
 fn rock(p: Vec3) -> f32 { 0.20 * fbm(p * 0.62, 3) + strata::shape(p) + 0.045 * gn(rot3(p) * 2.9) + 0.020 * gn(p * 6.3) }
-fn macro_of(q: &Prim, p: Vec3) -> f32 { match q.mat { WORN if q.par.y == 0.5 => { let k = (((p.y - q.par.w).abs() - 0.10) / 0.7).clamp(0.0, 1.0); 1.2 * rock(p) * k * k * (3.0 - 2.0 * k) } LIME | SKIN | SHAFT | FOSSIL | GYPR | MARB => rock(p), LAVA | ICE if q.par.y < 0.5 => 0.3 * rock(p), _ => 0.0 } }
+fn macro_of(q: &Prim, p: Vec3) -> f32 { match q.mat { WORN if q.par.y == 0.5 => { let k = (((p.y - q.par.w).abs() - 0.10) / 0.7).clamp(0.0, 1.0); 1.2 * rock(p) * k * k * (3.0 - 2.0 * k) } LIME | SKIN | SHAFT | FOSSIL | GYPR | MARB => rock(p), LAVA | ICE if q.par.y < 0.5 => (1.0 - 0.7 * q.par.w.clamp(0.0, 1.0)) * rock(p), _ => 0.0 } }
 
 /// bodies near a place, for casting rays at
 struct Field { ps: Vec<Prim> }
