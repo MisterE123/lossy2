@@ -30,12 +30,12 @@ MAT={
  15:[(150,150,150,0,0),(90,90,90,0,1),(210,210,210,0,0),(60,60,60,0,1),(30,30,30,0,0),(30,30,30,9,1)],
 }
 def table(name,D):
-    rows=[];first=[0]*24;cnt=[0]*24
+    rows=[];first=[0]*32;cnt=[0]*32
     for m,l in D.items():
         first[m]=len(rows);cnt[m]=len(l)
         rows+=['vec4f(%s, %s, %s, %s)'%tuple(repr(float(v)) for v in (a,b,c,o+100*k)) for a,b,c,o,k in l]
     s='const %s_T = array<vec4f, %d>(%s);\n'%(name,len(rows),', '.join(rows))
-    s+='const %s_I = array<vec2u, 24>(%s);\n'%(name,', '.join('vec2u(%du, %du)'%(a,b) for a,b in zip(first,cnt)))
+    s+='const %s_I = array<vec2u, 32>(%s);\n'%(name,', '.join('vec2u(%du, %du)'%(a,b) for a,b in zip(first,cnt)))
     return s
 src=open(ROOT+'/shaders/caverns.src.wgsl').read()
 open(ROOT+'/shaders/caverns.wgsl','w').write(src.replace('//TABLES//',table('MIC',MIC)+table('MAT',MAT)))
