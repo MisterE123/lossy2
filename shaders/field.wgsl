@@ -42,3 +42,10 @@ fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { var g = vec3f(1e-9); for (var i 
 // how the surface bends round p: > 0 on a corner that sticks out, < 0 in a hollow
 fn bend(p: vec3f, t: vec3f, u: vec3f, b: f32) -> f32 { var s = 0.0; for (var i = 0; i < 5; i++) { var o = vec3f(0.0); var w = -4.0; if (i > 0) { w = 1.0; o = select(t, u, i > 2) * select(1.0, -1.0, (i & 1) == 0); } s += w * dist(p + o * b); } return s / (b * 2.0); }
 fn vis(o: vec3f, l: vec3f, n: i32) -> f32 { let v = l - o; let L = length(v); let d = v / L; var t = 0.015; for (var i = 0; i < n; i++) { let s = dist(o + d * t); if (s < 0.001) { return 0.0; } t += clamp(s * 0.9, 0.008, 1.2); if (t > L - 0.02) { return 1.0; } } return 0.0; }
+// the lamps that can reach this place: where their numbers stand in idx, and how many (a coarse index behind the one of the solids)
+fn lampsAt(p: vec3f) -> vec2u { if (fld.org.w == 0) { return vec2u(0u); } let lo = fld.org.xyz >> vec3u(2u); let n = ((fld.org.xyz + vec3i(fld.dim.xyz) - 1) >> vec3u(2u)) - lo + 1; let c = vec3i(floor(p / 8.0)) - lo; if (any(c < vec3i(0)) || any(c >= n)) { return vec2u(0u); } return cellv[fld.org.w + c.x + n.x * (c.y + n.y * c.z)]; }
+@group(0) @binding(9) var arts: texture_2d_array<f32>;
+var<private> FOOT_: f32 = 0.004; // how much of the world one question stands for just now (metres)
+// a real painting: which one, where on it (0,0 top left), how high it hangs in metres. Linear light.
+fn art(layer: u32, uv: vec2f, high: f32) -> vec3f { let top = i32(textureNumLevels(arts)) - 1; let full = f32(textureDimensions(arts, 0).y); let m = clamp(i32(log2(max(FOOT_ * full / max(high, 0.05), 1.0)) + 0.3), 0, top); let n = vec2i(textureDimensions(arts, m)); let q = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(n) - 0.5; let a = vec2i(floor(q)); let f = q - floor(q); let l = i32(layer % textureNumLayers(arts)); var c = vec3f(0.0);
+  for (var i = 0; i < 4; i++) { let o = vec2i(i & 1, i >> 1u); let w = mix(1.0 - f, f, vec2f(o)); let v = textureLoad(arts, clamp(a + o, vec2i(0), n - 1), l, m).rgb; c += v * v * w.x * w.y; } return pow(c, vec3f(1.1)); }
