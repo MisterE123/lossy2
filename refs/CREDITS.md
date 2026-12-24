@@ -75,3 +75,6 @@ Small previews in search lists only, scene page not opened, so licence not read:
 - "Oil platform", Wikipedia, https://en.wikipedia.org/wiki/Oil_platform : kinds of platform, jackets, concrete shafts, jack-ups with three lattice legs, quarters platforms joined by bridges (text, CC BY-SA)
 - "Oil platform P-51 (Brazil).jpg" and "Oil platform in the North SeaPros.jpg", Wikimedia Commons: seen as small search pictures only (silhouettes, density of pipes); author and licence stand on the file pages and were not read
 - refs/oil_rig.md: sizes and colours of rust, aged yellow and grey deck paint
+
+## Night Aquarium scene
+Built from refs/aquarium.md (its sources are listed above) and from general knowledge of the anatomy of Aurelia, Chrysaora, Periphylla, Cyanea and comb jellies. No photograph, model or text was copied; label texts are our own.
