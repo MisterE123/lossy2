@@ -81,3 +81,6 @@ Built from refs/aquarium.md (its sources are listed above) and from general know
 
 ## The Lot and The Trailer Park scenes
 Built from refs/lot_fog.md and refs/trailer_park.md (their sources are listed above) and from general knowledge of how cars of the 1970s to 2010s, light poles, car parks and mobile homes are built. Small search pictures of overturned cars were seen for the look of an underside (three news pictures: Liberty Fire District, Post Journal, Cape Gazette; authors and licences not read; nothing copied). All vehicles, homes, signs and number plates are our own designs.
+
+## The Caverns, geology rebuild (24 December)
+No new page, picture or scene was opened for it. Beds, faults, joints, fossils, the ten kinds of cave and the growth of dripstone were written from general knowledge and from refs/caverns.md, whose sources stand above. No single real cave is copied. The proportions of fossils and passages were not checked against a source.
