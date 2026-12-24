@@ -3,7 +3,7 @@
 //! Scale drifts over the land: here the doors suit a child of six, a hundred metres on they suit you.
 use super::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-const GAP: f32 = 4.9;
+const GAP: f32 = 5.25;
 const GROUND: u32 = 1; const PLANK: u32 = 2; const LOG: u32 = 3; const IRON: u32 = 4; const ROPE: u32 = 5; const TYRE: u32 = 6; const PIPE: u32 = 7; const SLIDE: u32 = 8; const SHINGLE: u32 = 9; const NEST: u32 = 10; const STONE: u32 = 11; const SAND: u32 = 12; const POLE: u32 = 13;
 const T_CHIP: u32 = 0; const T_GRASS: u32 = 1; const T_LEAF: u32 = 2; const T_WEED: u32 = 3;
 pub const SUN: Vec3 = Vec3::new(-0.80, -0.30, 0.52);
