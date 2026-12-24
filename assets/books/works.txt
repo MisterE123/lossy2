@@ -1,0 +1,117 @@
+2701|MOBY-DICK/OR/THE WHALE/MELVILLE|Moby-Dick; or, The Whale|Herman Melville|1851
+120|TREASURE/ISLAND//STEVENSON|Treasure Island|Robert Louis Stevenson|1883
+1342|PRIDE/AND/PREJUDICE/AUSTEN|Pride and Prejudice|Jane Austen|1813
+84|FRANKEN-/STEIN//SHELLEY|Frankenstein; or, The Modern Prometheus|Mary Shelley|1818
+345|DRACULA///STOKER|Dracula|Bram Stoker|1897
+1400|GREAT/EXPECT-/ATIONS/DICKENS|Great Expectations|Charles Dickens|1861
+98|A TALE/OF TWO/CITIES/DICKENS|A Tale of Two Cities|Charles Dickens|1859
+1023|BLEAK/HOUSE//DICKENS|Bleak House|Charles Dickens|1853
+766|DAVID/COPPER-/FIELD/DICKENS|David Copperfield|Charles Dickens|1850
+33|THE SCARLET/LETTER//HAWTHORNE|The Scarlet Letter|Nathaniel Hawthorne|1850
+205|WALDEN///THOREAU|Walden; or, Life in the Woods|Henry David Thoreau|1854
+1322|LEAVES/OF/GRASS/WHITMAN|Leaves of Grass|Walt Whitman|1892
+996|DON/QUIXOTE//CERVANTES|The Ingenious Gentleman Don Quixote of La Mancha|Miguel de Cervantes; translated by John Ormsby|1885
+1727|THE/ODYSSEY//HOMER|The Odyssey|Homer; rendered into English prose by Samuel Butler|1900
+2199|THE/ILIAD//HOMER|The Iliad|Homer; rendered into English prose by Samuel Butler|1898
+3600|ESSAYS///MONTAIGNE|Essays of Michel de Montaigne|Michel de Montaigne; translated by Charles Cotton|1877
+2944|ESSAYS///EMERSON|Essays: First Series|Ralph Waldo Emerson|1841
+145|MIDDLE-/MARCH//ELIOT|Middlemarch|George Eliot|1872
+550|SILAS/MARNER//ELIOT|Silas Marner|George Eliot|1861
+1260|JANE/EYRE//BRONTE|Jane Eyre|Charlotte Brontë|1847
+768|WUTHERING/HEIGHTS//BRONTE|Wuthering Heights|Emily Brontë|1847
+599|VANITY/FAIR//THACKERAY|Vanity Fair|William Makepeace Thackeray|1848
+35|THE TIME/MACHINE//WELLS|The Time Machine|H. G. Wells|1895
+36|THE WAR/OF THE/WORLDS/WELLS|The War of the Worlds|H. G. Wells|1898
+2814|DUBLINERS///JOYCE|Dubliners|James Joyce|1914
+1497|THE/REPUBLIC//PLATO|The Republic|Plato; translated by Benjamin Jowett|1888
+2680|MEDITATIONS///AURELIUS|Meditations|Marcus Aurelius; translated by Meric Casaubon|1634
+3207|LEVIATHAN///HOBBES|Leviathan|Thomas Hobbes|1651
+11|ALICE IN/WONDER-/LAND/CARROLL|Alice's Adventures in Wonderland|Lewis Carroll|1865
+829|GULLIVER'S/TRAVELS//SWIFT|Gulliver's Travels|Jonathan Swift|1726
+521|ROBINSON/CRUSOE//DEFOE|The Life and Adventures of Robinson Crusoe|Daniel Defoe|1719
+1079|TRISTRAM/SHANDY//STERNE|The Life and Opinions of Tristram Shandy, Gentleman|Laurence Sterne|1767
+158|EMMA///AUSTEN|Emma|Jane Austen|1815
+105|PERSUASION///AUSTEN|Persuasion|Jane Austen|1818
+421|KIDNAPPED///STEVENSON|Kidnapped|Robert Louis Stevenson|1886
+2226|KIM///KIPLING|Kim|Rudyard Kipling|1901
+5658|LORD JIM///CONRAD|Lord Jim|Joseph Conrad|1900
+219|HEART OF/DARKNESS//CONRAD|Heart of Darkness|Joseph Conrad|1902
+2021|NOSTROMO///CONRAD|Nostromo: A Tale of the Seaboard|Joseph Conrad|1904
+2600|WAR/AND/PEACE/TOLSTOY|War and Peace|Leo Tolstoy; translated by Louise and Aylmer Maude|1923
+1399|ANNA/KARENINA//TOLSTOY|Anna Karenina|Leo Tolstoy; translated by Constance Garnett|1901
+2554|CRIME/AND PUN-/ISHMENT/DOSTOYEVSKY|Crime and Punishment|Fyodor Dostoyevsky; translated by Constance Garnett|1914
+2638|THE/IDIOT//DOSTOYEVSKY|The Idiot|Fyodor Dostoyevsky; translated by Eva Martin|1915
+1081|DEAD/SOULS//GOGOL|Dead Souls|Nikolai Gogol; translated by D. J. Hogarth|1916
+135|LES/MISERABLES//HUGO|Les Misérables|Victor Hugo; translated by Isabel F. Hapgood|1887
+14591|FAUST///GOETHE|Faust|Johann Wolfgang von Goethe; translated by Bayard Taylor|1871
+1004|THE DIVINE/COMEDY//DANTE|The Divine Comedy|Dante Alighieri; translated by Henry Wadsworth Longfellow|1867
+26|PARADISE/LOST//MILTON|Paradise Lost|John Milton|1667
+2383|THE/CANTERBURY/TALES/CHAUCER|The Canterbury Tales, and Other Poems|Geoffrey Chaucer; edited by D. Laing Purves|1870
+1540|THE/TEMPEST//SHAKESPEARE|The Tempest|William Shakespeare|1611
+1524|HAMLET///SHAKESPEARE|Hamlet, Prince of Denmark|William Shakespeare|1601
+1532|KING/LEAR//SHAKESPEARE|King Lear|William Shakespeare|1606
+731|DECLINE/AND FALL/OF ROME/GIBBON|The History of the Decline and Fall of the Roman Empire, Volume I|Edward Gibbon|1776
+1564|LIFE OF/JOHNSON//BOSWELL|The Life of Samuel Johnson, LL.D.|James Boswell|1791
+1228|THE ORIGIN/OF SPECIES//DARWIN|On the Origin of Species|Charles Darwin|1859
+944|THE VOYAGE/OF THE/BEAGLE/DARWIN|The Voyage of the Beagle|Charles Darwin|1839
+12242|POEMS///DICKINSON|Poems by Emily Dickinson, Three Series|Emily Dickinson|1896
+23684|POEMS///KEATS|Poems Published in 1820|John Keats|1820
+2147|TALES///POE|The Works of Edgar Allan Poe, Volume I|Edgar Allan Poe|1850
+209|THE TURN OF/THE SCREW//JAMES|The Turn of the Screw|Henry James|1898
+3623|THE GOLDEN/BOUGH//FRAZER|The Golden Bough|Sir James George Frazer|1922
+132|THE ART OF/WAR//SUN TZU|The Art of War|Sun Tzu; translated by Lionel Giles|1910
+1232|THE PRINCE///MACHIAVELLI|The Prince|Niccolò Machiavelli; translated by W. K. Marriott|1908
+1022|WALKING///THOREAU|Walking|Henry David Thoreau|1862
+394|CRANFORD///GASKELL|Cranford|Elizabeth Gaskell|1853
+583|THE WOMAN/IN WHITE//COLLINS|The Woman in White|Wilkie Collins|1860
+155|THE/MOONSTONE//COLLINS|The Moonstone|Wilkie Collins|1868
+128|ARABIAN/NIGHTS//LANG|The Arabian Nights Entertainments|Selected and edited by Andrew Lang|1898
+12|THROUGH THE/LOOKING-/GLASS/CARROLL|Through the Looking-Glass|Lewis Carroll|1871
+46|A CHRISTMAS/CAROL//DICKENS|A Christmas Carol|Charles Dickens|1843
+289|THE WIND/IN THE/WILLOWS/GRAHAME|The Wind in the Willows|Kenneth Grahame|1908
+2591|HOUSEHOLD/TALES//GRIMM|Grimms' Fairy Tales|Jacob and Wilhelm Grimm; translated by Edgar Taylor and Marian Edwardes|1876
+503|THE BLUE/FAIRY/BOOK/LANG|The Blue Fairy Book|Edited by Andrew Lang|1889
+236|THE JUNGLE/BOOK//KIPLING|The Jungle Book|Rudyard Kipling|1894
+43|DR. JEKYLL/AND/MR. HYDE/STEVENSON|Strange Case of Dr. Jekyll and Mr. Hyde|Robert Louis Stevenson|1886
+308|THREE MEN/IN A BOAT//JEROME|Three Men in a Boat|Jerome K. Jerome|1889
+103|ROUND THE/WORLD IN/EIGHTY DAYS/VERNE|Around the World in Eighty Days|Jules Verne; translated by George Makepeace Towle|1873
+164|TWENTY/THOUSAND/LEAGUES/VERNE|Twenty Thousand Leagues under the Sea|Jules Verne|1872
+5230|THE/INVISIBLE/MAN/WELLS|The Invisible Man|H. G. Wells|1897
+8492|THE KING/IN YELLOW//CHAMBERS|The King in Yellow|Robert W. Chambers|1895
+11438|THE/WILLOWS//BLACKWOOD|The Willows|Algernon Blackwood|1907
+10002|THE HOUSE/ON THE/BORDERLAND/HODGSON|The House on the Borderland|William Hope Hodgson|1908
+8486|GHOST/STORIES//M. R. JAMES|Ghost Stories of an Antiquary|M. R. James|1904
+201|FLATLAND///ABBOTT|Flatland: A Romance of Many Dimensions|Edwin A. Abbott|1884
+1952|THE YELLOW/WALL-PAPER//GILMAN|The Yellow Wallpaper|Charlotte Perkins Gilman|1892
+1661|ADVENTURES/OF SHERLOCK/HOLMES/DOYLE|The Adventures of Sherlock Holmes|Arthur Conan Doyle|1892
+215|THE CALL/OF THE WILD//LONDON|The Call of the Wild|Jack London|1903
+376|JOURNAL OF/THE PLAGUE/YEAR/DEFOE|A Journal of the Plague Year|Daniel Defoe|1722
+10136|HOUSEHOLD/MANAGEMENT//BEETON|The Book of Household Management|Mrs. Isabella Beeton|1861
+24518|POPULAR/DELUSIONS//MACKAY|Memoirs of Extraordinary Popular Delusions and the Madness of Crowds|Charles Mackay|1852
+5001|RELATIVITY///EINSTEIN|Relativity: The Special and General Theory|Albert Einstein; translated by Robert W. Lawson|1920
+14474|HISTORY OF/A CANDLE//FARADAY|The Chemical History of a Candle|Michael Faraday|1861
+1408|NATURAL/HISTORY OF/SELBORNE/WHITE|The Natural History of Selborne|Gilbert White|1789
+5199|SOUTH///SHACKLETON|South: The Story of Shackleton's Last Expedition|Sir Ernest Shackleton|1919
+30197|FARTHEST/NORTH//NANSEN|Farthest North, Volume I|Fridtjof Nansen|1897
+14363|THE WORST/JOURNEY//CHERRY|The Worst Journey in the World|Apsley Cherry-Garrard|1922
+6317|SAILING/ALONE//SLOCUM|Sailing Alone Around the World|Joshua Slocum|1900
+683|THE COMPLEAT/ANGLER//WALTON|The Compleat Angler|Izaak Walton|1653
+27378|STORY OF/THE/HEAVENS/BALL|The Story of the Heavens|Sir Robert Stawell Ball|1885
+1887|LIFE OF/THE SPIDER//FABRE|The Life of the Spider|J. Henri Fabre; translated by Alexander Teixeira de Mattos|1912
+785|ON THE/NATURE OF/THINGS/LUCRETIUS|On the Nature of Things|Titus Lucretius Carus; translated by William Ellery Leonard|1916
+14328|CONSOLATION/OF PHILO-/SOPHY/BOETHIUS|The Consolation of Philosophy|Boethius; translated by H. R. James|1897
+2130|UTOPIA///MORE|Utopia|Thomas More; translated by Gilbert Burnet|1684
+5827|PROBLEMS/OF PHILO-/SOPHY/RUSSELL|The Problems of Philosophy|Bertrand Russell|1912
+246|RUBAIYAT///OMAR|The Rubáiyát of Omar Khayyám|Omar Khayyám; translated by Edward FitzGerald|1859
+151|THE ANCIENT/MARINER//COLERIDGE|The Rime of the Ancient Mariner|Samuel Taylor Coleridge|1798
+5720|A SHROPSHIRE/LAD//HOUSMAN|A Shropshire Lad|A. E. Housman|1896
+1934|SONGS OF/INNOCENCE//BLAKE|Songs of Innocence and of Experience|William Blake|1794
+1041|SONNETS///SHAKESPEARE|Shakespeare's Sonnets|William Shakespeare|1609
+769|THE BOOK/OF TEA//OKAKURA|The Book of Tea|Kakuzō Okakura|1906
+1210|KWAIDAN///HEARN|Kwaidan: Stories and Studies of Strange Things|Lafcadio Hearn|1904
+131|PILGRIM'S/PROGRESS//BUNYAN|The Pilgrim's Progress|John Bunyan|1678
+14314|ETIQUETTE///POST|Etiquette|Emily Post|1922
+844|THE IMPORT-/ANCE OF/EARNEST/WILDE|The Importance of Being Earnest|Oscar Wilde|1895
+18857|JOURNEY TO/THE CENTRE/OF EARTH/VERNE|A Journey to the Centre of the Earth|Jules Verne|1871
+2641|A ROOM/WITH/A VIEW/FORSTER|A Room with a View|E. M. Forster|1908
+10636|MARCO/POLO//YULE|The Travels of Marco Polo, Volume I|Marco Polo and Rustichello of Pisa; translated by Henry Yule|1903
