@@ -197,3 +197,4 @@ fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft {
     let lane = floor(r.x * 5.0); let g = h33(vec3f(lane, id, 5.0)); let h = r.y * q.par.x; let X = normalize(cross(SUN, up)); let Z = cross(X, SUN); s.p = q.pos + X * (g.x - 0.5) * 2.2 + Z * (g.y - 0.5) * 2.2 + SUN * (h / SUN.y); s.a = X * (0.06 + 0.20 * g.z) * q.par.y; s.b = SUN * 1.9; s.glow = vec3f(1.0, 0.83, 0.58) * 0.60; s.alpha = 0.034 * q.par.z * sst(0.0, 0.25, r.y) * sst(1.0, 0.8, r.y) * (0.75 + 0.25 * sin(t * 0.13 + g.x * 20.0)); s.cover = 0.0; return s; }
   let w = t * 0.02 + r.x * 6.2832; s.p = q.pos + vec3f((r.x - 0.5) * 16.0 + 1.5 * sin(w), r.y * 2.2, (r.z - 0.5) * 16.0 + 1.5 * cos(w * 0.8)); s.a = vec3f(2.2 + 2.6 * r2.x); s.sky = vec3f(0.115, 0.135, 0.11); s.body = vec3f(0.7); s.alpha = 0.050 * (0.6 + 0.4 * sin(t * 0.05 + r2.y * 6.0)); s.cover = 0.9; return s;
 }
+const REACH_: f32 = 0.05; // how far the broad relief may set a surface back outside the box of its solid

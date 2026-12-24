@@ -27,6 +27,6 @@ pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id
 
 /// what a scene does not say about itself
 pub fn with_defaults(mut t: String) -> String {
-    for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
+    for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), /* how far scene_macro may set a surface back outside the box of the solid it belongs to */ ("const REACH_", "const REACH_: f32 = 0.10;"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
         ("fn scene_alive(", "fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { var s: Soft; return s; }"), ("fn scene_caus(", "fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { return 1.0; }"), ("fn scene_leaf(", "fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf { var s: Leaf; s.n = vec3f(0.0, 1.0, 0.0); return s; }")] { if !t.contains(f) { t += "\n"; t += d; } } t + "\n"
 }
