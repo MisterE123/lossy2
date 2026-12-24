@@ -13,6 +13,9 @@ png = "0.17"
 log = "0.4"
 env_logger = { version = "0.11", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+cpal = { version = "0.17", default-features = false }
+
 [profile.release]
 opt-level = 2
 debug = false

@@ -1,4 +1,4 @@
-use crate::plan::*;
+use crate::plan::*; pub use crate::sound::Ground;
 /// The air, the dark, the torch.
 #[derive(Clone, Copy)] pub struct Env { /// the world begins as solid rock and is hollowed out (true), or begins as open air (false)
     pub solid: bool, /// light where no surface is hit (sky), and a whisper of light in the last bounce
@@ -13,16 +13,22 @@ pub trait Scene: Send + Sync {
     fn spawn(&self, seed: u32) -> (Vec3, f32);
     /// everything whose bounds touch `a`. Called again and again for neighbouring boxes: must give the same solids every time.
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan);
+    /// which way is up at p (one of the six axis directions). Must be the same at the same place whoever asks. The player's body turns when he crosses into a region with another up; give him a quarter-round of more than 1.2 m or a stair there.
+    fn up(&self, _seed: u32, _p: Vec3) -> Vec3 { Vec3::Y }
     /// scene_macro, scene_micro, scene_material: file name in shaders/
     fn shader(&self) -> &'static str;
     /// (engine) solids, toolbox and scene as one text
     fn source(&self) -> String { with_defaults([crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), crate::gpu::shader(self.shader())].join("\n")) }
+    /// (sound) what a material is to the foot and the ear; p = where
+    fn ground(&self, _mat: u32, _p: Vec3) -> Ground { Ground::Rock }
+    /// (sound) a lamp's own material, where lamps hum
+    fn hums(&self, _mat: u32) -> bool { false }
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
-#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod library;
+#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod library;
 // keys 1 to 9 and 0 in the game, in this order; page up and page down go through all of them
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(library::Library), Box::new(proof::Proof), Box::new(sample::Sample)] }
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(library::Library), Box::new(school::School), Box::new(proof::Proof), Box::new(sample::Sample)] }
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself
