@@ -32,13 +32,12 @@ fn bed(p: vec3f) -> vec2f {
 fn isSoot(h: Hit) -> bool { return h.mat == 16u && h.tag.x < 0.5; } // a wick: a thing, not a mark
 fn isRock(m: u32) -> bool { return m == 1u || m == 9u || m == 10u || m == 15u || m == 16u || m == 22u || m == 23u; }
 fn scene_macro(p: vec3f, h: Hit) -> f32 {
-  // a fallen block: never a true plane on it
-  let bk = h.mat == 5u && h.tag.x < 0.5; let dug = h.mat == 21u && h.tag.x == 0.5; if ((!isRock(h.mat) && !bk && !dug) || isSoot(h)) { return 0.0; } let bs = min(min(h.dim.x, min(h.dim.y, h.dim.z)) * 0.22, 0.075);
-  var q = 0.0; var d = 0.0; var o = p * 0.62; var a = 0.10; var ft = vec2f(0.0, 9.0); if (!bk) { ft = fault(p); q = lay(p) + ft.x; }
-  for (var i = select(0, 5, bk); i < 7; i++) { var w = o; if (bk) { w = (p + f32(h.seed % 61u)) * select(6.1, 2.7, i == 5); } else if (i == 0) { w = vec3f(p.x * 0.007, 0.0, p.z * 0.007) + 3.5; } else if (i == 1) { w = p * 0.17; } else if (i == 5) { w = rot3(p) * 2.9; } else if (i == 6) { w = p * 6.3; } else { o = rot3(o) * 2.03 + vec3f(17.1, 3.7, 9.2); }
-    let v = gn(w); if (bk) { d += v * bs * select(0.2, 0.5, i == 5); } else if (i == 0) { q += 4.0 * v; } else if (i == 1) { q += 0.10 * v; } else if (i > 4) { d += v * select(0.020, 0.045, i == 5); } else { d += a * v; a *= 0.5; } }
-  if (!bk) { d += 0.06 * (1.0 - smoothstep(0.0, 0.35, ft.y)) - relief(q) * smoothstep(0.0, 0.45, ft.y); }
-  if (dug) { d *= 1.2 * smoothstep(0.10, 0.80, abs(p.y - h.tag.y)); } // fades out where it meets the floor
+  // only what is hewn out of the living rock is shaped here: where two solids of different macro meet, the field would jump and the surface tear
+  if (!isRock(h.mat) || isSoot(h)) { return 0.0; }
+  var d = 0.0; var o = p * 0.62; var a = 0.10; let ft = fault(p); var q = lay(p) + ft.x;
+  for (var i = 0; i < 7; i++) { var w = o; if (i == 0) { w = vec3f(p.x * 0.007, 0.0, p.z * 0.007) + 3.5; } else if (i == 1) { w = p * 0.17; } else if (i == 5) { w = rot3(p) * 2.9; } else if (i == 6) { w = p * 6.3; } else { o = rot3(o) * 2.03 + vec3f(17.1, 3.7, 9.2); }
+    let v = gn(w); if (i == 0) { q += 4.0 * v; } else if (i == 1) { q += 0.10 * v; } else if (i > 4) { d += v * select(0.020, 0.045, i == 5); } else { d += a * v; a *= 0.5; } }
+  d += 0.06 * (1.0 - smoothstep(0.0, 0.35, ft.y)) - relief(q) * smoothstep(0.0, 0.45, ft.y);
   return d;
 }
 var<private> B: array<f32, 24>; // the layers of the last bank
