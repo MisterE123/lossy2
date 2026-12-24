@@ -7,6 +7,9 @@ struct Bounce { p: vec4f, n: vec4f, c: vec4f }
 @group(1) @binding(4) var gd: texture_2d<f32>;
 @group(1) @binding(5) var shad: texture_depth_2d;
 @group(1) @binding(6) var<storage, read> bnc: array<Bounce>;
+@group(1) @binding(7) var<storage, read> tl: array<u32>;
+var<private> tn: u32; // where this pixel's square keeps its list; 0: no list
+fn noted(i: u32) -> u32 { if (tn > 0u) { return tl[tn + i]; } return nl[i]; }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
 fn beam(q: f32) -> f32 { return exp(-q * q * 90.0) + 0.34 * exp(-pow((q - 0.21) * 13.0, 2.0)) + 0.26 * smoothstep(0.42, 0.25, q) + 0.030 * smoothstep(1.15, 0.4, q); }
 fn torchAt(p: vec3f) -> vec4f { let v = vw.tpos.xyz - p; let r = length(v); let l = v / r; let ax = normalize(vw.fwd.xyz * 8.0 - (vw.tpos.xyz - vw.eye.xyz)); let q = acos(clamp(dot(-l, ax), -1.0, 1.0)); return vec4f(l, vw.torch.w * beam(q) / (r * r + 0.02)); }
@@ -43,7 +46,7 @@ const TRY = 1u;
 // Close to the eye, the short way: the splat's depth is a good first guess, so the surface is found by stepping back and forth along the line of sight, and its fine shape is asked for along the surface only.
 fn closerB(s0: Px, d: vec3f, c: vec2i) -> Px {
   var s = s0; if (!s.ok) { let r = around(c, 0.0); if (r > 1e8) { return s; } s = fetch(nearestPx(c, r), d); s.r = r; s.p = vw.eye.xyz + d * r; } if (s.r > vw.px.w) { return s; }
-  let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); let r0 = s.r; var t = max(s.r - 0.012, 0.03); gather(vw.eye.xyz + d * s.r, 0.11); var far = false; let e = max(r0 * vw.px.z * 1.5, 0.003);
+  let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); let r0 = s.r; var t = max(s.r - 0.012, 0.03); tn = 0u; if (s0.ok && TRY != 4u) { let at = (u32(c.x) / 8u + u32(c.y) / 8u * ((textureDimensions(ga).x + 7u) / 8u)) * 32u; if (tl[at] < 32u) { tn = at + 1u; nn = i32(tl[at]); } } if (tn == 0u) { gather(vw.eye.xyz + d * s.r, 0.11); } var far = false; let e = max(r0 * vw.px.z * 1.5, 0.003);
   var ph = 0; var g = vec3f(0.0); var pt = 0.0; var pv = 0.0; var v0 = 0.0; var hh = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0));
   for (var i = 0; i < 40; i++) { var q = vw.eye.xyz + d * t; if (ph > 0) { q = s.p; q[ph - 1] += e; } let H = map(q); let v = H.d;
     if (ph == 0) { if (abs(v) < 0.0004 + t * 0.0004) { ph = 1; hh = H; v0 = v; if (abs(t - r0) > 0.06) { let z = fetch(nearestPx(c, t), d); if (z.ok) { s = z; } } s.r = t; s.p = q; continue; }
