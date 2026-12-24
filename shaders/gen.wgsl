@@ -42,7 +42,7 @@ fn lamp(p: vec3f, n: vec3f, steps: i32) -> vec3f { var L = vec3f(0.0); for (var 
 @compute @workgroup_size(64) fn bake(@builtin(global_invocation_id) g: vec3u) {
   let i = ch.first + g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let s = outs[i]; let n = octD(s.n); var L = lamp(s.p, n, 48); let N = 4u; var I = vec3f(0.0); let m = tb(n);
   for (var k = 0u; k < N; k++) { let r = h33(s.p * 1931.0 + f32(k) * 7.0); let a = (f32(k) + r.x) * 2.39996; let z = sqrt((f32(k) + r.y) / f32(N)); let d = m * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))); var t = 0.03; var hit = false; for (var j = 0; j < 36; j++) { let e = dist(s.p + d * t); if (e < 0.004 + t * 0.003) { hit = true; break; } t += min(e, 1.2); if (t > 18.0) { break; } }
-    if (!hit) { I += scene_sky(d) * PI; } else { let q = s.p + d * t; let qn = gradc(q, 0.02); let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = lamp(q, qn, 28) * mt.albedo; I += b * min(1.0, 0.16 / max(lum(b), 1e-5)); } }
+    if (!hit) { I += min(scene_sky(d), vec3f(2.5)) * PI; } else { let q = s.p + d * t; let qn = gradc(q, 0.02); let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = lamp(q, qn, 28) * mt.albedo; I += b * min(1.0, 0.16 / max(lum(b), 1e-5)); } }
   outs[i].irr = hdrE(L); soft[i] = hdrE(I / f32(N) * 1.35);
 }
 // neighbours were made one after another, so they lie side by side: sixteen of them share what their few rays found
