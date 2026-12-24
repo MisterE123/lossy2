@@ -70,3 +70,8 @@ Small previews in search lists only, scene page not opened, so licence not read:
 | Giant canyon passage (Main Cave, Mammoth Cave, Kentucky, USA) 5 and 6 | https://commons.wikimedia.org/w/index.php?search=cave+stream+passage+limestone+caver&title=Special:MediaSearch&type=image | scale, dark floor under pale walls |
 | Vein in limestone ceiling (Mammoth Cave) 1 to 3; Cross-bedded and Jointed limestone (Mammoth Cave) | same search page | beds, joints, brown skins on pale rock |
 | Category: Stalagmites in France (Aven Armand, Aven d'Orgnac and others) | https://commons.wikimedia.org/wiki/Category:Stalagmites_in_France | knobbly, stacked, leaning growth |
+
+## The Rig: looked at while building (study only, nothing copied)
+- "Oil platform", Wikipedia, https://en.wikipedia.org/wiki/Oil_platform : kinds of platform, jackets, concrete shafts, jack-ups with three lattice legs, quarters platforms joined by bridges (text, CC BY-SA)
+- "Oil platform P-51 (Brazil).jpg" and "Oil platform in the North SeaPros.jpg", Wikimedia Commons: seen as small search pictures only (silhouettes, density of pipes); author and licence stand on the file pages and were not read
+- refs/oil_rig.md: sizes and colours of rust, aged yellow and grey deck paint
