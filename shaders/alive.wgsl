@@ -16,7 +16,7 @@ struct LO { @invariant @builtin(position) pos: vec4f, @location(0) q: vec2f, @lo
 fn many(q: Alive) -> f32 { let d = max(distance(q.pos, vw.eye.xyz) - max(q.size.x, q.size.z), 0.5); return min(1.0, pow(max(q.par.w, 4.0) / d, 1.3)); }
 @vertex fn vs_leaf(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LO {
   let q = tufts[ii]; let s = scene_leaf(q, vi / 6u, q.count, vw.misc.w); let c = QQ[vi % 6u]; var o: LO; let r = distance(s.p, vw.eye.xyz); let wide = max(1.0 / sqrt(many(q)), vw.px.z * r * 0.6 / max(length(s.a), 1e-5)); let p = s.p + s.a * c.x * min(wide, 6.0) + s.b * c.y; o.pos = vw.vp * vec4f(p, 1.0); o.q = c; var n = normalize(s.n); if (dot(n, vw.eye.xyz - p) < 0.0) { n = -n; }
-  var irr = scene_sky(vec3f(0.0, 1.0, 0.0)) * 3.14159 * (0.5 + 0.5 * abs(n.y)) * s.open; for (var i = 0u; i < min(fld.cnt.y, 4u); i++) { let l = lights[i]; if (l.kind == 3u) { let k = dot(n, -l.dir); irr += l.color * (max(k, 0.0) + max(-k, 0.0) * s.thru) * s.open; } }
+  var irr = scene_sky(vec3f(0.0, 1.0, 0.0)) * 3.14159 * (0.5 + 0.5 * abs(n.y)) * s.open; for (var i = 0u; i < min(fld.cnt.y, 4u); i++) { let l = lights[i]; if (l.kind == 3u) { let k = dot(n, -l.dir); irr += l.color * (max(k, 0.0) + max(-k, 0.0) * s.thru) * s.open; } } irr += scene_lit(s.p, n, vw.misc.w);
   o.alb = vec4f(s.alb, s.rough); o.n = vec4f(n, s.thru); o.irr = vec4f(irr, r); return o;
 }
 fn inleaf(q: vec2f) -> bool { return abs(q.x) < (1.0 - q.y * q.y) * 0.9 + 0.08; }
