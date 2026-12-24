@@ -107,7 +107,7 @@ fn scene_macro(p: vec3f, h: Hit) -> f32 {
   let m = h.mat; let g = gnn(array<vec3f, 3>(p * 0.55, p * 1.9, p * vec3f(0.8, 1.1, 0.8) + 40.0));
   if (m <= 4u || m == 30u || m == 33u) { var x = 0.030 * g.x + 0.010 * g.y; if (m == 2u) { return x * 0.7; } if (m == 4u || m == 33u || m == 30u) { return x * 0.75; } if (m == 3u && h.tag.y > 0.25 && h.tag.y < 0.35) { return 0.0; }
     let k = place(h, p); if (k.uv.z == 2.0) { return 0.015 * g.x + 0.006 * g.y; } if (m == 1u) { let q = k.uv.x / 3.9 + 0.35 * k.s; let i = floor(q); x += 0.014 * mix(h11(i - 1.0 + k.s * 90.0), h11(i + k.s * 90.0), smoothstep(0.0, 0.008, q - i)); } // each length of centring set by eye
-    if (m == 3u && h.tag.y > 0.55 && h.tag.y < 0.65) { return x; } let d = h.d + x; let e = pocket(k); return max(d, min(d + 0.095, e)) - h.d; }
+    if (m == 3u && h.tag.y > 0.55 && h.tag.y < 0.65) { return x; } let d = h.d + x; let e = pocket(k); if (e <= 0.0) { return x; } return max(d, min(d + 0.095, e)) - h.d; }
   if (m == 5u) { let bx = p.y / 0.31 + 0.35 * g.x; let bed = floor(bx); let bh = mix(h11(bed - 1.0), h11(bed), smoothstep(0.0, 0.10, bx - bed)); let ns = 0.085 * g.z + 0.035 * g.y + 0.060 * (ridged(p * vec3f(1.5, 2.7, 1.5), 3) - 0.4) + 0.045 * (bh - 0.5); return mix(ns * select(1.0, 0.42, h.dim.x < 1.05), 0.016 * g.y + 0.012 * g.x, 1.0 - smoothstep(0.1, 0.3, h.lp.y)); }
   switch (m) {
     case 8u: { return 0.035 * g.y + 0.02 * g.z; } case 15u: { return 0.006 * g.y; }
