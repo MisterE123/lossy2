@@ -10,7 +10,7 @@ pub struct Caverns;
 const LIME: u32 = 1; const MUD: u32 = 2; const COBBLE: u32 = 3; const SAND: u32 = 4; const BLOCK: u32 = 5; const DRIP: u32 = 6; const CURTAIN: u32 = 7; const FLOW: u32 = 8; const SKIN: u32 = 9; const SHAFT: u32 = 10;
 const ROPE: u32 = 11; const IRON: u32 = 12; const WAX: u32 = 13; const WOOD: u32 = 14; const CHALK: u32 = 15; const SOOT: u32 = 16; const FALL: u32 = 17; const CRYSTAL: u32 = 18; const BOOTS: u32 = 19; const RUBBLE: u32 = 20; const WORN: u32 = 21; const ARROW: u32 = 22;
 // building order
-const L_SKIN: u32 = 1; const L_FILL: u32 = 2; const L_DUG: u32 = 3; const L_GROWN: u32 = 4; const L_THING: u32 = 5; const L_MARK: u32 = 6;
+const L_SKIN: u32 = 1; const L_FILL: u32 = 4; const L_DUG: u32 = 5; const L_GROWN: u32 = 6; const L_THING: u32 = 7; const L_MARK: u32 = 8; // from 4 on, solids are set on the finished rock
 
 // ---- the shader's noise, bit for bit, so that things can be set on the surface as it will really be
 fn gn(p: Vec3) -> f32 {
@@ -23,12 +23,12 @@ fn fbm(p0: Vec3, oct: i32) -> f32 { let (mut p, mut a, mut s) = (p0, 0.5, 0.0); 
 /// height of the old water table: the whole cave drapes over it
 fn table(p: Vec3) -> f32 { 9.0 * gn(vec3(p.x / 210.0, 0.5, p.z / 210.0)) }
 fn rock(p: Vec3) -> f32 { let q = p.y + 0.07 * p.x - 0.045 * p.z + 0.35 * gn(p * 0.17); let s = |b: f32| { let b = b.clamp(-1.0, 1.0); b * (1.5 - 0.5 * b * b) }; 0.20 * fbm(p * 0.62, 3) + 0.10 * s(2.2 * gn(vec3(p.x * 0.16, q * 1.9, p.z * 0.16 + 7.0))) + 0.018 * s(2.5 * gn(vec3(p.x * 0.5, q * 5.1, p.z * 0.5))) + 0.045 * gn(rot3(p) * 2.9) + 0.022 * gn(p * 6.3) }
-fn macro_of(m: u32, p: Vec3) -> f32 { match m { LIME | SKIN | SHAFT => rock(p), MUD | BOOTS => 0.07 * gn(p * 0.8) + 0.04 * gn(p * 2.3), COBBLE => 0.05 * gn(p * 0.9), SAND => 0.03 * gn(p * 0.7), RUBBLE => 0.08 * gn(p * 1.6) + 0.04 * gn(p * 3.25), WORN => 0.03 * gn(p * 1.3), _ => 0.0 } }
+fn macro_of(m: u32, p: Vec3) -> f32 { match m { LIME | SKIN | SHAFT => rock(p), _ => 0.0 } }
 
 /// bodies near a place, for casting rays at
 struct Field { ps: Vec<Prim> }
 impl Field {
-    fn d(&self, w: Vec3) -> f32 { let mut d = -50.0f32; let mut m = 0; let mut based = false; for grown in [false, true] { if grown { if d.abs() < 0.5 { d += macro_of(m, w); based = true; } } for p in &self.ps { if (p.layer >= L_GROWN) != grown || w.cmplt(p.lo - 1.5).any() || w.cmpgt(p.hi + 1.5).any() { continue; } let e = crate::sdf::prim(p, w); match p.op { 0 => { if e < d { m = p.mat; based = false; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = p.mat; based = false; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = p.mat; } } } } if d.abs() < 0.5 && !based { d + macro_of(m, w) } else { d } }
+    fn d(&self, w: Vec3) -> f32 { let mut d = -50.0f32; let mut m = 0; let mut based = false; for grown in [false, true] { if grown { if d.abs() < 0.5 { d += macro_of(m, w); based = true; } } for p in &self.ps { if (p.layer >= L_FILL) != grown || w.cmplt(p.lo - 1.5).any() || w.cmpgt(p.hi + 1.5).any() { continue; } let e = crate::sdf::prim(p, w); match p.op { 0 => { if e < d { m = p.mat; based = false; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = p.mat; based = false; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = p.mat; } } } } if d.abs() < 0.5 && !based { d + macro_of(m, w) } else { d } }
     fn cast(&self, o: Vec3, dir: Vec3, max: f32) -> Option<Vec3> { let mut t = 0.0; for _ in 0..140 { let p = o + dir * t; let d = self.d(p); if d < 0.004 { return if t > 0.01 { Some(p) } else { None }; } t += (d * 0.75).clamp(0.004, 0.8); if t > max { return None; } } None }
     fn n(&self, p: Vec3) -> Vec3 { let e = 0.06; vec3(self.d(p + Vec3::X * e) - self.d(p - Vec3::X * e), self.d(p + Vec3::Y * e) - self.d(p - Vec3::Y * e), self.d(p + Vec3::Z * e) - self.d(p - Vec3::Z * e)).normalize_or(Vec3::Y) }
     fn floor(&self, p: Vec3) -> Option<Vec3> { self.cast(p, Vec3::NEG_Y, 30.0) } fn roof(&self, p: Vec3) -> Option<Vec3> { self.cast(p, Vec3::Y, 40.0) }
@@ -77,10 +77,10 @@ fn make_edge(a: Node, b: Node, seed: u32) -> Edge {
 
 /// void with a level bed of sediment: a chamber lobe standing on floor point p
 fn lobe(o: &mut Vec<Prim>, p: Vec3, rx: f32, rz: f32, h: f32, yaw: f32, mat: u32, bed: u32) {
-    let b = h * 0.62; o.push(Prim::ellipsoid(p + Vec3::Y * (h - b), yawq(yaw), vec3(rx, b, rz)).mat(mat).carve().blend(0.7)); let ty = h * 0.15 + 0.45; o.push(Prim::ellipsoid(p - Vec3::Y * ty, yawq(yaw), vec3(rx * 1.22, ty, rz * 1.22)).mat(bed).layer(L_FILL).blend(0.35));
+    let b = h * 0.62; o.push(Prim::ellipsoid(p + Vec3::Y * (h - b), yawq(yaw), vec3(rx, b, rz)).mat(mat).carve().blend(0.7)); let ty = h * 0.15 + 0.45; o.push(Prim::ellipsoid(p - Vec3::Y * ty, yawq(yaw), vec3(rx * 1.22, ty, rz * 1.22)).mat(bed).layer(L_FILL).blend(0.6));
 }
 fn body_node(n: &Node, ways: &[Vec3], o: &mut Plan) {
-    let mut r = Rng::new(&[n.key, 21]); let v = &mut o.prims; let bed = match n.room { Room::Mud | Room::Sump | Room::ClayEnd => MUD, Room::Aven => COBBLE, Room::Balcony | Room::Breakdown | Room::Choke | Room::Giant => RUBBLE, Room::Jewel | Room::FlowEnd => FLOW, _ => if n.net == 0 { *r.pick(&[MUD, COBBLE, SAND]) } else { *r.pick(&[MUD, SAND, SAND, FLOW]) } };
+    let mut r = Rng::new(&[n.key, 21]); let v = &mut o.prims; let bed = match n.room { Room::Mud if ground(n.p, n.net) != COBBLE => ground(n.p, n.net), Room::Mud | Room::Sump | Room::ClayEnd => MUD, Room::Aven => COBBLE, Room::Balcony | Room::Breakdown | Room::Choke | Room::Giant => RUBBLE, Room::Jewel | Room::FlowEnd => FLOW, _ => ground(n.p, n.net) };
     let asp = r.range(0.62, 0.95); let q = yawq(n.yaw); lobe(v, n.p, n.r, n.r * asp, n.h, n.yaw, LIME, bed);
     let away = { let s: Vec3 = ways.iter().copied().sum(); if s.length() > 0.2 { -flat(s).normalize() } else { q * Vec3::X } };
     // a room opens out of the ways that made it, more along one than another
@@ -103,9 +103,11 @@ fn body_node(n: &Node, ways: &[Vec3], o: &mut Plan) {
     // where the roof has fallen it broke along beds and joints: flat planes, square bites
     if matches!(n.room, Room::Giant | Room::Breakdown | Room::Choke | Room::Junction) { let big = n.r / 5.0; for _ in 0..if n.room == Room::Junction { 2 } else { 7 } { let a = r.dir2(); let hi = r.chance(0.6); let c = n.p + a * n.r * if hi { r.range(0.0, 0.6) } else { r.range(0.6, 0.88) } + Vec3::Y * n.h * if hi { r.range(0.76, 0.98) } else { r.range(0.35, 0.7) }; v.push(Prim::block(c, Quat::from_euler(glam::EulerRot::YXZ, n.yaw + r.about(0.0, 0.2), r.about(0.0, 0.07), r.about(0.05, 0.07)), vec3(r.range(0.8, 2.0), r.range(0.35, 0.8), r.range(0.7, 1.7)) * big, r.int(3, 5) as u32, r.u(), 0.05).mat(LIME).carve().blend(0.10)); } }
     // very rarely the outside: a choked opening far up, and a little light down it
-    if n.room == Room::Choke && n.net == 2 && r.chance(0.09) || n.room == Room::Giant { let c = n.p + if n.room == Room::Giant { q * vec3(n.r * 0.35, 0.0, 0.0) } else { away * n.r * 0.25 } + Vec3::Y * n.h * 0.8; let t = c + vec3(r.range(-1.5, 1.5), 13.0, r.range(-1.5, 1.5)); v.push(Prim::bezier(c, c + vec3(0.4, 6.0, 0.0), t, 1.5, 0.5, 1.0).mat(SHAFT).carve().blend(0.8)); let mut l = Light::spot(t - Vec3::Y * 0.6, c - t, 24.0, 0.45, vec3(330.0, 390.0, 470.0)); l.reach = 45.0; o.lights.push(l); }
+    if n.room == Room::Choke && n.net == 2 && r.chance(0.09) || n.room == Room::Giant { let c = n.p + if n.room == Room::Giant { q * vec3(n.r * 0.35, 0.0, 0.0) } else { away * n.r * 0.25 } + Vec3::Y * n.h * 0.8; let t = c + vec3(r.range(-1.5, 1.5), 13.0, r.range(-1.5, 1.5)); v.push(Prim::bezier(c, c + vec3(0.4, 6.0, 0.0), t, 1.5, 0.5, 1.0).mat(SHAFT).carve().blend(0.8)); let mut l = Light::spot(t - Vec3::Y * 0.6, c - t, 24.0, 0.45, vec3(150.0, 180.0, 220.0)); l.reach = 45.0; o.lights.push(l); }
 }
-fn bed_of(e: &Edge) -> u32 { let mut r = Rng::new(&[e.key, 23]); let net = e.a.net.min(e.b.net); match e.way { Way::Trunk => *r.pick(&[COBBLE, MUD, COBBLE]), Way::Canyon | Way::Keyhole => if net == 0 { COBBLE } else { *r.pick(&[SAND, MUD]) }, Way::Tube => *r.pick(&[SAND, MUD]), Way::Crawl => *r.pick(&[SAND, MUD, SAND]), Way::Fallen => *r.pick(&[RUBBLE, SAND]), Way::Ramp => *r.pick(&[RUBBLE, FLOW, SAND]) } }
+/// what the floods laid down hereabouts: the same over a stretch of country, so that one floor runs into the next
+fn ground(p: Vec3, net: u8) -> u32 { let n = noise(p / vec3(52.0, 400.0, 52.0), 900 + net as u32); if net == 0 { if n < -0.22 { SAND } else if n > 0.2 { MUD } else { COBBLE } } else if n < 0.05 { SAND } else { MUD } }
+fn bed_of(e: &Edge) -> u32 { let net = e.a.net.min(e.b.net); let g = ground(e.at(0.5).0, net); let k = hash(&[e.key, 23]) % 100; match e.way { Way::Fallen if k < 45 => RUBBLE, Way::Ramp => if k < 50 { RUBBLE } else if k < 75 { FLOW } else { SAND }, _ => g } }
 fn body_edge(e: &Edge, o: &mut Plan) {
     let mut r = Rng::new(&[e.key, 22]); let v = &mut o.prims; let w0 = e.st.iter().map(|s| s.w).sum::<f32>() / e.st.len() as f32;
     let bed = bed_of(e); r.f();
@@ -114,6 +116,7 @@ fn body_edge(e: &Edge, o: &mut Plan) {
     let mut o0 = r.range(-0.2, 0.2); let mut u0 = r.range(-0.3, 0.3);
     for c in &cs { let m = (c.3 + c.4) * 0.5; let s = sd(c); let o1 = r.range(-0.22, 0.22); let u1 = r.range(-0.5, 0.5);
         v.push(Prim::bezier(c.0 + lift(c.3), c.1 + lift(m), c.2 + lift(c.4), c.3, c.4, e.sq).mat(LIME).carve().tag(sc, 0.0).blend(0.3)); let b = |p: Vec3, w: f32, k: f32| p + s * w * k - Vec3::Y * rf(w) * sqf; v.push(Prim::bezier(b(c.0, c.3, o0), b(c.1, m, (o0 + o1) * 0.5), b(c.2, c.4, o1), rf(c.3), rf(c.4), sqf).mat(bed).layer(L_FILL).blend(0.28));
+        if m > 1.1 { let k = r.range(0.0, 1.0); let g = c.0.lerp(c.2, k) + s * m * r.range(-0.6, 0.6); let hy = r.range(0.1, 0.3); v.push(Prim::ellipsoid(g - Vec3::Y * hy * r.range(0.35, 0.8), yawq(facing(flat(c.2 - c.0)) + r.range(-0.5, 0.5)), vec3(m * r.range(0.3, 0.65), hy, m * r.range(0.6, 1.5))).mat(bed).layer(L_FILL).blend(0.35)); }
         match e.way { // the older, wider part above, and side hollows
             Way::Keyhole => { let y = |w: f32| Vec3::Y * (w * e.sq * 1.55 + 0.25); let k = |w: f32| (w * 1.9).min(1.9); v.push(Prim::bezier(c.0 + y(c.3) + s * u0 * 0.5, c.1 + y(m) + s * (u0 + u1) * 0.25, c.2 + y(c.4) + s * u1 * 0.5, k(c.3), k(c.4), 0.6).mat(LIME).carve().tag(sc, 0.0).blend(0.25)); }
             Way::Canyon => { let y = |w: f32| Vec3::Y * (w * e.sq * 1.05 + 0.3); v.push(Prim::bezier(c.0 + y(c.3) + s * u0, c.1 + y(m) + s * (u0 + u1) * 0.7, c.2 + y(c.4) + s * u1, c.3 * 0.95, c.4 * 0.95, e.sq * 0.36).mat(LIME).carve().tag(sc, 0.0).blend(0.2)); }
