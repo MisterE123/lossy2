@@ -97,3 +97,81 @@ No new page, picture or scene was opened for it. Beds, faults, joints, fossils, 
 - Wallpaper, tiles, carpets, stained glass, chandeliers: own designs.
 ## School and play castle (builder's note)
 No picture or model was copied or used as a source file. Proportions, colours and causes of decay come from refs/school_derelict.md and refs/play_castle.md (their own sources are listed above). One image search ("abandoned school corridor lockers peeling paint daylight") returned three results by title only: an abandoned school hallway, "Free Abandoned Locker Room Image" (StockCake), "Elementary School L, USA" (Obsidian Urbex Photography); none was opened or measured.
+
+## Paintings hung in the House of Stairs
+Images and data: The Cleveland Museum of Art, Open Access, CC0 1.0. Cropped to the picture and scaled to 512 x 512.
+
+| Artist | Title | Year | Number |
+|---|---|---|---|
+| Frederic Edwin Church | Twilight in the Wilderness | 1860 | [1965.233](https://clevelandart.org/art/1965.233) |
+| Albert Bierstadt | Mount Vesuvius at Midnight | 1868 | [1949.541](https://clevelandart.org/art/1949.541) |
+| Jasper F. Cropsey | The Clove – A Storm Scene in the Catskill Mountains | 1851 | [1946.494](https://clevelandart.org/art/1946.494) |
+| George Inness | A Winter Sky | 1866 | [1927.388](https://clevelandart.org/art/1927.388) |
+| John Martin | Ruins of an Ancient City | c. 1810–20 | [1981.13](https://clevelandart.org/art/1981.13) |
+| Jacob van Ruisdael | Landscape with a Church by a Torrent | c. 1670 | [1962.256](https://clevelandart.org/art/1962.256) |
+| Attributed to Jan Griffier | Winter Landscape | c. 1680–1718 | [2008.287](https://clevelandart.org/art/2008.287) |
+| Jean-Charles Cazin | Midnight | 1891 | [1923.602](https://clevelandart.org/art/1923.602) |
+| Arnold Böcklin | Ruin by the Sea | 1881 | [1979.57](https://clevelandart.org/art/1979.57) |
+| Imitator of Gustave Courbet | The Cliff at Étretat | after 1872 | [1929.465](https://clevelandart.org/art/1929.465) |
+| Johan Christian Clausen Dahl | Feige Waterfall (Feigefossen), Lysterfjord, Norway | 1848 | [2019.76](https://clevelandart.org/art/2019.76) |
+| Winslow Homer | Early Morning After a Storm at Sea | 1900–1903 | [1924.195](https://clevelandart.org/art/1924.195) |
+| Thomas Moran | Fort George Island, Florida | 1878 | [1915.689](https://clevelandart.org/art/1915.689) |
+| Jules Dupré | The Windmill | late 1850s | [1916.1042](https://clevelandart.org/art/1916.1042) |
+| Esaias van de Velde | Travelers by a Lake | 1625 | [1982.128](https://clevelandart.org/art/1982.128) |
+| Jervis McEntee | Autumn in the Catskills | 1873 | [1915.692](https://clevelandart.org/art/1915.692) |
+| John Gadsby Chapman | Harvest on the Roman Campagna | 1868 | [1915.688](https://clevelandart.org/art/1915.688) |
+| Elihu Vedder | Three Trees: Italy | 1871 | [1971.263](https://clevelandart.org/art/1971.263) |
+| Eugène Jansson | Evening Mood-Lidingö | 1900 | [2005.4](https://clevelandart.org/art/2005.4) |
+| William Bradford | Labrador Coast | c. 1860 | [1965.234](https://clevelandart.org/art/1965.234) |
+| Ambrosius Bosschaert | Flowers in a Glass | 1606 | [1960.108](https://clevelandart.org/art/1960.108) |
+| Willem Kalf | Wineglass and a Bowl of Fruit | 1663 | [1962.292](https://clevelandart.org/art/1962.292) |
+| Henri Fantin-Latour | Roses in a Vase | 1878 | [1979.137](https://clevelandart.org/art/1979.137) |
+| Adriaen Coorte | Gooseberries on a Table | 1701 | [1987.32](https://clevelandart.org/art/1987.32) |
+| Juan van der Hamen y Léon | Still Life with Sweets | 1622 | [1980.6](https://clevelandart.org/art/1980.6) |
+| Anne Vallayer-Coster | Basket of Plums | 1769 | [1971.47](https://clevelandart.org/art/1971.47) |
+| Emilie Preyer | Still Life with Fruit | 1873 | [1915.723](https://clevelandart.org/art/1915.723) |
+| Martin Johnson Heade | Apple Blossoms | 1873 | [1915.687](https://clevelandart.org/art/1915.687) |
+| Pieter Holsteyn II | Study of a Tulip (Ammirael Winckel) | c. 1645 | [2019.4](https://clevelandart.org/art/2019.4) |
+| François Bonvin | Attributes of Music | 1863 | [1980.233](https://clevelandart.org/art/1980.233) |
+| Winslow Homer | White Mare | c. 1868 | [1958.33](https://clevelandart.org/art/1958.33) |
+| Jean-Léon Gérôme | Lion on the Watch | c. 1885 | [1945.25](https://clevelandart.org/art/1945.25) |
+| Arthur Fitzwilliam Tait | Maternal Solicitude | 1873 | [1915.693](https://clevelandart.org/art/1915.693) |
+| Émile van Marcke | The Mill | 1873 | [1916.1035](https://clevelandart.org/art/1916.1035) |
+| Charles-Émile Jacque | Shepherdess with Sheep | c. 1876 | [1996.273](https://clevelandart.org/art/1996.273) |
+| Rosa Bonheur | Wild Boars in the Snow | c. 1872–77 | [1980.231](https://clevelandart.org/art/1980.231) |
+| George Edwards | Bird Study: Bohemian Waxwing | c. 1714–73 | [1989.230](https://clevelandart.org/art/1989.230) |
+| William Nicholson | The Square Book of Animals: The British Bull-Dog | 1899 | [2010.638](https://clevelandart.org/art/2010.638) |
+| Follower of Rembrandt van Rijn | An Elderly Man in Prayer | 1660s or later | [1967.16](https://clevelandart.org/art/1967.16) |
+| Vladimir Egorovic Makovskij | Study of the Head of an Old Man | 1883 | [1938.49](https://clevelandart.org/art/1938.49) |
+| George Fuller | Head of a Boy | before 1885 | [1925.78](https://clevelandart.org/art/1925.78) |
+| Tanzio da Varallo | Portrait of a Man | c. 1620 | [1985.143](https://clevelandart.org/art/1985.143) |
+| Caroline L. Ransom | Mrs. Goss (The Woman in Fur) | c. 1850s | [1917.279](https://clevelandart.org/art/1917.279) |
+| Archibald Willard | Minnie Willard | 1860s | [1994.285](https://clevelandart.org/art/1994.285) |
+| Allen Smith, Jr. | Portrait of the Artist's Mother (Lydia Wardwell Smith) | probably mid-1800s | [1918.569](https://clevelandart.org/art/1918.569) |
+| Frans Hals | Portrait of a Woman, probably Aeltje Dircksdr. Pater | 1638 | [1948.137](https://clevelandart.org/art/1948.137) |
+| Samuel Lovett Waldo and William Jewett | Portrait of a Man | 1832 | [1947.206](https://clevelandart.org/art/1947.206) |
+| Johann Heinrich Neumann | Portrait of a Lady | 1874 | [2013.256](https://clevelandart.org/art/2013.256) |
+| Ture Nikolaus Cederström | The Sunlight | 1890s | [1996.274](https://clevelandart.org/art/1996.274) |
+| Jean-Honoré Fragonard | A Boy in a Red-Lined Cloak | 1780s | [1942.49](https://clevelandart.org/art/1942.49) |
+| Pieter Christoffel Wonder | Mrs. Pearson [possibly Sarah Thompson Pearson] | c. 1837 | [1995.47](https://clevelandart.org/art/1995.47) |
+| Unknown (United States or England) | Portrait of a Woman (Mrs. Ann Hivlyn) | c. 1815 | [1938.129](https://clevelandart.org/art/1938.129) |
+| Eastman Johnson | Winding Yarn (Interior of a Nantucket Kitchen) | 1872 | [1915.682](https://clevelandart.org/art/1915.682) |
+| Walter MacEwen | The Ghost Story | 1887 | [1923.416](https://clevelandart.org/art/1923.416) |
+| Le Nain family, after Le Maître des Jeux | A Family Meal | c. 1645–55 or later | [1958.174](https://clevelandart.org/art/1958.174) |
+| Adolphe-Félix Cals | Card Game at "le Père Martin" | 1859 | [1980.241](https://clevelandart.org/art/1980.241) |
+| Jehan-Georges Vibert | A Night Class | c. 1881 | [1980.292](https://clevelandart.org/art/1980.292) |
+| Walter Gay | A Philosopher | 1882 | [1915.686](https://clevelandart.org/art/1915.686) |
+| Léon Cogniet | The Artist in His Room at the Villa Medici, Rome | 1817 | [1978.51](https://clevelandart.org/art/1978.51) |
+| Jean-Alphonse Duplessy | Cobbler's Quarters | 1860s | [1980.257](https://clevelandart.org/art/1980.257) |
+| Unknown (Netherlands) | English Warship Firing a Salute | 1690 | [1975.80](https://clevelandart.org/art/1975.80) |
+| Fitz Henry Lane | Harbor of Boston, with the City in the Distance | c. 1846–47 | [2004.35](https://clevelandart.org/art/2004.35) |
+| Eugène Boudin | The Dock of Deauville | 1891 | [1939.165](https://clevelandart.org/art/1939.165) |
+| Attributed to Rafel Govertsz. Camphuysen | An Estuary Scene with Fisherman | 1625–50 | [2008.288](https://clevelandart.org/art/2008.288) |
+| Emanuel de Witte | Interior of a Church | c. 1680 | [1971.1](https://clevelandart.org/art/1971.1) |
+| Giovanni Paolo Panini | Interior of the Pantheon, Rome | 1747 | [1974.39](https://clevelandart.org/art/1974.39) |
+| Adrien Dauzats | Ruined Church | c. 1840 | [2010.18](https://clevelandart.org/art/2010.18) |
+| Heinrich Hansen | The Slotskirken of Christiansborg, Copenhagen | c. 1850s | [1995.66](https://clevelandart.org/art/1995.66) |
+| William Michael Harnett | Memento Mori, "To This Favour" | 1879 | [1965.235](https://clevelandart.org/art/1965.235) |
+| Albert Pinkham Ryder | The Race Track (Death on a Pale Horse) | c. 1896–1908 | [1928.8](https://clevelandart.org/art/1928.8) |
+| Félix Hilaire Buhot | The Owl | 1883 | [2013.271](https://clevelandart.org/art/2013.271) |
+| Odilon Redon | Symbolic Head | c. 1890 | [1988.91](https://clevelandart.org/art/1988.91) |

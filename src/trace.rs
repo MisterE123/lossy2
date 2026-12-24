@@ -51,4 +51,4 @@ pub fn map(s: &dyn Scene, seed: u32, c: Vec3, size: f32, px: u32, upright: bool)
 }
 
 struct Canned { p: Plan, env: Env, text: String }
-impl Scene for Canned { fn id(&self) -> &'static str { "job" } fn title(&self) -> &'static str { "Job" } fn env(&self) -> Env { self.env } fn spawn(&self, _: u32) -> (Vec3, f32) { (Vec3::ZERO, 0.0) } fn plan(&self, _: u32, _: &Aabb, o: &mut Plan) { *o = self.p.clone(); } fn shader(&self) -> &'static str { "" } fn source(&self) -> String { self.text.clone() } }
+impl Scene for Canned { fn paintings(&self) -> bool { self.text.contains(" art(") } fn id(&self) -> &'static str { "job" } fn title(&self) -> &'static str { "Job" } fn env(&self) -> Env { self.env } fn spawn(&self, _: u32) -> (Vec3, f32) { (Vec3::ZERO, 0.0) } fn plan(&self, _: u32, _: &Aabb, o: &mut Plan) { *o = self.p.clone(); } fn shader(&self) -> &'static str { "" } fn source(&self) -> String { self.text.clone() } }

@@ -10,7 +10,7 @@ A first-person walk through endless places that a half-forgotten memory kept. It
 | ![The Undercity](pictures/undercity.jpg) | ![The Bunker](pictures/bunker.jpg) |
 | ![The Rig](pictures/rig.jpg) | ![The Night Aquarium](pictures/aquarium.jpg) |
 
-**No captured splats, photographs, 3D models or recordings are in this program.** Every place is described by rules in the source. The program turns those rules into solid shapes and then into splats, on your graphics card, while you walk. That is why the places do not end.
+**No captured splats, photographs, 3D models or recordings are in this program** (the only pictures are public-domain paintings on the walls of one house). Every place is described by rules in the source. The program turns those rules into solid shapes and then into splats, on your graphics card, while you walk. That is why the places do not end.
 
 This is work in progress. Expect rough edges.
 

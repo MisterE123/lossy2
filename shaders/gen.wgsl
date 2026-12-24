@@ -23,7 +23,7 @@ fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0
 @compute @workgroup_size(1) fn prep2() { args[0] = (min(atomicLoad(&ctr.splats), ch.cap) + 63u) / 64u; args[1] = 1u; args[2] = 1u; }
 // then: what is it like there?
 @compute @workgroup_size(64) fn dress(@builtin(global_invocation_id) g: vec3u) {
-  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; gather(c, 0.85 + REACH_ + D * 2.0);
+  let at = g.x; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; FOOT_ = D; gather(c, 0.85 + REACH_ + D * 2.0);
   // everything there is to learn round this point, in one loop with one question in it
   var n = vec3f(1e-9); var fnn = vec3f(1e-9); var p = c; var m = mat3x3f(); var h0 = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); var lap = 0.0; var sky = 0.0; var ao = 1.0; var ak = 1.0; let e1 = max(D, 0.02); let e2 = max(D * 0.5, 0.0009); let b = max(0.045, D);
   for (var i = 0; i < 20; i++) { var q = c; var o = 0.0; var fineq = false;
