@@ -22,7 +22,7 @@ pub trait Scene: Send + Sync {
 }
 #[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot;
 // keys 1 to 9 in the game, in this order
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(proof::Proof), Box::new(sample::Sample)] }
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(lot::Trailer), Box::new(proof::Proof), Box::new(sample::Sample)] }
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself
