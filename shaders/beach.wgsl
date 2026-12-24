@@ -61,7 +61,7 @@ fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
   }
 }
 fn mossy(p: vec3f, n: vec3f, k: f32) -> f32 { return sst(0.15, 0.55, k + 0.5 * B[2] + 0.45 * B[4] + 0.2 * B[6] + 0.35 * n.y); }
-fn mossCol(p: vec3f) -> vec3f { return mix(srgb(vec3f(0.23, 0.27, 0.10)), srgb(vec3f(0.40, 0.43, 0.17)), sat(0.45 + 0.9 * B[5] + 0.5 * B[3])) * (0.8 + 0.8 * B[7]); }
+fn mossCol(p: vec3f) -> vec3f { return mix(srgb(vec3f(0.18, 0.225, 0.09)), srgb(vec3f(0.33, 0.37, 0.155)), sat(0.45 + 0.9 * B[5] + 0.5 * B[3])) * (0.8 + 0.8 * B[7]); }
 fn groundMat(p: vec3f, n: vec3f, c: Ctx) -> Mat {
   let L = land(p.xz); let u = L.u; let jf = sst(30.0, 36.0, u + 3.0 * B[1] + 1.5 * B[2]); let y = p.y; let grit = h33(p * 420.0); let big = h33(p * 170.0 + 31.0);
   var a = mix(srgb(vec3f(0.635, 0.595, 0.535)), srgb(vec3f(0.725, 0.69, 0.635)), sat(0.5 + 0.8 * B[2] + 0.4 * B[4])); a = mix(a, srgb(vec3f(0.56, 0.515, 0.45)), sst(0.0, 0.5, B[1] + 0.5 * B[3]) * 0.6); a *= 0.80 + 0.42 * grit.x; a = mix(a, srgb(vec3f(0.27, 0.23, 0.20)), step(0.94, grit.y) * 0.7); a = mix(a, vec3f(0.72, 0.67, 0.60), step(0.985, big.x) * 0.8);
