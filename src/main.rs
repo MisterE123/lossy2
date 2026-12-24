@@ -1,4 +1,4 @@
-mod engine; mod gpu; mod grid; mod plan; mod play; mod scenes; mod sdf; mod sound; mod trace;
+mod art; mod engine; mod gpu; mod grid; mod plan; mod play; mod menu; mod scenes; mod sdf; mod sound; mod trace;
 use plan::*;
 fn main() {
     env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.to_string_lossy().to_lowercase().contains("lab")).unwrap_or(false) { "lab" } else { "play" }.into());

@@ -26,12 +26,15 @@ fn table(p: Vec3) -> f32 { 9.0 * gn(vec3(p.x / 210.0, 0.5, p.z / 210.0)) }
 fn rock(p: Vec3) -> f32 { 0.20 * fbm(p * 0.62, 3) + strata::shape(p) + 0.045 * gn(rot3(p) * 2.9) + 0.020 * gn(p * 6.3) }
 fn macro_of(q: &Prim, p: Vec3) -> f32 { match q.mat { WORN if q.par.y == 0.5 => { let k = (((p.y - q.par.w).abs() - 0.10) / 0.7).clamp(0.0, 1.0); 1.2 * rock(p) * k * k * (3.0 - 2.0 * k) } LIME | SKIN | SHAFT | FOSSIL | GYPR | MARB => rock(p), LAVA | ICE if q.par.y < 0.5 => (1.0 - 0.7 * q.par.w.clamp(0.0, 1.0)) * rock(p), _ => 0.0 } }
 
-/// bodies near a place, for casting rays at
-struct Field { ps: Vec<Prim>, cells: HashMap<[i32; 3], Vec<u32>> }
+/// bodies near a place, for casting rays at: sorted into cells of two metres
+use glam::IVec3;
+struct Field { ps: Vec<Prim>, org: IVec3, dim: IVec3, cells: Vec<Vec<u32>> }
 impl Field {
-    fn new(ps: Vec<Prim>) -> Self { let mut f = Field { ps: vec![], cells: HashMap::new() }; for p in ps { f.push(p); } f }
-    fn push(&mut self, p: Prim) { let k = self.ps.len() as u32; let (a, b) = (((p.lo - 1.5) * 0.5).floor(), ((p.hi + 1.5) * 0.5).floor()); for x in a.x as i32..=b.x as i32 { for y in a.y as i32..=b.y as i32 { for z in a.z as i32..=b.z as i32 { self.cells.entry([x, y, z]).or_default().push(k); } } } self.ps.push(p); }
-    fn near(&self, w: Vec3) -> &[u32] { let c = (w * 0.5).floor(); self.cells.get(&[c.x as i32, c.y as i32, c.z as i32]).map(|v| &v[..]).unwrap_or(&[]) }
+    fn new(ps: Vec<Prim>) -> Self { let (mut l, mut h) = (Vec3::splat(1e9), Vec3::splat(-1e9)); for p in &ps { l = l.min(p.lo); h = h.max(p.hi); } if l.x > h.x { l = Vec3::ZERO; h = Vec3::ZERO; } Field::over(ps, l, h) }
+    /// only what lies between lo and hi can be asked for
+    fn over(ps: Vec<Prim>, lo: Vec3, hi: Vec3) -> Self { let org = ((lo - 1.5) * 0.5).floor().as_ivec3(); let dim = ((hi + 1.5) * 0.5).floor().as_ivec3() - org + 1; let mut f = Field { ps: Vec::with_capacity(ps.len() + 64), org, dim, cells: vec![vec![]; (dim.x * dim.y * dim.z) as usize] }; for p in ps { f.push(p); } f }
+    fn push(&mut self, p: Prim) { let k = self.ps.len() as u32; let a = (((p.lo - 1.5) * 0.5).floor().as_ivec3() - self.org).max(IVec3::ZERO); let b = (((p.hi + 1.5) * 0.5).floor().as_ivec3() - self.org).min(self.dim - 1); for z in a.z..=b.z { for y in a.y..=b.y { for x in a.x..=b.x { self.cells[(x + self.dim.x * (y + self.dim.y * z)) as usize].push(k); } } } self.ps.push(p); }
+    fn near(&self, w: Vec3) -> &[u32] { let c = (w * 0.5).floor().as_ivec3() - self.org; if c.cmplt(IVec3::ZERO).any() || c.cmpge(self.dim).any() { return &[]; } &self.cells[(c.x + self.dim.x * (c.y + self.dim.y * c.z)) as usize] }
     fn d(&self, w: Vec3) -> f32 { self.but(w, &|_| false) }
     /// the distance to everything except what `not` names
     fn but(&self, w: Vec3, not: &dyn Fn(usize) -> bool) -> f32 { let mut d = -50.0f32; let mut m: Option<&Prim> = None; let mut based = false; let near = self.near(w); for grown in [false, true] { if grown { if let (true, Some(q)) = (d.abs() < 0.5, m) { d += macro_of(q, w); based = true; } } for i in near { let p = &self.ps[*i as usize]; if (p.layer >= L_FILL) != grown || w.cmplt(p.lo - 1.5).any() || w.cmpgt(p.hi + 1.5).any() || not(*i as usize) { continue; } let bd = (p.lo - w).max(w - p.hi).max(Vec3::ZERO).length(); if bd > 0.0 && (p.op == 0 && bd > d + 0.35 || p.op == 1 && 0.35 - bd < d || p.op == 2) { continue; } /* what the engine leaves out */ let e = crate::sdf::prim(p, w); match p.op { 0 => { if e < d { m = Some(p); based = false; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = Some(p); based = false; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = Some(p); } } } } match m { Some(q) if d.abs() < 0.5 && !based => d + macro_of(q, w), _ => d } }
@@ -70,7 +73,7 @@ include!("caverns_make.rs");
 
 fn tile(seed: u32, i: i32, j: i32) -> Arc<Tile> { static C: OnceLock<Mutex<HashMap<(u32, i32, i32), Arc<Tile>>>> = OnceLock::new(); let c = C.get_or_init(Default::default); if let Some(t) = c.lock().unwrap().get(&(seed, i, j)) { return t.clone(); } let t = Arc::new(make_tile(seed, i, j)); let mut c = c.lock().unwrap(); if c.len() > 400 { c.clear(); } c.insert((seed, i, j), t.clone()); t }
 fn feats(seed: u32, a: &Aabb) -> Vec<Arc<Feat>> { let f = |v: f32| (v / TILE).floor() as i32; let mut o: Vec<Arc<Feat>> = vec![]; for j in f(a.lo.z)..=f(a.hi.z) { for i in f(a.lo.x)..=f(a.hi.x) { for q in tile(seed, i, j).iter() { if a.hits(q.lo, q.hi) && !o.iter().any(|x| x.key == q.key) { o.push(q.clone()); } } } } o.sort_by_key(|x| x.key); o }
-fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let mut p = Plan::default(); for f in feats(seed, &a) { p.prims.extend(f.body.prims.iter().cloned()); } p.lights.clear(); p.finish(&a); Field::new(p.prims) }
+fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let mut p = Plan::default(); for f in feats(seed, &a) { p.prims.extend(f.body.prims.iter().cloned()); } p.lights.clear(); p.finish(&a); Field::over(p.prims, lo, hi) }
 
 include!("caverns_dress.rs");
 include!("caverns_loose.rs");
@@ -82,7 +85,8 @@ impl Scene for Caverns {
     fn ground(&self, m: u32, _: Vec3) -> Ground { match m { MUD => Ground::Silt, COBBLE => Ground::Gravel, SAND => Ground::WetSand, BLOCK | RUBBLE => Ground::Rubble, DRIP | CURTAIN | FLOW | FALL | BOOTS => Ground::WetRock, IRON => Ground::Plate, WOOD => Ground::Wood, ROPE => Ground::Cloth, _ => Ground::WetRock } }
     fn id(&self) -> &'static str { "caverns" } fn title(&self) -> &'static str { "The Caverns" } fn shader(&self) -> &'static str { "caverns.wgsl" }
     fn env(&self) -> Env { Env { ambient: 0.0006, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.0025, torch: vec3(1.0, 0.94, 0.85), torch_power: 16.0, ..Env::default() } }
-    fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); (v[0].1, v[0].2) }
+    fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = start(seed); (v.1, v.2) }
+    fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { find_spots(seed) }
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) {
         for f in feats(seed, a) { out.prims.extend(f.body.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let d = dressed(seed, &f); out.prims.extend(d.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); out.waters.extend(d.waters.iter().cloned()); out.alive.extend(d.alive.iter().cloned()); out.tufts.extend(d.tufts.iter().cloned()); let has = |p: Vec3| a.grow(1.0).has(p); out.sounds.extend(d.sounds.iter().filter(|s| has(s.pos)).cloned()); out.notes.extend(d.notes.iter().filter(|s| has(s.pos)).cloned()); }
         for f in feats(seed, &a.grow(45.0)) { out.lights.extend(f.body.lights.iter().cloned()); }
@@ -142,6 +146,8 @@ impl Scene for Caverns {
     /// where a person can stand along the ways near POS, looking along them and a little down: poses for pictures
     #[test] fn poses() { let g = |k: &str| std::env::var(k).ok(); let Some(p) = g("POS") else { return }; let q: Vec<f32> = p.split(',').map(|x| x.parse().unwrap()).collect(); let c = vec3(q[0], q[1], q[2]); let r: f32 = g("R").and_then(|v| v.parse().ok()).unwrap_or(9.0); let seed = g("SEED").and_then(|v| v.parse().ok()).unwrap_or(7); let a = Aabb::around(c, Vec3::splat(r)); let fl = field(seed, a.lo - 3.0, a.hi + 3.0); let mut v = vec![]; for f in feats(seed, &a) { match &f.what { What::E(e) => for i in 1..12 { let t = i as f32 / 12.0; let (p, w) = e.at(t); if !a.has(p) { continue; } let d = flat(e.at((t + 0.03).min(1.0)).0 - e.at(t - 0.03).0).normalize_or(Vec3::X); v.push((p, d, format!("{:?} {:?} net{} w{w:.1} t{t:.2}", e.way, e.prov, e.a.net))); }, What::N(n, ways) if a.has(n.p) && n.room != Room::Pocket => { let d = ways.first().copied().unwrap_or(Vec3::X); v.push((n.p + d * n.r * 0.7, -flat(d).normalize_or(Vec3::X), format!("{:?} {:?} net{} r{:.1}", n.room, n.prov, n.net, n.r))); } _ => {} } }
         v.sort_by(|a, b| a.0.distance(c).total_cmp(&b.0.distance(c))); for (p, d, n) in v { let Some(h) = fl.floor(p + Vec3::Y * 0.6) else { continue }; let e = h + Vec3::Y * 1.55; if fl.d(e) < 0.15 { continue; } println!("{:.2},{:.2},{:.2} {:.2} -0.22   {n}", e.x, e.y, e.z, (-d.x).atan2(-d.z)); } }
+    /// the tour: is there one of every kind, does one stand free, how long does it take
+    #[test] fn tour() { for seed in [7, 3] { let t = std::time::Instant::now(); let v = Caverns.spots(seed); println!("seed {seed}: {} spots in {:?}; start {:?}", v.len(), t.elapsed(), Caverns.spawn(seed)); for (n, p, y, t) in &v { let a = Aabb::around(*p, Vec3::splat(6.0)); let fl = field(seed, a.lo, a.hi); println!("   {:.2},{:.2},{:.2} {y:.2} {t:.2} free {:.2} high {:.2}  {n}", p.x, p.y, p.z, fl.d(*p), p.y - fl.floor(*p).map(|f| f.y).unwrap_or(-99.0)); } } }
     /// how steep the broad shape is: over about 0.6 the splats tear
     #[test] fn slope() { let mut r = Rng::new(&[6]); let mut v: Vec<f32> = (0..200_000).map(|_| { let p = vec3(r.range(-700.0, 700.0), r.range(-15.0, 45.0), r.range(-700.0, 700.0)); let e = 0.004; vec3(rock(p + Vec3::X * e) - rock(p), rock(p + Vec3::Y * e) - rock(p), rock(p + Vec3::Z * e) - rock(p)).length() / e }).collect(); v.sort_by(f32::total_cmp); println!("slope median {:.2} 90% {:.2} 99% {:.2} 99.9% {:.2} worst {:.2}", v[100_000], v[180_000], v[198_000], v[199_800], v[199_999]); }
     #[test] fn count() { let a = Aabb::around(vec3(0.0, 14.0, 0.0), vec3(90.0, 45.0, 90.0)); let p = crate::trace::plan(&Caverns, 7, &a); let mut m = [0; 32]; for q in &p.prims { m[q.mat as usize] += 1; } println!("kinds {m:?}"); }

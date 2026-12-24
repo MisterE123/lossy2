@@ -15,6 +15,14 @@ pub trait Scene: Send + Sync {
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan);
     /// how far the line of sight is followed to the exact surface (metres; 0: as the engine thinks best). Less is faster.
     fn near(&self) -> f32 { 0.0 }
+    /// places worth a visit inside this one, to jump to from the menu: name, eye, yaw, pitch. By default the views for test pictures; better: one for every kind of surroundings there is, with a name that says what it is
+    fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { self.views(seed).into_iter().filter(|v| !["-close", "-up", "-floor", "-steps"].iter().any(|e| v.0.ends_with(e))).map(|(n, p, y, t)| { let far = n.starts_with("far"); let n = n.trim_start_matches("far-").replace(['-', '_'], " "); let cut = n.trim_end_matches(|c: char| c.is_ascii_digit()).len(); let (a, b) = n.split_at(cut); let mut c = a.trim().chars(); let mut o: String = c.next().map(|x| x.to_uppercase().collect::<String>()).unwrap_or_default() + c.as_str(); if !b.is_empty() { o += &format!(" {b}"); } if far { o += ", far off"; } (o, p, y, t) }).collect() }
+    /// does this place hang paintings? Then `art(layer, uv, height in metres)` in its shader shows those of art.rs (choose with art::pick)
+    fn paintings(&self) -> bool { false }
+    /// flooded passages: the level the water stands at round p, where no open sheet of water lies over it (sumps). Sheets in the plan are found by themselves.
+    fn flooded(&self, _seed: u32, _p: Vec3) -> Option<f32> { None }
+    /// half size of the box round the walker that is planned at once (it is planned anew when he has gone 11 m). Smaller where walls hide everything beyond: at least 40 sideways, 20 up and down.
+    fn span(&self) -> Vec3 { vec3(74.0, 40.0, 74.0) }
     /// which way is up at p (one of the six axis directions). Must be the same at the same place whoever asks. The player's body turns when he crosses into a region with another up; give him a quarter-round of more than 1.2 m or a stair there.
     fn up(&self, _seed: u32, _p: Vec3) -> Vec3 { Vec3::Y }
     /// scene_macro, scene_micro, scene_material: file name in shaders/
