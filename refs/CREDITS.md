@@ -63,3 +63,10 @@ Small previews in search lists only, scene page not opened, so licence not read:
 ## Undercity scene: read while building (study only, nothing copied)
 - Subterranea Britannica, "Brighton Sewers", https://www.subbrit.org.uk/sites/brighton-sewers/ : bores, chamber under the gardens, shaft, hand rails
 - The Local France, "Dry bone walls: Paris rebuilds its Catacombs", 2023, https://www.thelocal.fr/20231215/dry-bone-walls-paris-rebuilds-its-catacombs : how a front of bones is laid, wedges, bulges
+
+## Photographs studied for The Caverns (Wikimedia Commons; seen as small pictures in the search and category pages, licence and author stand on each file page and were not read)
+| File | Link | Taught |
+|---|---|---|
+| Giant canyon passage (Main Cave, Mammoth Cave, Kentucky, USA) 5 and 6 | https://commons.wikimedia.org/w/index.php?search=cave+stream+passage+limestone+caver&title=Special:MediaSearch&type=image | scale, dark floor under pale walls |
+| Vein in limestone ceiling (Mammoth Cave) 1 to 3; Cross-bedded and Jointed limestone (Mammoth Cave) | same search page | beds, joints, brown skins on pale rock |
+| Category: Stalagmites in France (Aven Armand, Aven d'Orgnac and others) | https://commons.wikimedia.org/wiki/Category:Stalagmites_in_France | knobbly, stacked, leaning growth |
