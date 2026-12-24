@@ -40,7 +40,7 @@ fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0
 const TRY = 1u;
 // Close to the eye, the short way: the splat's depth is a good first guess, so the surface is found by stepping back and forth along the line of sight, and its fine shape is asked for along the surface only.
 fn closerB(s0: Px, d: vec3f, c: vec2i) -> Px {
-  var s = s0; if (!s.ok) { let r = around(c, 0.0); if (r > 1e8) { return s; } s = fetch(nearestPx(c, r), d); s.r = r; s.p = vw.eye.xyz + d * r; if (fld.dim.w == 0u && r > vw.px.w) { return s0; } } if (s.r > vw.px.w) { return s; }
+  var s = s0; if (!s.ok) { let r = around(c, 0.0); if (r > 1e8) { return s; } s = fetch(nearestPx(c, r), d); if (s.metal < -0.2 && fld.dim.w == 0u) { return s0; } s.r = r; s.p = vw.eye.xyz + d * r; if (fld.dim.w == 0u && r > vw.px.w) { return s0; } } if (s.r > vw.px.w) { return s; }
   let k = 1.0 - smoothstep(vw.px.w * 0.7, vw.px.w, s.r); let r0 = s.r; var t = max(s.r - 0.012, 0.03); tn = 0u; if (s0.ok && TRY != 4u) { let at = (u32(c.x) / 8u + u32(c.y) / 8u * ((textureDimensions(ga).x + 7u) / 8u)) * 32u; if (tl[at] < 32u) { tn = at + 1u; nn = i32(tl[at]); } } if (tn == 0u) { gather(vw.eye.xyz + d * s.r, 0.11 + REACH_); } var far = false;
   // a thin thing right beside this pixel may have too few splats to cover it here: then the walk begins in front of it
   var rS = -1.0; let tn0 = tn; let nn0 = nn;
