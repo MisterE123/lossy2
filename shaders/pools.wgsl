@@ -3,7 +3,7 @@ const SUN_ = vec3f(0.42, 0.84, -0.34);
 fn rn(h: Hit, k: u32) -> f32 { return hashv(h.seed >> 25u, k); }
 fn lh(i: f32, s: f32) -> f32 { var h = bitcast<u32>(i32(i)) * 0x27d4eb2du ^ bitcast<u32>(i32(s * 7.0)) * 0x165667b1u; h = (h ^ (h >> 15u)) * 0x2c1b3c6du; h = (h ^ (h >> 12u)) * 0x297a2d39u; return f32((h ^ (h >> 15u)) & 0xffffffu) / 16777216.0; }
 fn lh3(a: vec2f, s: f32) -> vec3f { return h33(vec3f(a, s)); }
-var<private> PAL: array<vec3f, 14> = array<vec3f, 14>(vec3f(0.835, 0.835, 0.800), vec3f(0.840, 0.800, 0.705), vec3f(0.725, 0.780, 0.735), vec3f(0.470, 0.655, 0.660), vec3f(0.205, 0.435, 0.460), vec3f(0.130, 0.215, 0.310), vec3f(0.725, 0.650, 0.525), vec3f(0.565, 0.565, 0.545), vec3f(0.815, 0.735, 0.520), vec3f(0.785, 0.660, 0.610), vec3f(0.105, 0.110, 0.115), vec3f(0.640, 0.735, 0.785), vec3f(0.560, 0.625, 0.545), vec3f(0.600, 0.390, 0.290));
+var<private> PAL: array<vec3f, 14> = array<vec3f, 14>(vec3f(0.835, 0.835, 0.800), vec3f(0.840, 0.800, 0.705), vec3f(0.725, 0.780, 0.735), vec3f(0.470, 0.655, 0.660), vec3f(0.205, 0.435, 0.460), vec3f(0.130, 0.215, 0.310), vec3f(0.725, 0.650, 0.525), vec3f(0.565, 0.565, 0.545), vec3f(0.830, 0.775, 0.610), vec3f(0.785, 0.660, 0.610), vec3f(0.105, 0.110, 0.115), vec3f(0.640, 0.735, 0.785), vec3f(0.560, 0.625, 0.545), vec3f(0.600, 0.390, 0.290));
 // ---- light thrown together by small waves: where the surface acts as a lens the light folds over itself. One over the squeeze of the light sheet
 fn caus(q: vec2f, t: f32, foc: f32) -> f32 { var x = q; var H = vec3f(0.0);
   for (var j = 0; j < 3; j++) { var g = vec2f(0.0); H = vec3f(0.0); var an = 0.4; var k = 6.5; var w = 0.115; for (var i = 0; i < 9; i++) { let d = vec2f(cos(an), sin(an)); let ph = dot(x, d) * k + t * sqrt(k) * 0.55 + f32(i) * 2.1; let s = sin(ph) * w * foc; g += d * (cos(ph) * w * foc / k); H -= s * vec3f(d.x * d.x, d.y * d.y, d.x * d.y) * 1.0; an += 2.39996 + 0.31 * f32(i & 1); k *= 1.27; w *= 1.06; } if (j < 2) { x = q - g; } }
@@ -55,7 +55,7 @@ fn finish(a: Pl, h: Hit) -> Fin {
 fn tilt(t: Tl, r: vec3f) -> f32 { return dot(t.c, (r.xy - 0.5)) * select(0.012, 0.030, t.w.x < 0.03); }
 fn age(h: Hit) -> f32 { return f32((h.seed >> 22u) & 7u) / 7.0; }
 // has this tile let go? Tiles fall in hollow patches, near water and in corners, and more in old rooms
-fn gone(f: Fin, a: Pl, h: Hit, r: vec3f) -> bool { if (a.face == 1u && a.y < 0.0) { return r.z > 0.997; } return N[6] + 0.25 * N[2] * 0.0 > 1.02 - 0.42 * age(h) + 0.25 * r.z; }
+fn gone(f: Fin, a: Pl, h: Hit, r: vec3f) -> bool { if (a.face == 1u && a.y < 0.0) { return r.z > 0.997; } let k = select(9.0, 24.0, f.t.w.x < 0.03 && f.t.w.y < 0.03); let q = f.t.id / vec2f(k, k * clamp(f.t.w.x / f.t.w.y, 0.4, 3.0)); let i = floor(q); let g = lh3(i, f.sd + 9.0); if (g.z > 0.03 + 0.16 * age(h)) { return false; } let d = length((q - i - 0.5 - (g.xy - 0.5) * 0.35) * vec2f(1.0, 1.0)); return d + 0.22 * (r.z - 0.5) < 0.16 + 0.22 * lh3(i, f.sd + 3.0).x; }
 fn joint(t: Tl) -> f32 { return smoothstep(t.j * 0.75, t.j * 0.75 + 0.0011, t.e); }
 fn tiled(m: u32) -> bool { return m >= 1u && m <= 8u; }
 fn plasterh() -> f32 { let fl = smoothstep(0.46, 0.50, N[7] + 0.2 * N[3] - 0.45 + 0.5 * N[1]); return 0.0012 * N[1] + 0.0006 * N[2] + 0.0002 * N[4] - 0.0016 * fl + 0.0014 * smoothstep(0.40, 0.10, C.x) * smoothstep(0.1, 0.5, N[1]) * (1.0 - fl); }
@@ -65,7 +65,7 @@ fn mask(m: u32) -> u32 { if (tiled(m)) { return 0x7ffu; } if (m == 10u) { return
 fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
   P = p; let m = h.mat; if (m == 13u || m == 14u || m == 21u || m == 22u || m == 23u || m == 9u || m == 11u || m == 12u || m == 17u || m == 18u || m == 20u || m == 19u) { if (m == 21u) { let q = h.lp.xz; let s = abs(fract(select(q.x, q.y, h.seed == 2u) / 0.016) - 0.5) * 2.0; if (h.seed >= 2u) { let ac = select(h.dim.z - abs(q.y), h.dim.x - abs(q.x), h.seed == 2u); return -0.0045 * smoothstep(0.42, 0.55, s) * step(0.016, ac) * step(0.012, abs(ac - 0.105)); } let rim = select(length(q), max(abs(q.x), abs(q.y)), h.seed == 0u); return -0.0045 * smoothstep(0.42, 0.55, s) * step(rim, h.dim.x - 0.014); }
     if (m == 14u) { let q = (h.lp.xy + h.dim.xy) / 0.2; let c = (fract(q) - 0.5) * 0.2; let e = 0.1 - max(abs(c.x), abs(c.y)); return -0.006 * smoothstep(0.007, 0.004, e) - 0.0015 * smoothstep(0.02, 0.006, e) + 0.0006 * wave(c.x / 0.022); } return 0.0; }
-  var a: Pl; var f: Fin; let ti = tiled(m); if (ti) { a = place(p, n, h); f = finish(a, h); } let pl = m == 10u || (ti && f.k == 99u); fill(select(select(0x20cu, 0x1cu, m == 16u), select(0x40u, 0x9eu, pl), ti || pl)); if (pl) { net(p * 34.0); return plasterh(); }
+  var a: Pl; var f: Fin; let ti = tiled(m); if (ti) { a = place(p, n, h); f = finish(a, h); } let pl = m == 10u || (ti && f.k == 99u); fill(select(select(0x20cu, 0x1cu, m == 16u), select(0x0u, 0x9eu, pl), ti || pl)); if (pl) { net(p * 34.0); return plasterh(); }
   if (ti) { let r = lh3(f.t.id, f.sd); if (gone(f, a, h, r)) { return -0.0062 + 0.0011 * wave(a.v / 0.0085); }
     var o = joint(f.t) * 0.0015 - 0.0015 + tilt(f.t, r) + (r.z - 0.5) * 0.0005; o -= 0.0006 * smoothstep(0.004, 0.0, f.t.e - f.t.j); if (h.mat == 6u && f.band) { o += 0.0005 * wave(a.v / 0.0085); } return o; }
   if (m == 16u) { if (h.seed == 9u) { return 0.004 * N[4]; } if (h.seed >= 6u) { return 0.012 * N[2] + 0.002 * N[3]; } return 0.0009 * wave(p.x * 160.0) * wave(p.z * 160.0) + 0.0006 * wave(p.y * 170.0); }
@@ -133,11 +133,11 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   if (m == 9u) { var A = array<vec3f, 4>(vec3f(0.6), vec3f(0.590, 0.745, 0.740), vec3f(0.800, 0.690, 0.475), vec3f(0.765, 0.545, 0.480)); var a = srgb(A[h.seed & 3u]) * (0.93 + 0.10 * N[1] + 0.05 * N[9]); a = wash(a, vec3f(0.78, 0.77, 0.73), smoothstep(0.0, 0.8, N[9] + 0.5 * N[1]) * 0.5); return mat0(a, 0.20 + 0.2 * smoothstep(-0.2, 0.5, N[9])); }
   return o;
 }
-const CAU = 0.9;
+const CAU = 0.8;
 // ---- the sky over the wells; low down it is never seen, so there it is what a room is like: water that finds nothing to mirror takes this
 fn scene_sky(d: vec3f) -> vec3f { let y = d.y; let room = vec3f(0.026, 0.028, 0.027); if (y < 0.30) { return room; } var c = mix(vec3f(0.155, 0.165, 0.170), vec3f(0.070, 0.105, 0.150), smoothstep(0.35, 1.0, y)); let q = d / max(y, 0.1); let k = gn(vec3f(q.xz * 1.6, 0.0)) * 0.7 + 0.35 * gn(vec3f(q.xz * 4.1, 3.0)); c = mix(c, vec3f(0.185, 0.182, 0.176), smoothstep(-0.25, 0.55, k)); return mix(room, c, smoothstep(0.30, 0.55, y)); }
 fn scene_haze(d: vec3f) -> vec3f { return vec3f(0.045, 0.048, 0.046); }
 // light sent up by the water on to walls and ceilings: only where a room has water in it (each such room sends a lamp without light that says so)
 fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { if (p.y < 0.01) { return vec3f(0.0); } var s = 0.0;
   for (var i = 0u; i < fld.cnt.y; i++) { if (lights[i].reach > 0.02) { continue; } let q = lights[i]; let v = p - q.pos; let ca = cos(q.cone); let sa = sin(q.cone); let l = vec2f(v.x * ca - v.z * sa, v.x * sa + v.z * ca); if (abs(l.x) < q.dir.x + 0.25 && abs(l.y) < q.dir.z + 0.25) { s = max(s, q.flicker * smoothstep(q.dir.y + 1.5, 0.3, p.y)); } }
-  if (s < 0.01) { return vec3f(0.0); } let nh = normalize(n.xz + vec2f(1e-4)); let wl = smoothstep(0.85, 0.5, abs(n.y)); let q = mix(p.xz, vec2f(dot(p.xz, vec2f(-nh.y, nh.x)), p.y * 0.8), wl); let f = mix(1.0, 0.55 * smoothstep(3.2, 0.2, p.y), wl) * smoothstep(0.75, 0.1, n.y); let k = caus(q * 0.8, t * 0.8, 3.0); return vec3f(1.0, 1.0, 0.93) * s * f * max(k - 0.30, 0.0) * 0.15; }
+  if (s < 0.01) { return vec3f(0.0); } let nh = normalize(n.xz + vec2f(1e-4)); let wl = smoothstep(0.85, 0.5, abs(n.y)); let q = mix(p.xz, vec2f(dot(p.xz, vec2f(-nh.y, nh.x)), p.y * 0.8), wl); let f = mix(1.0, 0.55 * smoothstep(3.2, 0.2, p.y), wl) * smoothstep(0.75, 0.1, n.y); let k = caus(q * 0.8, t * 0.8, 3.0); return vec3f(1.0, 1.0, 0.93) * s * f * max(k - 0.28, 0.0) * 0.10; }
