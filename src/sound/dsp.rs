@@ -31,7 +31,8 @@ pub const NO_AIR: Air = Air { lo: 100.0, hi: 1000.0, amp: 0.0, env: ON, pink: 0.
 pub const NO_GRAINS: Grains = Grains { rate: 0.0, lo: 500.0, hi: 2000.0, ring: 0.01, amp: 0.0, env: ON, rise: 0.0, strike: 0.0, clump: 0.0 };
 impl Default for Patch { fn default() -> Self { Patch { wait: 0.0, len: f32::INFINITY, gain: 1.0, air: [NO_AIR; 2], grains: [NO_GRAINS; 2], modes: [[0.0; 3]; 6], blow: [0.0; 2], tone: Tone { hz: 0.0, edge: 2.0, amp: 0.0, drift: 0.0, wob: 0.0, chop: 0.0, env: ON }, slip: Slip { r0: 0.0, r1: 0.0, uneven: 0.3, amp: 0.0, env: ON }, bend: 0.0, dull: 0.0 } } }
 /// where a voice is heard from: its place in the world (or that of the opening it comes through), what is lost on the way, how much of it feeds the room
-#[derive(Clone, Copy, Debug)] pub struct Place { pub pos: Vec3, pub gain: f32, pub cut: f32, pub wet: f32 }
+#[derive(Clone, Copy, Debug)] pub struct Place { pub pos: Vec3, pub gain: f32, pub cut: f32, pub wet: f32, /// metres it is wide: nearer than that it is all round one and grows no louder
+    pub size: f32 }
 /// one wall as heard: the way to it, metres, share given back, what is left of the highs (Hz)
 #[derive(Clone, Copy, Debug, Default)] pub struct Tap { pub dir: Vec3, pub dist: f32, pub gain: f32, pub cut: f32 }
 #[derive(Clone, Copy, Debug)] pub struct Room { /// mean way between two walls, m
@@ -79,7 +80,7 @@ struct Voice { on: bool, p: Patch, d: Dice, t: f32, air: [AirS; 2], pool: [Rotor
     fade: f32, life: f32, hands: [f32; 4], want: [f32; 4], place: Place, goal: Place, cut: [f32; 2], line: [f32; 256], at: usize, ear: [Ear; 2], fresh: bool }
 #[derive(Clone, Copy, Default)] struct Ear { late: f32, gain: f32, x1: f32, y1: f32, b0: f32, b1: f32, a1: f32, pinna: f32, back: f32 }
 impl Voice {
-    fn new() -> Voice { Voice { on: false, p: Patch::default(), d: Dice(1), t: 0.0, air: [AirS::default(); 2], pool: [Rotor::default(); 12], next: 0, modes: [Rotor::default(); 6], flurry: [Slow::default(); 2], ph: 0.0, drift: Slow::default(), wob: Slow::default(), slip: 0.0, jerk: 0.0, jerk_n: 0.0, blow: 0.0, dull: 0.0, out: 0.0, fade: 0.0, life: 1.0, hands: [1.0; 4], want: [1.0; 4], place: Place { pos: Vec3::ZERO, gain: 0.0, cut: 2e4, wet: 0.0 }, goal: Place { pos: Vec3::ZERO, gain: 0.0, cut: 2e4, wet: 0.0 }, cut: [0.0; 2], line: [0.0; 256], at: 0, ear: [Ear::default(); 2], fresh: true } }
+    fn new() -> Voice { Voice { on: false, p: Patch::default(), d: Dice(1), t: 0.0, air: [AirS::default(); 2], pool: [Rotor::default(); 12], next: 0, modes: [Rotor::default(); 6], flurry: [Slow::default(); 2], ph: 0.0, drift: Slow::default(), wob: Slow::default(), slip: 0.0, jerk: 0.0, jerk_n: 0.0, blow: 0.0, dull: 0.0, out: 0.0, fade: 0.0, life: 1.0, hands: [1.0; 4], want: [1.0; 4], place: Place { pos: Vec3::ZERO, gain: 0.0, cut: 2e4, wet: 0.0, size: 0.3 }, goal: Place { pos: Vec3::ZERO, gain: 0.0, cut: 2e4, wet: 0.0, size: 0.3 }, cut: [0.0; 2], line: [0.0; 256], at: 0, ear: [Ear::default(); 2], fresh: true } }
     fn start(&mut self, seed: u32, p: Patch, at: Place, sr: f32) {
         *self = Voice::new(); self.on = true; self.p = p; self.d = Dice(seed | 1); for _ in 0..4 { self.d.u(); } self.t = -p.wait; self.place = at; self.goal = at; self.ph = self.d.f() * TAU;
         for (s, a) in self.air.iter_mut().zip(&p.air) { let w = if a.q > 0.0 { (a.lo * a.hi).sqrt() / a.q * 1.57 } else { (a.hi - a.lo).max(30.0) }; s.norm = 1.732 * if a.pink > 0.5 { 1.25 / ((a.hi / a.lo.max(20.0)).ln().max(0.2)).sqrt() } else { (sr * 0.5 / w).sqrt() }; }
@@ -109,6 +110,8 @@ impl Voice {
         if self.t > self.p.len { self.on = false; self.life = 0.0; } let (g0, g1) = (l0 * l0 * self.p.gain * self.hands[0], self.life * self.life * self.p.gain * self.hands[0]); let g0 = if self.out == 0.0 { g1 } else { g0 }; self.out = 1.0; for (i, v) in o.iter_mut().enumerate() { *v *= g0 + (g1 - g0) * i as f32 / B as f32; }
     }
 }
+/// a wide thing close by has no side
+fn vec3x(h: Vec3, f: f32) -> Vec3 { let l = h.length(); Vec3::new(h.x * f, h.y, h.z - (1.0 - f) * l) }
 const HEAD: f32 = 0.0875; const C: f32 = 343.0;
 /// a round head of 8.75 cm: how late (samples) and how shaded a sound from `v` (x right, y up, z behind) comes to an ear on side s
 fn listen(v: Vec3, s: f32, sr: f32) -> Ear {
@@ -149,11 +152,11 @@ impl Mixer {
         while let Some(m) = self.ring.get() { self.hear(m); } let sr = self.sr; let bt = B as f32 / sr; self.wait -= bt; let k = 1.0 - (-bt / 0.012).exp(); self.eye += (self.eye_t - self.eye) * k; let q = if self.look.dot(self.look_t) < 0.0 { -self.look_t } else { self.look_t }; self.look = (self.look + (q - self.look) * k).normalize(); let inv = self.look.conjugate(); let eye = self.eye;
         let (mut dry, mut send) = ([[0.0f32; 2]; B], [0.0f32; B]); let mut o = [0.0f32; B];
         for v in &mut self.voices { if !v.on { continue; } v.make(&mut o, sr); let was = v.place; let g = v.goal; let kk = 1.0 - (-bt / 0.09).exp(); v.place.pos += (g.pos - v.place.pos) * (kk * 0.7); v.place.gain += (g.gain - v.place.gain) * kk; v.place.cut *= (g.cut / v.place.cut).powf(kk); v.place.wet += (g.wet - v.place.wet) * kk;
-            let rel = v.place.pos - eye; let d = rel.length(); let h = inv * rel; let near = 1.0 / d.max(0.35); let a = pole((v.place.cut / (1.0 + d * 0.004)).min(20000.0), sr); let full = v.place.cut > 19000.0 && d < 12.0;
+            let rel = v.place.pos - eye; let d = rel.length(); let h = inv * rel; let wide = v.place.size.max(0.3); let near = 1.0 / (d * d + wide * wide).sqrt(); let h = { let f = d / (d + wide * 0.35); vec3x(h, f) }; let a = pole((v.place.cut / (1.0 + d * 0.004)).min(20000.0), sr); let full = v.place.cut > 19000.0 && d < 12.0;
             if !full { for x in o.iter_mut() { v.cut[0] += a * (*x - v.cut[0]); v.cut[1] += a * (v.cut[0] - v.cut[1]); *x = v.cut[1]; } }
             // near by, the room hears a thing before the ears do; far off, its walls get less of it
             let wet0 = was.wet; let wet = v.place.wet; for i in 0..B { send[i] += o[i] * (wet0 + (wet - wet0) * i as f32 / B as f32); }
-            let mut e = [listen(h, -1.0, sr), listen(h, 1.0, sr)]; for (s, e) in e.iter_mut().enumerate() { let side = if s == 0 { -HEAD } else { HEAD }; let de = (h - Vec3::X * side).length().max(0.12); e.gain = v.place.gain * near * (d.max(0.35) / de.max(0.30)).clamp(0.7, 1.5); if v.fresh { v.ear[s] = *e; } }
+            let mut e = [listen(h, -1.0, sr), listen(h, 1.0, sr)]; for (s, e) in e.iter_mut().enumerate() { let side = if s == 0 { -HEAD } else { HEAD }; let de = (h - Vec3::X * side).length().max(0.12); e.gain = v.place.gain * near * (d.max(0.35) / de.max(0.30)).clamp(0.7, 1.4); if v.fresh { v.ear[s] = *e; } }
             v.fresh = false; for i in 0..B { v.line[(v.at + i) & 255] = o[i]; }
             for s in 0..2 { let (p, n) = (v.ear[s], e[s]); let mut q = Ear { x1: p.x1, y1: p.y1, pinna: p.pinna, ..n }; let ab = pole(4200.0, sr); for i in 0..B { let u = i as f32 / B as f32; let l = p.late + (n.late - p.late) * u; let li = l as usize; let f = l - li as f32; let x0 = v.line[(v.at + i + 256 - li) & 255]; let x1 = v.line[(v.at + i + 255 - li) & 255]; let x = (x0 + (x1 - x0) * f) * (p.gain + (n.gain - p.gain) * u); let y = n.b0 * x + n.b1 * q.x1 - n.a1 * q.y1; q.x1 = x; q.y1 = y + 1e-20; q.pinna += ab * (y - q.pinna); dry[i][s] += y - (y - q.pinna) * (p.back + (n.back - p.back) * u); } v.ear[s] = q; } v.at = (v.at + B) & 255; }
         // the walls near by, one echo from each
