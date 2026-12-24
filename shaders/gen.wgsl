@@ -32,9 +32,9 @@ fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0
 // ---- standing lights: what reaches each splat directly and after one bounce
 fn lamp(p: vec3f, n: vec3f, steps: i32) -> vec3f { var L = vec3f(0.0); for (var i = 0u; i < fld.cnt.y; i++) { let q = lights[i]; let w = q.pos - p; let r = length(w); if (r > q.reach || dot(w, n) <= 0.0) { continue; } let l = w / r; var s = dot(n, l) / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } if (s * lum(q.color) < 1e-4) { continue; } L += q.color * s * vis(p + n * 0.006, q.pos - l * q.radius * 1.05, steps); } return L; }
 @compute @workgroup_size(64) fn bake(@builtin(global_invocation_id) g: vec3u) {
-  let i = ch.first + g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let s = outs[i]; let n = octD(s.n); var L = lamp(s.p, n, 48); let N = 20u; var I = vec3f(0.0); let m = tb(n);
+  let i = ch.first + g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let s = outs[i]; let n = octD(s.n); var L = lamp(s.p, n, 48); let N = 32u; var I = vec3f(0.0); let m = tb(n);
   for (var k = 0u; k < N; k++) { let r = h33(s.p * 1931.0 + f32(k) * 7.0); let a = (f32(k) + r.x) * 2.39996; let z = sqrt((f32(k) + r.y) / f32(N)); let d = m * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))); var t = 0.03; var hit = false; for (var j = 0; j < 36; j++) { let e = dist(s.p + d * t); if (e < 0.004 + t * 0.003) { hit = true; break; } t += min(e, 1.2); if (t > 18.0) { break; } }
-    if (hit) { let q = s.p + d * t; let qn = gradc(q, 0.02); let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = lamp(q, qn, 28) * mt.albedo; I += b * min(1.0, 0.35 / max(lum(b), 1e-5)); } }
+    if (hit) { let q = s.p + d * t; let qn = gradc(q, 0.02); let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = lamp(q, qn, 28) * mt.albedo; I += b * min(1.0, 0.16 / max(lum(b), 1e-5)); } }
   outs[i].irr = hdrE(L + I / f32(N) * 1.35);
 }
 // ---- a small block of the field round the walker, for feet and shoulders
