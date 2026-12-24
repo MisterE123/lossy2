@@ -133,7 +133,8 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   if (m == 9u) { var A = array<vec3f, 4>(vec3f(0.6), vec3f(0.590, 0.745, 0.740), vec3f(0.800, 0.690, 0.475), vec3f(0.765, 0.545, 0.480)); var a = srgb(A[h.seed & 3u]) * (0.93 + 0.10 * N[1] + 0.05 * N[9]); a = wash(a, vec3f(0.78, 0.77, 0.73), smoothstep(0.0, 0.8, N[9] + 0.5 * N[1]) * 0.5); return mat0(a, 0.20 + 0.2 * smoothstep(-0.2, 0.5, N[9])); }
   return o;
 }
-const CAU = 0.8;
+const CAU = 0.0; // the net of light under water moves: scene_caus, asked for by the light pass
+fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { let side = abs(n.y) < 0.6; let k = caus(p.xz + p.y * SUN_.xz * -1.2 + select(vec2f(0.0), vec2f(p.y * 0.7, p.y * 0.4), side), t, 2.1 + 1.5 * smoothstep(0.0, -1.1, p.y)); return mix(1.0, 0.66 + 0.62 * k, select(1.0, 0.55, side) * smoothstep(0.0, -0.22, p.y) * smoothstep(-5.5, -1.2, p.y) * 0.8); }
 // ---- the sky over the wells; low down it is never seen, so there it is what a room is like: water that finds nothing to mirror takes this
 fn scene_sky(d: vec3f) -> vec3f { let y = d.y; let room = vec3f(0.026, 0.028, 0.027); if (y < 0.30) { return room; } var c = mix(vec3f(0.100, 0.106, 0.108), vec3f(0.050, 0.074, 0.104), smoothstep(0.35, 1.0, y)); let q = d / max(y, 0.1); let k = gn(vec3f(q.xz * 1.6, 0.0)) * 0.7 + 0.35 * gn(vec3f(q.xz * 4.1, 3.0)); c = mix(c, vec3f(0.122, 0.120, 0.115), smoothstep(-0.25, 0.55, k)); return mix(room, c, smoothstep(0.30, 0.55, y)); }
 fn scene_haze(d: vec3f) -> vec3f { return vec3f(0.045, 0.048, 0.046); }
