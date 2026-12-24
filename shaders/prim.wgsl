@@ -10,8 +10,11 @@ fn sdBox(p: vec3f, h: vec3f, r: f32) -> f32 { let q = abs(p) - (h - r); return l
 fn capEnd(a: f32, b: f32, r: f32) -> f32 { return min(max(a, b), 0.0) + length(max(vec2f(a, b), vec2f(0.0))) - r; }
 fn sdBezier(p: Prim, w: vec3f) -> f32 {
   let a = p.pos; let b = p.rot.xyz; let c = p.size; var sq = p.par.x; if (sq <= 0.0) { sq = 1.0; } var bd = 1e9; var bt = 0.0; let iv = vec3f(1.0, 1.0 / sq, 1.0);
-  for (var i = 0; i <= 8; i++) { let t = f32(i) / 8.0; let u = 1.0 - t; let v = (w - (a * (u * u) + b * (2.0 * u * t) + c * (t * t))) * iv; let d = dot(v, v); if (d < bd) { bd = d; bt = t; } }
-  var st = 0.0625; for (var k = 0; k < 4; k++) { let t0 = bt; for (var s = -1.0; s < 1.5; s += 2.0) { let t = clamp(t0 + s * st, 0.0, 1.0); let u = 1.0 - t; let v = (w - (a * (u * u) + b * (2.0 * u * t) + c * (t * t))) * iv; let d = dot(v, v); if (d < bd) { bd = d; bt = t; } } st *= 0.5; }
+  let A = (a - w) * iv; let B = 2.0 * (b - a) * iv; let C = (a - 2.0 * b + c) * iv;
+  for (var i = 0; i <= 6; i++) { let t = f32(i) / 6.0; let v = A + (B + C * t) * t; let d = dot(v, v); if (d < bd) { bd = d; bt = t; } }
+  let k3 = 2.0 * dot(C, C); let k2 = 3.0 * dot(B, C); let k1 = dot(B, B) + 2.0 * dot(A, C); let k0 = dot(A, B); // the nearest point exactly: anything less leaves a crease at every step
+  for (var i = 0; i < 4; i++) { let f = ((k3 * bt + k2) * bt + k1) * bt + k0; let g = max((3.0 * k3 * bt + 2.0 * k2) * bt + k1, 0.12 * k1 + 1e-6); bt = clamp(bt - clamp(f / max(g, 1e-6), -0.12, 0.12), 0.0, 1.0); }
+  let ev = A + (B + C * bt) * bt; bd = dot(ev, ev);
   return (sqrt(bd) - mix(p.rot.w, p.round, bt)) * min(sq, 1.0);
 }
 fn sdPrim(p: Prim, w: vec3f) -> f32 {

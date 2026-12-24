@@ -57,7 +57,8 @@ impl Prim {
     /// world bounds, with room for blending
     pub fn fit(mut self) -> Self {
         let m = self.blend + 0.02;
-        if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round); self.lo = a.min(b).min(c) - r - m; self.hi = a.max(b).max(c) + r + m; return self; }
+        if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round); let q = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let m = (self.blend / q.min(1.0)).min(self.blend + 1.3) + 0.02; let e = vec3(r + m, r * q.max(1.0) + m * q.max(1.0), r + m); self.lo = a.min(b).min(c) - e; self.hi = a.max(b).max(c) + e; return self; } // a flattened solid's distance is given short, so its melting reaches further
+        let m = if self.kind == Kind::Ellipsoid as u32 { m + (self.blend * 0.6).min(1.3) } else { m };
         let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w); let k = Mat3::from_quat(q);
         let (mut c, mut h) = (Vec3::ZERO, self.size);
         if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }

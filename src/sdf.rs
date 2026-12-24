@@ -24,8 +24,9 @@ pub fn prim(p: &Prim, w: Vec3) -> f32 {
 fn bezier(p: &Prim, w: Vec3) -> f32 {
     let (a, b, c) = (p.pos, vec3(p.rot.x, p.rot.y, p.rot.z), p.size); let mut best = (f32::MAX, 0.0); // eight chords and a refinement: never exact, never far off
     let at = |t: f32| { let u = 1.0 - t; a * (u * u) + b * (2.0 * u * t) + c * (t * t) }; let sq = if p.par.x > 0.0 { p.par.x } else { 1.0 };
-    let dist = |t: f32| { let mut v = w - at(t); v.y /= sq; v.length() }; for i in 0..=8 { let t = i as f32 / 8.0; let d = dist(t); if d < best.0 { best = (d, t); } }
-    let mut st = 0.0625; for _ in 0..4 { for s in [-st, st] { let t = (best.1 + s).clamp(0.0, 1.0); let d = dist(t); if d < best.0 { best = (d, t); } } st *= 0.5; }
+    let iv = vec3(1.0, 1.0 / sq, 1.0); let _ = &at; let (ka, kb, kc) = ((a - w) * iv, 2.0 * (b - a) * iv, (a - 2.0 * b + c) * iv); let len = |t: f32| (ka + (kb + kc * t) * t).length();
+    for i in 0..=6 { let t = i as f32 / 6.0; let d = len(t); if d < best.0 { best = (d, t); } }
+    let (k3, k2, k1, k0) = (2.0 * kc.dot(kc), 3.0 * kb.dot(kc), kb.dot(kb) + 2.0 * ka.dot(kc), ka.dot(kb)); for _ in 0..4 { let t = best.1; let f = ((k3 * t + k2) * t + k1) * t + k0; let g = ((3.0 * k3 * t + 2.0 * k2) * t + k1).max(0.12 * k1 + 1e-6).max(1e-6); best.1 = (t - (f / g).clamp(-0.12, 0.12)).clamp(0.0, 1.0); } best.0 = len(best.1);
     (best.0 - (p.rot.w + (p.round - p.rot.w) * best.1)) * sq.min(1.0)
 }
 pub fn smin(a: f32, b: f32, k: f32) -> f32 { if k <= 0.0 { return a.min(b); } let h = (k - (a - b).abs()).max(0.0) / k; a.min(b) - h * h * k * 0.25 }
