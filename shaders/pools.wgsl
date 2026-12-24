@@ -55,7 +55,7 @@ fn finish(a: Pl, h: Hit) -> Fin {
 fn tilt(t: Tl, r: vec3f) -> f32 { return dot(t.c, (r.xy - 0.5)) * select(0.012, 0.030, t.w.x < 0.03); }
 fn age(h: Hit) -> f32 { return f32((h.seed >> 22u) & 7u) / 7.0; }
 // has this tile let go? Tiles fall in hollow patches, near water and in corners, and more in old rooms
-fn gone(f: Fin, a: Pl, h: Hit, r: vec3f) -> bool { if (a.face == 1u && a.y < 0.0) { return r.z > 0.997; } let k = select(9.0, 24.0, f.t.w.x < 0.03 && f.t.w.y < 0.03); let q = f.t.id / vec2f(k, k * clamp(f.t.w.x / f.t.w.y, 0.4, 3.0)); let i = floor(q); let g = lh3(i, f.sd + 9.0); if (g.z > 0.03 + 0.16 * age(h)) { return false; } let d = length((q - i - 0.5 - (g.xy - 0.5) * 0.35) * vec2f(1.0, 1.0)); return d + 0.22 * (r.z - 0.5) < 0.16 + 0.22 * lh3(i, f.sd + 3.0).x; }
+fn gone(f: Fin, a: Pl, h: Hit, r: vec3f) -> bool { if (a.face == 1u && a.y < 0.0) { return r.z > 0.997; } let k = select(13.0, 30.0, f.t.w.x < 0.03 && f.t.w.y < 0.03); let q = f.t.id / vec2f(k, k * clamp(f.t.w.x / f.t.w.y, 0.4, 3.0)); let i = floor(q); let g = lh3(i, f.sd + 9.0); if (g.z > 0.004 + 0.055 * age(h)) { return false; } let e = lh3(i, f.sd + 3.0); let v = q - i - 0.5 - (g.xy - 0.5) * 0.4; let c = cos(e.y * 6.3); let w = vec2f(v.x * c + v.y * sqrt(max(1.0 - c * c, 0.0)), v.y * c - v.x * sqrt(max(1.0 - c * c, 0.0))) * vec2f(1.0, 1.0 + 2.2 * e.z); return length(w) + 0.30 * (r.z - 0.5) < 0.07 + 0.26 * e.x * e.x; }
 fn joint(t: Tl) -> f32 { return smoothstep(t.j * 0.75, t.j * 0.75 + 0.0011, t.e); }
 fn tiled(m: u32) -> bool { return m >= 1u && m <= 8u; }
 fn plasterh() -> f32 { let fl = smoothstep(0.46, 0.50, N[7] + 0.2 * N[3] - 0.45 + 0.5 * N[1]); return 0.0012 * N[1] + 0.0006 * N[2] + 0.0002 * N[4] - 0.0016 * fl + 0.0014 * smoothstep(0.40, 0.10, C.x) * smoothstep(0.1, 0.5, N[1]) * (1.0 - fl); }
@@ -96,7 +96,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     let chip = smoothstep(0.0022, 0.0, t.e - t.j - 0.006 * smoothstep(0.35, 0.8, N[3] + 0.5 * c.edge)) * step(0.80 - 0.15 * ag, r.z); b = mix(b, srgb(vec3f(0.70, 0.60, 0.48)), chip * 0.8); ro = mix(ro, 0.8, chip);
     // the joints
     var gr = srgb(vec3f(0.700, 0.690, 0.650)) * (0.90 + 0.25 * N[2]); if (t.w.x < 0.03 && t.w.y < 0.03) { gr = mix(gr, b * 0.80, 0.55); } gr = mix(gr, gr * vec3f(1.0, 0.92, 0.78), smoothstep(-0.2, 0.5, N[1]) * 0.6); let mil = smoothstep(0.0, 0.5, N[7] + 0.35 * smoothstep(0.7, 0.05, abs(yw - 0.15)) + 0.4 * c.cav - 0.35 + 0.3 * ag); gr = mix(gr, srgb(vec3f(0.17, 0.175, 0.15)), mil * 0.55 * step(0.0, yw)); gr = mix(gr, gr * vec3f(0.62, 0.78, 0.66), smoothstep(0.0, -0.6, yw) * 0.6);
-    var al = mix(gr, b, g); ro = mix(0.85, ro, g); if (off) { al = srgb(vec3f(0.555, 0.540, 0.500)) * (0.82 + 0.25 * N[10] + 0.12 * wave(a.v / 0.0085)); ro = 0.92; }
+    var al = mix(gr, b, g); ro = mix(0.85, ro, g); if (off) { al = srgb(vec3f(0.640, 0.625, 0.580)) * (0.82 + 0.25 * N[10] + 0.12 * wave(a.v / 0.0085)); ro = 0.92; }
     if (a.face == 1u) { let walk = smoothstep(-0.2, 0.4, N[1]); ro = max(ro, 0.16 + 0.16 * walk); al *= 0.95 - 0.07 * walk; }
     // dirt that runs, hands and feet, what a sponge leaves behind
     let film = sat(0.35 * ag + 0.55 * N[7] + 0.25 * N[5] - 0.05); al = mix(al, al * srgb(vec3f(0.86, 0.82, 0.72)), film * 0.8); ro = mix(ro, ro + 0.22, film); al *= 1.0 - 0.38 * c.cav * (0.6 + 0.6 * N[2]);
@@ -135,7 +135,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
 }
 const CAU = 0.8;
 // ---- the sky over the wells; low down it is never seen, so there it is what a room is like: water that finds nothing to mirror takes this
-fn scene_sky(d: vec3f) -> vec3f { let y = d.y; let room = vec3f(0.026, 0.028, 0.027); if (y < 0.30) { return room; } var c = mix(vec3f(0.155, 0.165, 0.170), vec3f(0.070, 0.105, 0.150), smoothstep(0.35, 1.0, y)); let q = d / max(y, 0.1); let k = gn(vec3f(q.xz * 1.6, 0.0)) * 0.7 + 0.35 * gn(vec3f(q.xz * 4.1, 3.0)); c = mix(c, vec3f(0.185, 0.182, 0.176), smoothstep(-0.25, 0.55, k)); return mix(room, c, smoothstep(0.30, 0.55, y)); }
+fn scene_sky(d: vec3f) -> vec3f { let y = d.y; let room = vec3f(0.026, 0.028, 0.027); if (y < 0.30) { return room; } var c = mix(vec3f(0.100, 0.106, 0.108), vec3f(0.050, 0.074, 0.104), smoothstep(0.35, 1.0, y)); let q = d / max(y, 0.1); let k = gn(vec3f(q.xz * 1.6, 0.0)) * 0.7 + 0.35 * gn(vec3f(q.xz * 4.1, 3.0)); c = mix(c, vec3f(0.122, 0.120, 0.115), smoothstep(-0.25, 0.55, k)); return mix(room, c, smoothstep(0.30, 0.55, y)); }
 fn scene_haze(d: vec3f) -> vec3f { return vec3f(0.045, 0.048, 0.046); }
 // light sent up by the water on to walls and ceilings: only where a room has water in it (each such room sends a lamp without light that says so)
 fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { if (p.y < 0.01) { return vec3f(0.0); } var s = 0.0;
