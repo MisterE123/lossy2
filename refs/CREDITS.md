@@ -89,3 +89,6 @@ No new page, picture or scene was opened for it. Beds, faults, joints, fossils, 
 - refs/meadow_fog.md and refs/forest.md: colours in fog, distances, sizes (their sources are listed above)
 - Search pictures seen small, for the palette and density of autumn grass in fog and of old mountain woods; the authors' pages were not opened: "Mystery Meadow, Shenandoah National Park" and "Autumn Breathing, Shenandoah National Park" (Joseph Rossbach), "Big Meadows in Fall, Shenandoah National Park, VA", "Shenandoah Fall Snow 2017" (Ed Fuhr Photography), "Smoky Mountains, old growth hemlock & tulip tree"
 - Everything else (worm fences, farm ponds with dams, broomsedge, goldenrod, milkweed, bark of oak, tulip tree, hemlock and beech, rhododendron) is from general knowledge; every shape is made by our own rules
+
+## School and play castle (builder's note)
+No picture or model was copied or used as a source file. Proportions, colours and causes of decay come from refs/school_derelict.md and refs/play_castle.md (their own sources are listed above). One image search ("abandoned school corridor lockers peeling paint daylight") returned three results by title only: an abandoned school hallway, "Free Abandoned Locker Room Image" (StockCake), "Elementary School L, USA" (Obsidian Urbex Photography); none was opened or measured.
