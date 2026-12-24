@@ -183,6 +183,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
 }
 fn loose(m: u32, y: f32) -> bool { return y < 0.40 && (m == 2u || m == 3u || m == 4u || m == 20u); } // nothing loose stays on a wall: there it is rock
 fn scene_micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
+  if (h.mat == 29u) { let on = smoothstep(0.98, 0.6, length(h.lp / h.dim)) * smoothstep(0.2, 0.7, n.y); return 0.006 * gn(p * 5.0) + 0.004 * gn(p * 13.0) + on * (0.008 * abs(gn(p * 17.0)) + 0.0035 * gn(p * 70.0)) + 0.012; }
   let rk = (isRock(h.mat) && !isSoot(h)) || loose(h.mat, n.y) || h.mat == 21u; var d = 0.0; var k = 1.0; var m = h.mat; if (rk) { m = 1u; } SD = 1.0; if ((m >= 2u && m <= 4u) || m == 19u) { let b = bed(p); if (m == 19u || h.tag.x < 0.5) { m = u32(b.x); SD = b.y; } }
   if (h.mat == 9u && h.tag.y < 0.5) { k = glaze(p, n, h); if (k > 0.5) { m = 8u; } } d = microOf(m, p, n, h); if (h.mat == 9u && m == 8u) { d = clamp(d + 0.013 * smoothstep(0.5, 0.60, k), -0.03, 0.03); }
   if (h.mat == 19u && m != 3u) { let b = boot(h); d = mix(d, -0.016 + 0.3 * d + 0.0045 * step(0.45, fract(h.lp.z * 46.0 + abs(h.lp.x) * 16.0)) * step(0.012, abs(h.lp.z + 0.028)), b.x) + 0.005 * b.y; }
@@ -236,6 +237,7 @@ fn matOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   }
 }
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
+  if (h.mat == 29u) { var g = matOf(20u, p, n, ng, h, c); let k = smoothstep(0.98, 0.55, length(h.lp / h.dim) + 0.22 * gn(p * 0.9) + 0.12 * gn(p * 4.0)); let gr = 0.5 + 0.6 * gn(p * 11.0) + 0.5 * gn(p * 60.0); let on = k * smoothstep(0.15, 0.65, n.y + 0.35 * gn(p * 2.3) + 0.2 * gn(p * 9.0)); g.albedo = mix(g.albedo, mix(vec3f(0.030, 0.050, 0.014), vec3f(0.105, 0.140, 0.036), sat(gr)), on * 0.92); g.rough = mix(g.rough, 0.95, on); return g; }
   if (h.mat == 28u) { var g = mat0(vec3f(0.8), 1.0); g.glow = vec3f(7.0, 7.7, 8.2); return g; }
   var m = h.mat; let soot = isSoot(h); if ((isRock(m) && !soot) || m == 21u || loose(m, ng.y)) { m = 1u; } else if (m == 6u) { m = 8u; } else if (m == 19u || (m >= 2u && m <= 4u && h.tag.x < 0.5)) { m = u32(bed(p).x); }
   if (h.mat == 6u && h.tag.x > 0.5) { return wetten(mat0(srgb(vec3f(0.72, 0.655, 0.54)) * (1.0 + 0.5 * gn(p * 40.0)), 0.25), 0.3); }
@@ -259,7 +261,10 @@ fn fallw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   else if (k < 0.86) { let P = 0.42 + 0.25 * r.y; let turn = floor(t / P + r.x); let tau = fract(t / P + r.x) * P; let g = h33(vec3f(f32(i), id, 19.0 + turn)); let a = g.x * 6.2832; let sp = 0.35 + 1.1 * g.y; s.p = q.pos - v * (0.45 * T) - vec3f(0.0, H, 0.0) + u * (r2.x * 2.0 - 1.0) * W * 0.75 + vec3f(cos(a) * sp * tau, (1.2 + 1.4 * g.z) * tau - 4.9 * tau * tau, sin(a) * sp * tau); s.a = vec3f(0.004 + 0.005 * g.z); s.body = q.color * 1.8; s.alpha = 0.5 * smoothstep(0.0, 0.05, tau) * smoothstep(P, P * 0.7, tau); s.cover = 0.4; } // what jumps up again
   else { let P = 5.0 + 4.0 * r.y; let f = fract(t / P + r.x); let turn = floor(t / P + r.x); let g = h33(vec3f(f32(i), id, 29.0 + turn)); let a = g.x * 6.2832; let R = 0.25 + 1.5 * f * (0.4 + g.y); s.p = q.pos - v * (0.45 * T) - vec3f(0.0, H - 0.03 - 0.7 * f * g.z, 0.0) + u * (r2.x * 2.0 - 1.0) * W * 0.8 + vec3f(cos(a), 0.0, sin(a)) * R; s.a = vec3f(0.10 + 0.28 * f); s.body = q.color; s.alpha = 0.055 * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.45, f) * q.par.w; s.cover = 0.5; }
   if (k < 0.72) { s.alpha *= q.par.w; } return s; }
-fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { return fallw(q, i, n, t); }
+// day falling through a hole: motes and thin mist in a widening shaft, turning slowly. par: radius above, height, how much wider below
+fn shaft(q: Alive, i: u32, n: u32, t: f32) -> Soft { let id = f32(q.seed); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let f = fract(r.y + t * (0.004 + 0.004 * r2.x)); let R = q.par.x * (1.0 + (q.par.z - 1.0) * f); let a = r.x * 6.2832 + 0.02 * t * (r2.y - 0.5); let rr = R * sqrt(r.z); var s: Soft; s.p = q.pos + vec3f(cos(a) * rr + 0.05 * f * q.par.y, -f * q.par.y, sin(a) * rr + 0.05 * f * q.par.y); let edge = smoothstep(1.0, 0.55, rr / R) * smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.8, f);
+  if (i % 3u == 0u) { s.a = vec3f(0.004 + 0.004 * r2.z); s.glow = q.color * 0.9; s.alpha = 0.55 * edge * (0.5 + 0.5 * sin(t * 0.7 + r.x * 90.0)); s.cover = 0.1; } else { s.a = vec3f(0.55 + 1.1 * r2.z) * (0.7 + 0.8 * f); s.glow = q.color * (0.30 - 0.15 * f); s.alpha = 0.035 * edge; s.cover = 0.05; } return s; }
+fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { if (q.kind == 1u) { return shaft(q, i, n, t); } return fallw(q, i, n, t); }
 // ---- ferns, where day comes down a hole. A frond rises from the crown, bows over, and carries its leaflets in pairs
 var<private> LEAF: bool;
 fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
