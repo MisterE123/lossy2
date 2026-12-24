@@ -20,13 +20,13 @@ pub trait Scene: Send + Sync {
     /// points worth judging: name, eye, yaw, pitch
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
-#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig;
+#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot;
 // keys 1 to 9 in the game, in this order
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(proof::Proof), Box::new(sample::Sample)] }
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(proof::Proof), Box::new(sample::Sample)] }
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself
 pub fn with_defaults(mut t: String) -> String {
-    for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
+    for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), /* how far scene_macro may set a surface back outside the box of the solid it belongs to */ ("const REACH_", "const REACH_: f32 = 0.10;"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
         ("fn scene_alive(", "fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { var s: Soft; return s; }"), ("fn scene_caus(", "fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { return 1.0; }"), ("fn scene_leaf(", "fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf { var s: Leaf; s.n = vec3f(0.0, 1.0, 0.0); return s; }")] { if !t.contains(f) { t += "\n"; t += d; } } t + "\n"
 }

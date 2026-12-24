@@ -227,3 +227,4 @@ fn fallw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   else { let P = 5.0 + 4.0 * r.y; let f = fract(t / P + r.x); let turn = floor(t / P + r.x); let g = h33(vec3f(f32(i), id, 29.0 + turn)); let a = g.x * 6.2832; let R = 0.25 + 1.5 * f * (0.4 + g.y); s.p = q.pos - v * (0.45 * T) - vec3f(0.0, H - 0.03 - 0.7 * f * g.z, 0.0) + u * (r2.x * 2.0 - 1.0) * W * 0.8 + vec3f(cos(a), 0.0, sin(a)) * R; s.a = vec3f(0.10 + 0.28 * f); s.body = q.color; s.alpha = 0.055 * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.45, f) * q.par.w; s.cover = 0.5; }
   if (k < 0.72) { s.alpha *= q.par.w; } return s; }
 fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { return fallw(q, i, n, t); }
+const REACH_: f32 = 0.20; // how far the broad relief may set a surface back outside the box of its solid
