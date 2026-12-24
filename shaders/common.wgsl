@@ -44,3 +44,4 @@ struct Ctx { edge: f32, cav: f32, sky: f32, height: f32 }
 fn srgb(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); } // colours read off photographs are sRGB: pass them through this
 // a film of water: darker, more saturated, glossy
 fn wetten(m0: Mat, w: f32) -> Mat { var m = m0; let k = sat(w); m.albedo = mix(m.albedo, pow(max(m.albedo, vec3f(0.0)), vec3f(1.35)) * 0.72, k); m.rough = mix(m.rough, 0.07, k); m.wet = max(m.wet, k); return m; }
+var<private> EYE: vec3f; // where the eye stands: known in the light pass only, elsewhere 0

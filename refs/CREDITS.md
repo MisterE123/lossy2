@@ -79,6 +79,8 @@ Small previews in search lists only, scene page not opened, so licence not read:
 ## Night Aquarium scene
 Built from refs/aquarium.md (its sources are listed above) and from general knowledge of the anatomy of Aurelia, Chrysaora, Periphylla, Cyanea and comb jellies. No photograph, model or text was copied; label texts are our own.
 
+## The Lot and The Trailer Park scenes
+Built from refs/lot_fog.md and refs/trailer_park.md (their sources are listed above) and from general knowledge of how cars of the 1970s to 2010s, light poles, car parks and mobile homes are built. Small search pictures of overturned cars were seen for the look of an underside (three news pictures: Liberty Fire District, Post Journal, Cape Gazette; authors and licences not read; nothing copied). All vehicles, homes, signs and number plates are our own designs.
 ## The High Meadow and More Forest Than Fits: looked at while building (study only, nothing copied)
 - refs/meadow_fog.md and refs/forest.md: colours in fog, distances, sizes (their sources are listed above)
 - Search pictures seen small, for the palette and density of autumn grass in fog and of old mountain woods; the authors' pages were not opened: "Mystery Meadow, Shenandoah National Park" and "Autumn Breathing, Shenandoah National Park" (Joseph Rossbach), "Big Meadows in Fall, Shenandoah National Park, VA", "Shenandoah Fall Snow 2017" (Ed Fuhr Photography), "Smoky Mountains, old growth hemlock & tulip tree"
