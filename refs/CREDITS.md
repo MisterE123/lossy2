@@ -89,3 +89,9 @@ No new page, picture or scene was opened for it. Beds, faults, joints, fossils, 
 - refs/meadow_fog.md and refs/forest.md: colours in fog, distances, sizes (their sources are listed above)
 - Search pictures seen small, for the palette and density of autumn grass in fog and of old mountain woods; the authors' pages were not opened: "Mystery Meadow, Shenandoah National Park" and "Autumn Breathing, Shenandoah National Park" (Joseph Rossbach), "Big Meadows in Fall, Shenandoah National Park, VA", "Shenandoah Fall Snow 2017" (Ed Fuhr Photography), "Smoky Mountains, old growth hemlock & tulip tree"
 - Everything else (worm fences, farm ponds with dams, broomsedge, goldenrod, milkweed, bark of oak, tulip tree, hemlock and beech, rhododendron) is from general knowledge; every shape is made by our own rules
+
+## Library and castle (src/scenes/library.rs, castle.rs)
+- Drawn from the notes refs/library.md and refs/castle_victorian.md (their sources are listed above) and from general knowledge of bookbinding, stack buildings and Victorian joinery; no photograph was copied and no further pictures were looked up.
+- Letterforms on spines, labels and pages: rasterised at 12 x 16 from DejaVu Serif Condensed (Bitstream Vera licence, free to use; https://dejavu-fonts.github.io) by tools/library_text.py.
+- Titles and authors: works published before 1929. Passages on open pages: Herman Melville, Moby-Dick (1851); Charles Dickens, A Tale of Two Cities (1859); Henry David Thoreau, Walden (1854); all in the public domain, quoted from memory.
+- Wallpaper, tiles, carpets, stained glass, chandeliers: own designs.
