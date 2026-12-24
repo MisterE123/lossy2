@@ -172,7 +172,7 @@ fn bone_wall(o: &mut Plan, foot: Vec3, q: Quat, hl: f32, h: f32, hd: f32, key: u
 }
 /// brick or stone arch round the mouth of a way where it leaves a chamber
 fn mouth(o: &mut Plan, w: &Way, site: u32, rooms: &[Prim], key: u32) -> Option<f32> {
-    let mut s = 0.5; while s < 20.0 && s < w.len() * 0.5 { let (p, _) = w.from(site, s); if rooms.iter().all(|c| sdf::prim(c, p + Vec3::Y * 1.0) > 0.0) { break; } s += 0.2; } if s >= 20.0 || s >= w.len() * 0.5 || w.on_flight(if w.a == site { s } else { w.len() - s }, 1.2) { return None; }
+    let (mut s, mut q) = (0.5, 0.5); while q < 21.0 && q < w.len() * 0.5 { let (p, _) = w.from(site, q); q += 0.2; if rooms.iter().any(|c| sdf::prim(c, p + Vec3::Y * 1.0) <= 0.0) { s = q; } } if s >= 20.0 || s >= w.len() * 0.5 || w.on_flight(if w.a == site { s } else { w.len() - s }, 1.2) { return None; }
     let (p, d) = w.from(site, s); let q = yq(d); let t = 0.225 + 0.11 * (key % 2) as f32; if w.k == K::Pipe { let c = p + Vec3::Y * (w.w - w.inv); o.add(Prim::pipe(c - d * 0.32, c + d * 0.5, w.w + 0.13, w.w, 0.012).mat(CONC).seed(key).tag(p.y - WL, 0.0)); return Some(s); }
     o.add(raw(Prim::vault(p - d * 0.05 - Vec3::Y * 0.05, q, w.w + t, w.sp + 0.05, w.ri + t, 0.34).mat(if w.k == K::Culvert || w.k == K::Lined { SRING } else { RING }).seed(key), t)); o.add(raw(Prim::vault(p, q, w.w, w.sp, w.ri, 0.8).mat(BRICK).seed(w.key).carve().layer(2), s)); if w.wet() { let tw = if w.k == K::Collector { w.w * 0.48 } else { w.w }; o.add(trough(p, q, tw, w.inv, 0.8, s, w.sp.min(0.95), w.key).layer(4)); } Some(s)
 }
