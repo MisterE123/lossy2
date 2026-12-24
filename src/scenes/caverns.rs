@@ -70,6 +70,7 @@ fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let 
 include!("caverns_dress.rs");
 
 impl Scene for Caverns {
+    fn ground(&self, m: u32, _: Vec3) -> Ground { match m { MUD => Ground::Silt, COBBLE => Ground::Gravel, SAND => Ground::WetSand, BLOCK | RUBBLE => Ground::Rubble, DRIP | CURTAIN | FLOW | FALL | BOOTS => Ground::WetRock, IRON => Ground::Plate, WOOD => Ground::Wood, ROPE => Ground::Cloth, _ => Ground::WetRock } }
     fn id(&self) -> &'static str { "caverns" } fn title(&self) -> &'static str { "The Caverns" } fn shader(&self) -> &'static str { "caverns.wgsl" }
     fn env(&self) -> Env { Env { ambient: 0.0006, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.0025, torch: vec3(1.0, 0.94, 0.85), torch_power: 16.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = self.views(seed); (v[0].1, v[0].2) }
