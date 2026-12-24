@@ -11,7 +11,7 @@ fn split(q: f32, lo: f32, hi: f32, n: f32, key: f32) -> (f32, f32, f32) { let u 
 #[derive(Clone, Copy, Debug)] pub struct Bed { pub lo: f32, pub hi: f32, pub r: f32, pub rock: u32, pub h: f32 }
 pub fn bed(q: f32) -> Bed {
     let a = split(q, 0.0, 5.2, 0.0, 3.0); let hm = cp(a.0, 71.0, 5.0); let ty = TYP[(hm.x * 15.99) as usize]; let n = ((a.2 - a.1) / THK[ty] + 0.5).floor().max(1.0); let b = split(q, a.1, a.2, n, a.0 * 7.0 + 1.0); let hb = cp(a.0, b.0, 9.0);
-    let mut rock = RKS[ty * 6 + (hb.x * 5.99) as usize]; if b.0 < 0.5 && hm.y > 0.70 && n > 2.5 { rock = 9; } if b.0 > n - 1.5 && n > 2.5 && cp(a.0 + 1.0, 71.0, 5.0).y > 0.70 { rock = 11; }
+    let mut rock = RKS[ty * 6 + (hb.x * 5.99) as usize]; if b.0 > n - 1.5 && n > 2.5 && cp(a.0 + 1.0, 71.0, 5.0).y > 0.70 { rock = 11; }
     Bed { lo: b.1, hi: b.2, r: (RES[rock as usize] + (hb.y - 0.5) * 1.1).clamp(-1.0, 1.0) * 0.16 * (b.2 - b.1).min(0.9), rock, h: hb.z }
 }
 fn ss(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
