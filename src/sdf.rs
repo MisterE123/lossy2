@@ -18,6 +18,7 @@ pub fn prim(p: &Prim, w: Vec3) -> f32 {
         8 => { let n = vec3(s.y, s.x, 0.0).normalize(); bx(l, s, 0.0).max(n.dot(l)) - p.round }
         10 => { let (n, g, r) = (p.par.x, p.par.y, p.par.z); let i = (l.z / g).floor().clamp(0.0, n - 1.0); let mut d = f32::MAX; for k in -1..=1 { let c = (i + k as f32).clamp(0.0, n - 1.0); let top = (c + 1.0) * r; let h = top * 0.5 + 0.3; d = d.min(bx(l - vec3(0.0, top - h, (c + 0.5) * g), vec3(s.x, h, g * 0.5 + 0.004), 0.0)); } d - p.round }
         11 => bx(l + vec3(0.0, s.y, 0.0), s, p.round),
+        19 => crate::casts::prim(p, l),
         _ => 1e3,
     }
 }

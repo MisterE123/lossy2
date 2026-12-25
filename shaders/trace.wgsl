@@ -13,6 +13,7 @@ var<private> based: bool; // the broad shape (scene_macro) is already in the dis
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
 fn map(p: vec3f) -> Hit {
   based = false; var grown = false;
+  //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0;
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (u.dim.w == 1u) { h.d = -50.0; } var win = -1;
   let c = vec3i(floor(p / CS)) - u.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(u.dim.xyz))) { return h; }
   let cv = cellv[u32(c.x) + u.dim.x * (u32(c.y) + u.dim.y * u32(c.z))];
@@ -21,7 +22,10 @@ fn map(p: vec3f) -> Hit {
     let e = sdPrim(prims[k], p);
     // solids of layer 4 and up are set on the finished surface: what lies under them is shaped first, so that no hollow opens round their feet
     if (!grown && prims[k].layer >= 4u) { grown = true; if (win >= 0 && abs(h.d) < 0.5) { h.d += scene_macro(p, local(hitOf(h.d, win), p)); based = true; } }
+    //CAST if (op == 2u && prims[k].mat == 9u && prims[k].par.y >= 10.0) { if (e < 0.0) { coverCoat(k, e); } continue; } coverOn(k, h.d, e);
+    //CAST if (prims[k].kind == 19u && op == 0u) { castR_ = min(castR_, h.d); if (e < castD_) { castD_ = e; castK_ = k; } }
     if (op == 0u) { if (e < h.d) { win = i32(k); based = false; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = false; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
+  //CAST if (h.d >= 0.5 && win >= 0) { if (covN_ > 0 || (prims[win].par.y >= 10.0 && prims[win].layer < 6u)) { h.d -= COVMOST; } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;
 }
@@ -57,6 +61,7 @@ fn surface(p0: vec3f, d: vec3f, t: f32) -> Surf {
   let e = clamp(t * 0.0007, 0.0007, 0.02); let n = gradf(p, ng, e); let h = local(map(p), p);
   let b = 0.045; let tx = normalize(cross(ng, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(ng.y) > 0.9))); let ty = cross(ng, tx); let d0 = dist(p); let lap = (dist(p + tx * b) + dist(p - tx * b) + dist(p + ty * b) + dist(p - ty * b) - 4.0 * d0) / (b * 2.0);
   var c = Ctx(sat(lap), sat(-lap), 0.0, 0.0); let op = dist(p + ng * 0.05 + vec3f(0.0, 0.35, 0.0)); c.sky = sat(op / 0.35);
+  //CAST let again = map(p); castD_ += h.d - again.d;
   var s = Surf(p, n, ng, scene_material(p, n, ng, h, c)); if (dot(s.n, d) > 0.0) { s.n = normalize(s.n - d * dot(s.n, d) * 1.02); } return s;
 }
 fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); if (abs(d.y) < 1e-4) { return best; } for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; let t = (w.level - o.y) / d.y; if (t > 0.01 && t < best.x) { let q = o + d * t; if (all(q.xz > w.lo.xz) && all(q.xz < w.hi.xz)) { best = vec2f(t, f32(i)); } } } return best; }

@@ -1,0 +1,62 @@
+// Grown bodies given as small volumes (solid kind 19). Mirrors src/casts.rs, which also says how a body lies in the buffer.
+// This file, and every line that begins with //CAST in the others, is only there for scenes that have such bodies (crate::gpu::with_bodies): all other scenes get the very same program as before.
+@group(0) @binding(13) var<storage, read> casts: array<u32>;
+// a hit on a body carries its number in place of a material
+const CASTS = 0x80000000u;
+// what the last map() saw: how far the nearest body was, which one, and how far everything before it
+var<private> castD_: f32 = 1e3; var<private> castK_: u32 = 0u; var<private> castR_: f32 = 1e3; var<private> castC_: f32 = 0.0;
+fn matOf(k: u32) -> u32 { if (prims[k].kind == 19u) { return CASTS | k; } return prims[k].mat; }
+// big cube c and the place in it (0 to 16 cells), k: the first word of its data or 0; b: block in it, f: place in that (0 to 4), r: how it is written, d: its first word
+struct CSeek { at: u32, nb: vec3u, c: vec3u, g: vec3f, out: f32, cell: f32, k: u32, b: vec3u, f: vec3f, r: u32, d: u32 }
+fn castSeek(at: u32, l: vec3f) -> CSeek {
+  var s: CSeek; s.at = at; s.nb = vec3u(casts[at], casts[at + 1u], casts[at + 2u]); s.cell = bitcast<f32>(casts[at + 3u]); let q = (l - bitcast<vec3f>(vec3u(casts[at + 4u], casts[at + 5u], casts[at + 6u]))) / s.cell; let c = clamp(q, vec3f(0.0), vec3f(s.nb * 16u));
+  s.c = min(vec3u(c) >> vec3u(4u), s.nb - 1u); s.g = c - vec3f(s.c * 16u); s.out = length(q - c); let i = casts[at + casts[at + 9u] + s.c.x + s.nb.x * (s.c.y + s.nb.y * s.c.z)]; s.r = 0xffffu;
+  if (i > 0u) { s.k = at + casts[at + 10u] + i - 1u; s.b = min(vec3u(s.g) >> vec3u(2u), vec3u(3u)); s.f = s.g - vec3f(s.b * 4u); let j = s.b.x + 4u * (s.b.y + 4u * s.b.z); s.r = extractBits(casts[s.k + (j >> 1u)], (j & 1u) * 16u, 16u); s.d = s.k + (s.r & 4095u) * 2u; }
+  return s;
+}
+fn cnib(a: u32, i: u32) -> f32 { return f32(extractBits(casts[a + (i >> 3u)], (i & 7u) * 4u, 4u)); }
+// distance; l: from where it holds on, turned into its own axes, in metres of the world
+fn sdCast(p: Prim, l: vec3f) -> f32 {
+  let at = p.seed; if (at == 0u) { return 1e3; } let s = castSeek(at, l / p.round); var e = array<f32, 8>(); var g = s.g / 16.0; var plane = 0.0; let how = select(s.r / 20480u, 0u, s.r == 0xffffu);
+  if (s.k == 0u) { let ex = s.nb.xy + 1u; let c = at + casts[at + 8u] + 2u * (s.c.x + ex.x * (s.c.y + ex.y * s.c.z)); for (var i = 0u; i < 8u; i++) { e[i] = bitcast<f32>(casts[c + 2u * ((i & 1u) + ex.x * (((i >> 1u) & 1u) + ex.y * (i >> 2u)))]); } }
+  else if (how == 0u) { g = s.f / 4.0; let j0 = s.b.x + 5u * (s.b.y + 5u * s.b.z); for (var i = 0u; i < 8u; i++) { let j = j0 + (i & 1u) + 5u * ((i >> 1u) & 1u) + 25u * (i >> 2u); e[i] = f32(extractBits(bitcast<i32>(casts[s.k + 32u + (j >> 2u)]), (j & 3u) * 8u, 8u)) / 6.0; } }
+  else {
+    let q = min(floor(s.f), vec3f(3.0)); g = s.f - q; let u = vec3u(q); let a = bitcast<i32>(casts[s.d]); let c = bitcast<i32>(casts[s.d + 1u]); plane = f32(extractBits(a, 0u, 12u)) / 128.0 + dot(vec3f(vec3i(extractBits(a, 12u, 10u), extractBits(a, 22u, 10u), extractBits(c, 0u, 10u))), s.f - 2.0) / 256.0;
+    let r = f32(extractBits(casts[s.d + 1u], 10u, 8u)) / 255.0; let j0 = u.x + 5u * (u.y + 5u * u.z); if (how == 1u) { for (var i = 0u; i < 8u; i++) { e[i] = r * r * 0.6 * cnib(s.d + 2u, j0 + (i & 1u) + 5u * ((i >> 1u) & 1u) + 25u * (i >> 2u)); } } else { for (var i = 0u; i < 8u; i++) { let j = j0 + (i & 1u) + 5u * ((i >> 1u) & 1u) + 25u * (i >> 2u); e[i] = r * r * 0.08 * f32(extractBits(casts[s.d + 2u + (j >> 2u)], (j & 3u) * 8u, 8u)); } }
+  }
+  let x = mix(vec4f(e[0], e[2], e[4], e[6]), vec4f(e[1], e[3], e[5], e[7]), g.x); let y = mix(x.xz, x.yw, g.y); var v = plane + mix(y.x, y.y, g.z); if (s.out > 0.0) { v = length(vec2f(s.out, max(v, 0.0))); } return v * s.cell * p.round;
+}
+fn clin(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
+struct CSkin { c: vec3f, clear: f32, wet: f32 }
+fn crgb(w: u32) -> vec3f { return vec3f(vec3u(w, w >> 8u, w >> 16u) & vec3u(255u)); }
+fn ccw(w: u32) -> vec2f { return vec2f(f32((w >> 24u) & 31u), f32(w >> 29u)); }
+// what it looks like there; foot: how much of the body one question stands for. Far off the middling look of the big cubes' corners answers, so that fine bands do not flicker
+fn castSkin(p: Prim, l: vec3f, foot: f32) -> CSkin {
+  var c = vec3f(0.0); var m = vec2f(0.0); let at = p.seed; if (at == 0u) { return CSkin(c, 0.0, 0.0); } let s = castSeek(at, l / p.round); var far = smoothstep(4.0, 10.0, foot / (s.cell * p.round)); if (s.r == 0xffffu) { far = 1.0; }
+  if (far > 0.0) { let ex = s.nb.xy + 1u; let ca = at + casts[at + 8u] + 1u; let h = s.g / 16.0; for (var i = 0u; i < 8u; i++) { let k = vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u); let g = mix(1.0 - h, h, vec3f(k)); let b = s.c + k; let w = casts[ca + 2u * (b.x + ex.x * (b.y + ex.y * b.z))]; let q = g.x * g.y * g.z * far; c += crgb(w) * q; m += ccw(w) * q; } }
+  if (far < 1.0) {
+    let how = (s.r >> 12u) % 5u; let a = s.d + select(select(0u, 18u, s.r >= 20480u), 34u, s.r >= 40960u); let e0 = casts[a]; if (how == 0u) { c += crgb(e0) * (1.0 - far); m += ccw(e0) * (1.0 - far); }
+    else { let e1 = casts[a + 1u]; let half = how == 1u || how == 4u; let f = select(s.f, s.f * 0.5, half); let side = select(5u, 3u, half); let q = min(floor(f), vec3f(f32(side) - 2.0)); let u = vec3u(q); var two = 0u; if (how == 3u) { two = 16u; } else if (how == 4u) { two = 4u; } var t = vec2f(0.0);
+      for (var i = 0u; i < 8u; i++) { let k = vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u); let g = mix(1.0 - (f - q), f - q, vec3f(k)); let b = u + k; let j = b.x + side * (b.y + side * b.z); let n = cnib(a + 2u, j); t += vec2f(n, select(n, cnib(a + 2u + two, j), two > 0u)) * (g.x * g.y * g.z / 15.0); }
+      c += mix(crgb(e0), crgb(e1), t.x) * (1.0 - far); m += mix(ccw(e0), ccw(e1), t.y) * (1.0 - far); } }
+  let k = 1.0 - m.x / 31.0; return CSkin(clin(c / 255.0), 1.0 - k * k, m.y / 7.0);
+}
+fn castL(k: u32, p: vec3f) -> vec3f { return unrot(p - prims[k].pos, prims[k].rot); }
+fn castAt(k: u32, p: vec3f) -> f32 { return sdCast(prims[k], castL(k, p)); }
+fn castCell(k: u32) -> f32 { return bitcast<f32>(casts[prims[k].seed + 3u]) * prims[k].round; }
+// the stone of a body: a film of water darkens it a little and makes it shine (the numbers of forms/src/look.rs)
+fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
+  let s = castSkin(prims[k], castL(k, p - n * castCell(k) * 0.3), FOOT_); castC_ = s.clear; var m = mat0(s.c * mix(vec3f(1.0), vec3f(0.70, 0.69, 0.66), s.wet), 0.5 - 0.42 * s.wet); m.wet = s.wet;
+  // a splat cannot be looked into: clear stone in a dark cave is darker than its own colour
+  if (all(EYE == vec3f(0.0))) { m.albedo *= 1.0 - 0.55 * s.clear; } return m;
+}
+fn plain(h: Hit) -> Hit { var o = h; if (h.tag.x >= 10.0) { o.tag.x = 0.0; } return o; } // from 10 on the tag names a covering (cover.wgsl), which is not the scene's business
+fn any_macro(p: vec3f, h: Hit) -> f32 { if (h.mat >= CASTS) { return 0.0; } let o = scene_macro(p, plain(h)); if (h.tag.x >= 10.0) { coverNote(h.tag.x, 1.0); } if (covN_ == 0 || covW_ < 0) { return o; } return o + coverLift(p, h.d, o); }
+// the fine relief of the rock runs out where the body begins, so that there is no step at its foot
+fn any_micro(p: vec3f, n: vec3f, h: Hit) -> f32 { if (h.mat >= CASTS) { return 0.0; } var m = 0.0; /* what is hidden is not worked out */ if (covA_ < 0.985) { m = scene_micro(p, n, plain(h)) * (1.0 - covA_); } m += coverGrain(p); return m * smoothstep(0.0, 0.02, castD_ - h.d); }
+// and the stone of the body thins out over the rock as a crust, some millimetres wide and never twice the same
+fn any_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
+  if (h.mat >= CASTS) { return castMat(h.mat & 0x7fffffffu, p, n); } var m = mat0(vec3f(0.2), 0.7); if (covA_ < 0.985) { m = scene_material(p, n, ng, plain(h), c); } if (covN_ > 0 && covA_ > 0.0) { m = coverSkin(m, p); } castC_ = 0.0; let near = castD_ - h.d; if (near > 0.03) { return m; }
+  let w = 1.0 - smoothstep(0.0, 0.010 + 0.007 * gn(p * 37.0) + 0.005 * gn(p * 110.0), near); if (w <= 0.0) { return m; } let b = castMat(castK_, p, n); castC_ = 0.0;
+  return Mat(mix(m.albedo, b.albedo, w), mix(m.rough, b.rough, w), m.metal * (1.0 - w), mix(m.wet, b.wet, w), m.glow * (1.0 - w), m.sss);
+}

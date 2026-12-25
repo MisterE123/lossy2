@@ -7,6 +7,8 @@ use crate::plan::*; pub use crate::sound::Ground;
     pub torch: Vec3, pub torch_power: f32, /// light the air itself holds (fog by day): what distance fades into. 0 = dark air. scene_haze(d) may vary it with direction
     pub haze: Vec3 }
 impl Default for Env { fn default() -> Self { Env { solid: true, sky: Vec3::ZERO, ambient: 0.002, fog: vec3(0.9, 0.93, 1.0), fog_density: 0.008, torch: vec3(1.0, 0.93, 0.82), torch_power: 14.0, haze: Vec3::ZERO } } }
+/// surveys run beside the game: with few hands, so that the game keeps its pace
+pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
     fn id(&self) -> &'static str; fn title(&self) -> &'static str; fn env(&self) -> Env { Env::default() }
     /// eye position and yaw (0 looks toward -z, positive turns left) of the first view
@@ -27,6 +29,8 @@ pub trait Scene: Send + Sync {
     fn up(&self, _seed: u32, _p: Vec3) -> Vec3 { Vec3::Y }
     /// scene_macro, scene_micro, scene_material: file name in shaders/
     fn shader(&self) -> &'static str;
+    /// do grown bodies (casts.rs, Prim::cast) stand here? Only then the shaders know of them
+    fn bodies(&self) -> bool { false }
     /// (engine) solids, toolbox and scene as one text
     fn source(&self) -> String { with_defaults([crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), crate::gpu::shader(self.shader())].join("\n")) }
     /// (sound) what a material is to the foot and the ear; p = where
@@ -34,11 +38,21 @@ pub trait Scene: Send + Sync {
     /// (sound) a lamp's own material, where lamps hum
     fn hums(&self, _mat: u32) -> bool { false }
     /// points worth judging: name, eye, yaw, pitch
+    /// what a material is called, for the notes on the screen
+    fn called(&self, m: u32) -> String { format!("material {m}") }
+    /// a development tool: the lines and rooms of the place as numbers, to draw its map from and to compare it with surveys of real ones
+    fn chart(&self, _seed: u32, _half: f32, _new: bool) -> String { String::new() }
+    /// the same for the game, place after place: kind, words, eye, yaw, pitch. None: there is no such place
+    fn finds_at(&self, _seed: u32, _i: usize) -> Option<Vec<(String, String, Vec3, f32, f32)>> { None }
+    /// a development tool: what an analysis of the finished place finds in it, with a spot to look at each from (caverns_survey.rs). `half`: how far round each centre (m)
+    fn finds(&self, _seed: u32, _half: f32, _only: Option<&str>, _say: &mut dyn FnMut(String)) -> Vec<(String, Vec3, f32, f32)> { vec![] }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
-#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle;
+#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; pub mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle; mod forms;
 // keys 1 to 9 and 0 in the game, in this order; page up and page down go through all of them
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample)] }
+pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caves), Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms)] }
+/// benches, not places: left out of the menu and of leafing through
+pub const BENCHES: [&str; 3] = ["proof", "sample", "forms"];
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself

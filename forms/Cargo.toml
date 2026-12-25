@@ -1,0 +1,27 @@
+[package]
+name = "forms"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+# one feature for each family, so that one can be built while another is being rewritten
+[features]
+default = ["drip", "sheet", "pool", "air", "cold", "lava", "under", "carved"]
+drip = []
+sheet = []
+pool = []
+air = []
+cold = []
+lava = []
+under = []
+carved = []
+
+[dependencies]
+glam = "0.30"
+png = "0.17"
+
+[profile.release]
+opt-level = 3
+debug = false
+panic = "abort"

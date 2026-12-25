@@ -4,7 +4,8 @@ use bytemuck::{Pod, Zeroable};
 pub use glam::{vec2, vec3, vec4, Mat3, Quat, Vec2, Vec3, Vec4};
 
 #[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11 }
+pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11, /// a grown body, given as a small volume (casts.rs)
+    Cast = 19 }
 #[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Op { Add = 0, Carve = 1, Paint = 2, Keep = 3 }
 
@@ -42,6 +43,10 @@ impl Prim {
     /// everything below the plane through pos whose up is the local y axis (unbounded unless size is given: half extents x,z)
     pub fn slab(pos: Vec3, rot: Quat, half: Vec3, round: f32) -> Self { Self::new(Kind::Slab, pos, rot, half, round) }
 
+    /// A grown body (casts.rs) named by the key of its recipe: `pos` = where it holds on (its own origin), its pose, how many times its natural size. lo, hi: the room it may take up in its own metres; what reaches beyond is not seen. Several poses may name the same body.
+    /// Colour, wetness and clearness come from the body, not from the scene's material function; `mat` only says what it is to foot and ear. Stands in layer 4 and melts into the rock over 4 mm (`Set::lay` puts it in 6, after all digging): change neither below layer 4 nor the seed (the key).
+    pub fn cast(key: u32, pos: Vec3, rot: Quat, scale: f32, lo: Vec3, hi: Vec3) -> Self { let mut p = Self::new(Kind::Cast, pos, rot, (hi - lo) * 0.5 * scale, scale); p.par = ((lo + hi) * 0.5 * scale).extend(0.0); p.seed = key; p.layer = 4; p.blend(0.004) }
+
     pub fn mat(mut self, m: u32) -> Self { self.mat = m; self }
     pub fn carve(mut self) -> Self { self.op = Op::Carve as u32; self.layer = 0; self }
     /// only change the material of what is already there, within the shape
@@ -52,7 +57,7 @@ impl Prim {
     pub fn blend(mut self, k: f32) -> Self { self.blend = k; self.fit() }
     pub fn seed(mut self, s: u32) -> Self { self.seed = s; self }
     /// free parameter handed to the material function (wear, paint number, age): 0..1 each
-    pub fn tag(mut self, y: f32, z: f32) -> Self { self.par.y = if self.kind == Kind::Cone as u32 || self.kind == Kind::Torus as u32 || self.kind == Kind::Vault as u32 || self.kind == Kind::Stairs as u32 { self.par.y } else { y }; self.par.w = z; self }
+    pub fn tag(mut self, y: f32, z: f32) -> Self { self.par.y = if self.kind == Kind::Cone as u32 || self.kind == Kind::Torus as u32 || self.kind == Kind::Vault as u32 || self.kind == Kind::Stairs as u32 || self.kind == Kind::Cast as u32 { self.par.y } else { y }; self.par.w = z; self }
 
     /// world bounds, with room for blending
     pub fn fit(mut self) -> Self {
@@ -64,6 +69,7 @@ impl Prim {
         if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }
         if self.kind == Kind::Vault as u32 { c = vec3(0.0, self.size.y * 0.5, 0.0); h = vec3(self.size.x, self.size.y * 0.5, self.size.z); }
         if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }
+        if self.kind == Kind::Cast as u32 { c = self.par.truncate(); }
         if self.kind == Kind::Slab as u32 { c = vec3(0.0, -self.size.y, 0.0); }
         let e = vec3(k.x_axis.x.abs() * h.x + k.y_axis.x.abs() * h.y + k.z_axis.x.abs() * h.z, k.x_axis.y.abs() * h.x + k.y_axis.y.abs() * h.y + k.z_axis.y.abs() * h.z, k.x_axis.z.abs() * h.x + k.y_axis.z.abs() * h.y + k.z_axis.z.abs() * h.z);
         let w = self.pos + q * c; self.lo = w - e - m; self.hi = w + e + m; self
@@ -118,14 +124,19 @@ impl Drip {
 #[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
-#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip> }
+#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
+    pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
+    pub sets: Vec<Set> }
+/// one grown body in its place, and the plain solids that stand there until it is made
+#[derive(Clone)] pub struct Set { pub r: crate::casts::Recipe, pub pos: Vec3, pub rot: Quat, pub scale: f32, pub mat: u32, pub until: Vec<Prim> }
+impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.pos) { return; } o.bodies.push(self.r.clone()); match crate::casts::get(self.r.key) { Some(b) => { let p = Prim::cast(self.r.key, self.pos, self.rot, self.scale, b.lo, b.hi).mat(self.mat).layer(6); /* after all digging: what is dug later would cut it */ if a.hits(p.lo, p.hi) { o.prims.push(p); } } None => o.prims.extend(self.until.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()) } } }
 impl Plan {
     pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
         self.prims.retain(|p| a.hits(p.lo, p.hi)); for p in &mut self.prims { p.id = hash_prim(p); } self.prims.sort_by_key(|p| ((p.layer as u64) << 32) | p.id as u64); self.prims.dedup_by_key(|p| ((p.layer as u64) << 32) | p.id as u64);
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.waters.retain(|w| a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
-        let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d));
+        let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d)); let mut had = std::collections::HashSet::new(); self.bodies.retain(|b| had.insert(b.key));
     }
 }
 fn hash_prim(p: &Prim) -> u32 { hash(&[p.kind, p.pos.x.to_bits(), p.pos.y.to_bits(), p.pos.z.to_bits(), p.size.x.to_bits(), p.size.y.to_bits(), p.size.z.to_bits(), p.rot.x.to_bits(), p.rot.y.to_bits(), p.rot.z.to_bits(), p.mat, p.op, p.round.to_bits(), p.seed]) }

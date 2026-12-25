@@ -13,13 +13,16 @@ const CS = 2.0;
 var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
 // The few solids near a point, noted once, when the field is about to be asked for many times close to it. nn < 0: no note, ask them all.
-const NEARMAX = 32;
-var<private> nl: array<u32, 32>; var<private> nn: i32 = -1;
+const NEARMAX = 64;
+var<private> nl: array<u32, 64>; var<private> nn: i32 = -1;
 fn noted(i: u32) -> u32 { return nl[i]; }
 fn gather(p: vec3f, r: f32) { nn = -1; let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return; } let cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; var n = 0;
   for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; if (all(p > prims[k].lo - r) && all(p < prims[k].hi + r)) { if (n >= NEARMAX) { return; } nl[n] = k; n++; } } nn = n; }
+// of two coats of stone over the same rock (material 9) the one whose middle is nearer shows; a white crust (tag.y) only where no flowstone came
+fn coat(k: u32, p: vec3f) -> f32 { return length(unrot(p - prims[k].pos, prims[k].rot) / prims[k].size) + select(0.0, 0.45, prims[k].par.w > 0.5); }
 fn map(p: vec3f) -> Hit {
   based = false; var grown = false;
+  //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0;
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1;
   var cv = vec2u(0u, u32(max(nn, 0))); if (nn < 0) { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; } cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
   // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
@@ -28,7 +31,10 @@ fn map(p: vec3f) -> Hit {
     if (end) { break; } let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
     if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
     let e = sdPrim(prims[k], p);
-    if (op == 0u) { if (e < h.d) { win = i32(k); based = false; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = false; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
+    //CAST if (op == 2u && prims[k].mat == 9u && prims[k].par.y >= 10.0) { if (e < 0.0) { coverCoat(k, e); } continue; } coverOn(k, h.d, e);
+    //CAST if (prims[k].kind == 19u && op == 0u) { castR_ = min(castR_, h.d); if (e < castD_) { castD_ = e; castK_ = k; } }
+    if (op == 0u) { if (e < h.d) { win = i32(k); based = false; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = false; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { if (prims[k].mat == 9u && win >= 0) { if (prims[win].mat == 9u && coat(k, p) > coat(u32(win), p)) { continue; } } win = i32(k); } }
+  //CAST if (h.d >= 0.5 && win >= 0) { if (covN_ > 0 || (prims[win].par.y >= 10.0 && prims[win].layer < 6u)) { h.d -= COVMOST; } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
   return h;
 }

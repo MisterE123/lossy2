@@ -32,6 +32,7 @@ fn sdPrim(p: Prim, w: vec3f) -> f32 {
     case 8u: { return max(sdBox(l, s, 0.0), dot(normalize(vec3f(s.y, s.x, 0.0)), l)) - p.round; }
     case 10u: { let n = p.par.x; let g = p.par.y; let r = p.par.z; let i = clamp(floor(l.z / g), 0.0, n - 1.0); var d = 1e9; for (var k = -1.0; k < 1.5; k += 1.0) { let c = clamp(i + k, 0.0, n - 1.0); let top = (c + 1.0) * r; let h = top * 0.5 + 0.3; d = min(d, sdBox(l - vec3f(0.0, top - h, (c + 0.5) * g), vec3f(s.x, h, g * 0.5 + 0.004), 0.0)); } return d - p.round; }
     case 11u: { return sdBox(l + vec3f(0.0, s.y, 0.0), s, p.round); }
+    //CAST case 19u: { return sdCast(p, l); }
     default: { return 1e3; }
   }
 }

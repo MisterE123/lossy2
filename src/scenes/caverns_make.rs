@@ -9,7 +9,9 @@
     Shafts, /// wide low ways along one bedding plane
     Bedding, /// a maze in gypsum rock
     Gypsum, /// blue and white marble, polished by water
-    Marble, Lava, Ice }
+    Marble, Lava, Ice, /// rotted loose along beds and cracks in quartz sandstone (only on the trial map yet)
+    Sandstone, /// broken out of a cliff by the sea (only on the trial map yet)
+    Sea }
 #[derive(Clone, Copy, Debug)] struct Pr { c: Vec3, key: u32, kind: Prov }
 const PGAP: f32 = 185.0;
 fn pick_prov(h: u32) -> Prov { use Prov::*; match h % 100 { 0..=18 => Plateau, 19..=34 => River, 35..=48 => Maze, 49..=61 => Hypogene, 62..=72 => Shafts, 73..=81 => Bedding, 82..=88 => Gypsum, 89..=95 => Marble, 96..=97 => Lava, _ => Ice } }
@@ -24,7 +26,7 @@ fn provs(seed: u32, p: Vec3) -> Arc<Vec<Pr>> {
 fn prov(seed: u32, p: Vec3) -> (Pr, f32) { let w = flat(p) + 26.0 * vec3(noise(p * vec3(0.014, 0.0, 0.014), seed ^ 92), 0.0, noise(p * vec3(0.014, 0.0, 0.014), seed ^ 93)); let v = provs(seed, p); let (mut a, mut b) = ((1e9f32, 0usize), 1e9f32); for (i, q) in v.iter().enumerate() { let d = q.c.distance(w); if d < a.0 { b = a.0; a = (d, i); } else if d < b { b = d; } } (v[a.1], (b - a.0) * 0.5) }
 fn rockmat(k: Prov) -> u32 { match k { Prov::Gypsum => GYPR, Prov::Marble => MARB, Prov::Lava => LAVA, _ => LIME } }
 /// how much dripstone this kind of country grows
-fn grows(k: Prov) -> f32 { match k { Prov::Plateau => 0.75, Prov::River => 1.15, Prov::Maze => 0.35, Prov::Hypogene => 0.22, Prov::Shafts => 0.55, Prov::Bedding => 0.6, Prov::Gypsum | Prov::Lava => 0.0, Prov::Marble => 0.6, Prov::Ice => 0.8 } }
+fn grows(k: Prov) -> f32 { match k { Prov::Plateau => 0.75, Prov::River => 1.15, Prov::Maze => 0.35, Prov::Hypogene => 0.22, Prov::Shafts => 0.55, Prov::Bedding => 0.6, Prov::Gypsum | Prov::Lava => 0.0, Prov::Marble => 0.6, Prov::Ice => 0.8, Prov::Sandstone | Prov::Sea => 0.0 } }
 /// height of the floor of one of the three storeys: the water stood here while the valley outside rested
 fn storey(seed: u32, p: Vec3, net: u8) -> f32 { table(p) + [0.0, 13.2, 26.0][net as usize] + if net > 0 { 1.3 * noise(flat(p) / 60.0, seed ^ net as u32) } else { 0.0 } }
 /// half widths of the greatest rooms
@@ -45,7 +47,8 @@ const J1: Vec3 = vec3(-0.6816388, 0.0, 0.7316889); const J2: Vec3 = vec3(-0.8827
 #[derive(Clone, Copy, Debug)] struct St { p: Vec3, w: f32 }
 #[derive(Clone, Debug)] struct Edge { a: Node, b: Node, key: u32, way: Way, st: Vec<St>, sq: f32, day: bool, smp: Vec<(Vec3, f32, f32)>, prov: Prov, /// how many sinks feed it
     flow: f32 }
-#[derive(Clone)] enum What { N(Node, Vec<Vec3>), E(Edge) }
+#[derive(Clone)] enum What { N(Node, Vec<Vec3>), E(Edge), /// the new map: a stretch of a way, a room
+    P(Piece), C(Chamber) }
 
 /// what a way became, from the country, its storey, its water and the rock it met
 fn way_of(k: Prov, net: u8, flow: f32, rock: u32, u: f32) -> Way { use Way::*; let thin = matches!(rock, 1 | 3 | 4 | 11);
@@ -58,7 +61,8 @@ fn way_of(k: Prov, net: u8, flow: f32, rock: u32, u: f32) -> Way { use Way::*; l
         Prov::Bedding => if flow >= 5.0 && net == 0 { Trunk } else if u < 0.62 { Plane } else if u < 0.8 { Crawl } else if flow >= 2.0 { Keyhole } else { Tube },
         Prov::Marble => if flow >= 5.0 && net == 0 { Trunk } else if flow >= 2.0 || u < 0.35 { Canyon } else if u < 0.6 { Keyhole } else { Tube },
         Prov::Lava => Lava,
-        Prov::Ice => if flow >= 4.0 { Fallen } else if u < 0.5 { Bore } else { Tube } }
+        Prov::Ice => if flow >= 4.0 { Fallen } else if u < 0.5 { Bore } else { Tube },
+        Prov::Sandstone | Prov::Sea => Slot }
 }
 /// half width, height/width, unevenness, metres between bends, least and greatest half width
 fn build(way: Way, k: Prov, flow: f32, r: &mut Rng) -> (f32, f32, f32, f32, f32, f32) { let big = if k == Prov::River { 1.35 } else { 1.0 } * (0.85 + 0.05 * flow.min(9.0)); match way {
@@ -203,7 +207,7 @@ fn flows(seed: u32, net: u8, s: &[(Vec3, u32)], ls: &[(usize, usize)]) -> Vec<f3
 }
 fn room_of(k: Prov, net: u8, deg: usize, u: f32) -> Room { use Room::*; let of = |v: &[(f32, Room)]| { let mut s = 0.0; for (p, r) in v { s += p; if u < s { return *r; } } v[v.len() - 1].1 };
     if deg <= 1 { return match k { Prov::Shafts => of(&[(0.6, Dome), (0.2, FlowEnd), (0.2, Choke)]), Prov::Hypogene => of(&[(0.8, Cupola), (0.2, ClayEnd)]), Prov::Lava => Choke, Prov::Gypsum => of(&[(0.6, ClayEnd), (0.4, Choke)]), _ => match net { 0 => of(&[(0.5, Sump), (0.3, Aven), (0.2, Choke)]), 1 => of(&[(0.4, ClayEnd), (0.35, FlowEnd), (0.25, Choke)]), _ => of(&[(0.7, Choke), (0.3, FlowEnd)]) } }; }
-    match k { Prov::Plateau => match net { 0 => of(&[(0.62, Junction), (0.13, Mud), (0.13, Breakdown), (0.12, Aven)]), 1 => of(&[(0.62, Junction), (0.22, Decorated), (0.10, Breakdown), (0.06, Mud)]), _ => of(&[(0.50, Junction), (0.33, Decorated), (0.17, Breakdown)]) }, Prov::River => of(&[(0.34, Junction), (0.34, Decorated), (0.22, Breakdown), (0.10, Mud)]), Prov::Maze | Prov::Gypsum => of(&[(0.86, Junction), (0.07, Mud), (0.07, Breakdown)]),
+    match k { Prov::Sandstone | Prov::Sea => Junction, Prov::Plateau => match net { 0 => of(&[(0.62, Junction), (0.13, Mud), (0.13, Breakdown), (0.12, Aven)]), 1 => of(&[(0.62, Junction), (0.22, Decorated), (0.10, Breakdown), (0.06, Mud)]), _ => of(&[(0.50, Junction), (0.33, Decorated), (0.17, Breakdown)]) }, Prov::River => of(&[(0.34, Junction), (0.34, Decorated), (0.22, Breakdown), (0.10, Mud)]), Prov::Maze | Prov::Gypsum => of(&[(0.86, Junction), (0.07, Mud), (0.07, Breakdown)]),
         Prov::Hypogene => of(&[(0.35, Junction), (0.55, Cupola), (0.10, Breakdown)]), Prov::Shafts => of(&[(0.40, Junction), (0.48, Dome), (0.12, Breakdown)]), Prov::Bedding => of(&[(0.35, Junction), (0.52, Low), (0.13, Decorated)]), Prov::Marble => of(&[(0.55, Junction), (0.25, Decorated), (0.12, Breakdown), (0.08, Mud)]), Prov::Lava => of(&[(0.8, Junction), (0.2, Breakdown)]), Prov::Ice => of(&[(0.35, Junction), (0.40, Decorated), (0.25, Breakdown)]) } }
 fn size_of(room: Room, k: Prov, r: &mut Rng, key: u32) -> (f32, f32) { match room { Room::Giant => { let w = vast_r(key); (w, r.range(17.0, 21.0) + (w - 21.0) * 0.4) } Room::Balcony => (r.range(2.4, 3.0), r.range(2.4, 3.0)), Room::Jewel => (r.range(2.6, 3.4), r.range(2.6, 3.3)), Room::Breakdown => (r.range(7.0, 10.5), r.range(5.5, 8.2)), Room::Mud => (r.range(5.0, 8.0), r.range(3.2, 5.2)), Room::Decorated => { let b = if k == Prov::River { 1.4 } else { 1.0 }; (r.range(4.2, 7.5) * b, r.range(3.4, 6.5) * b) } Room::Aven => (r.range(3.0, 4.6), r.range(3.5, 5.0)), Room::Sump => (r.range(3.2, 4.4), r.range(2.3, 3.2)), Room::Low => (r.range(7.0, 12.5), r.range(1.35, 2.3)), Room::Cupola => (r.range(4.5, 9.5), r.range(4.0, 7.5)), Room::Dome => (r.range(2.4, 4.6), r.range(9.0, 24.0)), Room::Pocket => (r.range(1.15, 1.9), r.range(1.6, 2.9)),
     Room::Choke | Room::ClayEnd | Room::FlowEnd => (r.range(3.0, 4.4), r.range(2.8, 4.0)), Room::Junction => if r.chance(0.3) { (r.range(3.0, 4.6), r.range(2.8, 5.0)) } else { (r.range(1.5, 2.3), r.range(2.2, 2.9)) } } }

@@ -1,0 +1,385 @@
+// What grows where: for each form of refs/speleothems/0_LIST.md the causes that must meet. Read by caverns_grow.rs; checked against the list by tools/speleo_list.py.
+// "# group : causes all of the group need", then "name | causes". A form is there when all its causes hold; nothing is placed and nothing is drawn by lot.
+// q seep in its wet times, power of ten of mL a minute (straw -2.3, stalactite -1.5, crack -0.3)   d drying air: -1 wet from warm air, 0 still and full, 1 dry   w draught m/s
+// l lime in the water 0..1   m magnesium to calcium   g sulphate 0..1   j on a crack 0..1   x where two cross 0..1   p share of the seep that comes through pores 0..1   a age, thousand years
+// f floods 0..1   s stream, m deep   u hollow in the floor that holds water 0..1   k long full of water 0..1   F streams that ever ran here   h height of the roof   W half width   R height to width   y slope of the floor, degrees
+// t warmth, C   o daylight 0..1   D rock above, m   r roots 0..1   b bats 0..1   v sulphur gas 0..1   i ore 0..1   c mud on the floor 0..1   z sea 0..1   Z share of its life below freezing   V how unlike the times were   B how wide a roof this stone bears
+// U share of the height under water: 1 where the way is drowned to the roof. What drips or dries cannot form there; dripstone in drowned ways is old and dead, from a time when the water stood lower (caverns_grow.rs)
+// G the grain just here, 0..1: what only the build of the crystals decides
+# Dripping from the roof : l>.3 t>3 f<.45
+Soda straw | q>-3.2 q<-1.95 d>-.2 d<.18 w<.12
+Carrot stalactite | q>-1.95 q<-1.0 d<.3
+Thick-rooted stalactite | q>-2.5 q<-1.6 a>120 d<.3
+Ribbed stalactite | q>-1.1 q<-.3 j>.4
+Fluted stalactite | q>-.5 h>3.5
+Compound stalactite | x>.3 q>-1.6 a>60
+Broken and regrown stalactite | q>-2.0 a>100 Z>.12
+Straw ceiling | p>.7 q>-2.7 q<-1.95 d>-.12 d<.12 w<.07 h<6
+Deflected stalactite | q>-2.6 q<-1.2 w>.3 d<.5
+Light-seeking stalactite | q>-2.4 o>.3
+Rootsicle | q>-2.9 r>.5
+Elephant's foot | q>-1.9 u>.6 a>200 h<4
+Spathite | q>-3 q<-2 m>1.4 d>.05 w<.15
+Showerhead | q>-.4 t>19 V>.35 h>4
+Square straw | q>-3.1 q<-2.4 w<.05 G>.975
+Bubble straw | q>-.9 q<-.3 t>18 V>.35 G>.8
+Turnip | q>-3 q<-2 j>.6 a>250 t<11 G>.75
+Giant stalactite | q>-1.1 x>.3 a>200 h>8 d<.15 B>1.15
+# Under the drip : l>.3 t>3 f<.4
+Columnar stalagmite | q>-1.9 q<-.7 d<.3 c<.6 a>40
+Conical stalagmite | q>-1.0 h<7 a>30
+Flat-topped stalagmite | q>-1.7 h>9 a>40
+Bent-axis stalagmite | q>-1.7 q<-.7 c>.45 y>4
+Stalagmite row | j>.6 q>-1.5 W>2 a>40
+Drip pit | q>-1.6 c>.55
+Column | q>-1.6 h<5 a>150
+Broomstick | q>-1.5 q<-.9 h>5 w>.1 a>60
+Fried egg | q>-.8 h>5 y<4 t>10
+Splash cup | q>-1.2 h>12
+Totem pole | q>-1.3 h>11 V>.3 a>150
+Splash-crowned stalagmite | q>-1.4 h>6 d>.15
+Healed column | q>-1.6 h<5 a>150 c>.5 y>5
+Corrosion cup | q>-1 V>.3 w<.05 D<30
+Palm-leaf splattermite | q>-.8 h>20 t>17 w>.05
+Palm trunk | q>-1 h>19 V>.3 a>120
+Toadstool | q>-1.4 u>.7 a>120 V>.35
+Hollow stalagmite | q>-.9 V>.4 l<.6
+Crayback | q>-1.8 o>.3 w>.15
+Conulite | q>-1.5 c>.6 V>.3 y>3
+Birdbath | q>-1.4 c>.7 y<2 p<.5
+Giant composite column | q>-1.1 x>.3 a>250 h>7 h<16 F>4
+Aragonite Christmas tree | q>-2.6 q<-1.7 m>1.2 d>.25 h>4
+Giant stalagmite | q>-.9 x>.3 h>15 a>250 W>6
+Cave fan | q>-1.5 c>.7 y>6 G>.8
+Raft splash cup | q>-1.4 u>.7 d>.2 a>100
+Cave ring | q>-.6 y<1.5 h>4 d>.2 G>.6
+Geyser stalagmite | k>.8 v>.35 j>.6 u>.4
+# Curtains, shields, flowing sheets : l>.3 t>3 f<.5
+Drapery | q>-1.7 q<-.4 j>.35 W>.7 d<.35
+Flowstone sheet | q>-.9 a>20
+Flowstone floor | q>-.8 y<8 c>.3 a>30
+Bacon | q>-1.6 q<-.6 j>.4 V>.3 d<.2 t>8
+Furled drapery | q>-.8 q<0 j>.5 h>5 d<.2
+Fringed drapery | q>-2 q<-1.3 j>.5 R<.6
+Welt | j>.6 q>-2.4 q<-1.4 a>200
+Frozen waterfall | q>-.4 h>7 a>40
+Organ pipes | q>-.7 h>8 R>1.5 a>80
+False floor | q>-1 c>.5 a>80 F>3 V>.3
+Black-banded flowstone | q>-1 f>.2 F>4
+Shield | j>.6 q>-3 q<-1.8 d>-.15 d<.12 a>150 k>.45 D>25
+Parachute | j>.6 q>-2.2 q<-1.4 d>-.15 d<.12 a>200 k>.45 D>25
+Ribbed drapery | q>-1.6 q<-.6 j>.5 V>.45 R>1.2
+Split shield | j>.6 q>-2.1 q<-1.4 d>-.15 d<.12 a>300 k>.45 D>25 c>.4
+Stegamite | j>.6 k>.6 y<4 q>-2.4 q<-1.5 a>200 G>.6
+Stream-floor flowstone | s>.08 s<.3 l>.85 f<.12 t>17 y<3
+# Dams and pools : l>.35 t>3 f<.5 U<.8
+Rimstone dam | q>-.9 y>1 y<30 c<.7
+Microgours | q>-1.1 y>8
+Shelfstone | u>.6 q>-1.6 d<.3 a>30
+Level line | u>.6 a>20
+Pool spar | u>.6 q>-2 q<-.7 d<.1 w<.1
+Underwater coral | u>.6 q>-1.4
+Furled low dam | q>-1.3 q<-.6 y>.5 y<3
+Terrace stair | q>-.5 y>10 h>3
+Travertine barrage | s>.12 s<.8 l>.7 f<.45 t>12 y>1.5 F>1
+Calcite rafts | u>.6 q>-2.2 w<.12 d>.05
+Raft bed, ledge | u>.7 q>-2 d>.1 a>120
+Lily pad | u>.7 q>-1.2 q<-.5 d<.2 a>50
+Candlestick | u>.7 q>-1.5 V>.35 a>150 h<8
+Tower coral | u>.6 q>-1.8 d>.2
+Lotus rimstone | q>-.9 q<-.2 y<1 h>4 a>60
+Horseshoe rimstone | q>-.6 y>2 y<7
+Aragonite rafts | u>.6 m>1.1 d>.2 q>-2.4
+Gypsum, sulphur, iron rafts | u>.6 g>.6 d>.15
+Raft cone | u>.7 q>-1.8 q<-1 d>.1 a>120 G>.4
+Volcano cone | u>.7 q>-1.5 d>.25 V>.35 a>150
+Crescent shelfstone | u>.7 q>-1 d<.2 a>60
+Coke table | u>.7 q>-1.2 V>.4 a>120
+Calcite folia | k>.8 u>.4 v>.2 h<5
+Mud folia | f>.45 c>.6 s<.1 R>.8
+Triangles, cups | u>.75 q>-1.6 q<-.9 w<.06 d<.1 G>.5
+Chenille spar | u>.75 q>-1.6 w<.05 d<.08 a>150 G>.6
+War club | u>.7 q>-1.5 V>.35 h<4 a>100
+Pool fingers | u>.75 q>-1.8 v>.12 w<.08
+U-loop | u>.75 q>-1.8 v>.2 w<.06
+Giant gour | s>.2 s<1.5 f<.4 l>.7 t>17 W>5 F>1
+White stream pavement | F>4 y<1 s<.12 l>.7 d>.1 a>60
+Bathtub | q>0 V>.35 y>4 h>3
+Pool lid | u>.75 d>.35 q>-2.2
+Calcite bubble | u>.7 d>.15 q>-1.8 G>.95 w<.05
+Tower, double cone | k>.8 u>.7 t>15 d>.1 h>5
+Comet cone | F>5 s<.15 s>.01 d>.15 q>-1.5 l>.6
+Aragonite-crowned cone | u>.75 d>.3 m>1.1 q>-2 a>150
+Lotus basins | u>.75 q>-.8 h>6 t>14 a>80 G>.5
+Sulphur folia | v>.6 k>.8 s>.02
+Hexagons | u>.8 q>-1.6 q<-.9 w<.05 d<.08 G>.93
+Webulite | u>.8 q>-1.7 v>.3 w<.05
+Rusticle | u>.7 i>.5 a>100
+# Cave pearls : l>.35 t>3 f<.4 u>.55 q>-1.5 U<.6
+Round pearls | q>-1.1 h>2.5 y<2
+Pearl nest | q>-1 h>4 y<2
+Odd-shaped pearls | q<-1 h>2
+Rough pearls | w>.25 d>.15
+Large pearls | q>-.6 h>9 a>80
+Moonmilk pearls | t<9 q<-.6
+Dark pearls | i>.3
+Pearls in flowstone | q>-.9 V>.35 a>80 y>2
+Cubic pearls | y<.5 w<.04 q>-1.1 G>.9
+# Grown deep under water : l>.3
+Bell canopy | q>-.9 V>.35 h>4 t>6 f<.3
+Clastic canopy | c>.55 F>4 a>100 V>.3 q>-1
+Baldacchino canopy | u>.7 q>-.9 V>.35 h>4 a>120
+Mammillary crust | k>.8 u>.2 a>60 F<3 l>.6
+Dogtooth spar | k>.94 u<.4 j>.5
+Nailhead spar | k>.94 u<.4 j<.2 G>.6
+Hells Bells | z>.3 U>.9 v>.3 F<4 t>14 l>.6
+Gypsum sails | k>.6 g>.6 u>.7 d>.15
+Celestine geode | m>1.5 k>.6 g>.55 q<-3 i>.2
+Subaqueous helictites | u>.7 g>.55 q>-2 l>.5 w<.08 U<.9
+Helictite bush | k>.8 j>.6 v>.25 y<5 a>100
+Microbial curtains | U>.9 F<2 V>.45 d>.1 G>.6
+# Marks of the sea : z>.15
+Drowned dripstone, sea crust | z>.5 l>.3 s>.3
+Coralline crust | z>.7 s>.5 o>.4
+Tide bands | z>.75 s>.3
+Honeycomb weathering and tafoni | z>.4 o>.1 d>0 s<.2
+Wave-polished rock and surge potholes | z>.7 s>.6
+Tidal notch | z>.8 l>.3
+Drum floor and cobble beach at the cave end | z>.3 s<.2 F>.9 F<1.1
+Littoral dripstone | z>.45 o>.25 q>-1.9 l>.3
+Salt crust and halite needles in sea caves | z>.45 d>.2 q<-2.6
+Coast-cave cusps and oval chambers | z>.2 z<.34 a>80 y<5
+Aragonite tide collar | z>.4 s>.1 s<.7 t>16
+Calcite tide collar | z>.25 z<.6 s>.1 s<.7 l>.4 t<18
+Stranded collars | z>.2 a>80 y<5 D>20 U<.4
+Algal rim | z>.85 o>.35 t>15
+Biostalactite | z>.45 s>.4 o<.15 h>2
+Tufa curtain and light-bent stalagmite | z>.3 o>.25 q>-1.3 l>.4
+Sand speleothem | z>.35 s<.1 q>-1.7 y<4
+# Creeping water: helictites : l>.3 t>4 f<.15 q>-4.2 q<-2.4 w<.1 d<.2 d>-.12 U<.8
+Vermiform helictite | p>.6 q>-3.9
+Filiform helictite | p>.7 w<.03 q<-3.1
+Beaded helictite | m>.9 V>.3 d>.05
+Antler helictite | p>.6 w<.04 q>-3.2 a>150
+Ribbon, saw, rod helictite | p>.6 w<.04 G>.88
+Heligmite | y<6 k>.5 j>.35 q>-3.3 w<.05
+Fishtail, butterfly helictite | p>.6 w<.03 B<.8 G>.9 a>120
+Tubular "asperge" helictite | i>.25 v>.05 p>.5 w<.06
+Aragonite helictite, spiral | m>1.3 i>.25 w<.04
+# Drying air: popcorn, aragonite, trays : t>2 f<.25 U<.8
+Evaporative popcorn | l>.25 d>.15 w>.12 q>-3.9 q<-1.6
+Seep popcorn | l>.25 p>.7 q>-3 q<-1.8 d>.05 d<.4
+Splash popcorn | l>.3 q>-1.3 h>3 d>0
+Needle frostwork | l>.2 m>1.1 d>.22 q>-4 q<-2.2 w>.06
+Aragonite crust, kidneys | l>.2 m>1.1 d>.05 q>-3.2 q<-1.7
+Condensation popcorn | l>.2 d<-.15 q<-2.6 h>4
+Air-stalk coral | l>.25 d>.05 d<.25 w<.1 q>-3.8 q<-2.6
+Frostwork tree, aragonite bush | l>.2 m>1.3 d>.3 q>-3.2 q<-2 a>80 w>.06
+Spiny stalagmite | l>.25 m>1.2 d>.25 q>-2.3 q<-1.5 h>3
+Tray | l>.2 d>.4 w>.25 q>-3.4 q<-2.2
+Air rim | l>.2 w>.5 d<-.05 R<2
+Quill anthodite | l>.25 m>1.3 w<.03 d>-.05 d<.15 q>-3.8 q<-2.6 W<2.5
+Flos ferri | i>.55 m>.8 l>.2 q>-3.6 q<-2
+Gypsum tray, claw | g>.75 d>.6 w>.45 q>-3.4 q<-2.6
+Common-ion stalactite | g>.7 l>.7 q>-1.5 q<-.8 d<.2 V>.3
+# Moonmilk and other soft things : f<.25 q>-3.6 U<.8
+Calcite moonmilk | l>.2 t<9 t>1.5 d<.08 q<-1.2
+Hydromagnesite moonmilk | m>1.3 d>.35 q<-2.2
+Cave blister | m>1 d>.2 g>.3 q<-2.2
+Huntite, dolomite moonmilk | m>1.6 d>.5 q<-2.4
+Brushite moonmilk | b>.7 l>.4 d<.2
+Balloon | m>1.6 d>.4 w<.12 q<-2.6 G>.6
+Cottonballs | u>.75 w<.05 q>-1.8 t<14 G>.8 l>.3
+Moonmilk conulite | t<8 q>-1.4 c>.4 l>.3
+# Gypsum : g>.45 f<.12 q<-2.9 d>.15 t>0 U<.8
+Gypsum crust | g>.45 d>.15
+Replacement gypsum | v>.35 g>.5
+Gypsum blister | d>.25 V>.3
+Gypsum flower | g>.55 d>.3 p>.5 q>-5
+Gypsum cotton | d>.35 c>.5 w<.15
+Selenite soil needles | d>.3 c>.6
+Gypsum stalactite | g>.65 q>-3.4 d>.25
+Gypsum popcorn, balls | d>.25 w>.15 q>-3.8
+Drying-clay filaments | c>.6 d>.2 F>2
+Gypsum snowball | g>.6 d>.4 w<.12 q>-5 G>.6
+Gypsum hair | g>.6 d>.35 w<.04 q>-5
+Gypsum stalagmite, solid or hollow | g>.7 q>-3.2 d>.3 h>2.5
+Gypsum frostwork | g>.65 d>.55 V>.4 w>.25
+Pool selenite blades | u>.6 d>.25 g>.65
+Gypsum rope | g>.65 d>.4 q>-4 p>.7 G>.8
+Selenite wall needles | g>.65 d>.4 G>.9 w<.08
+Gypsum chandelier | g>.8 q>-3.6 d>.2 h>8 W>4 a>100
+Gypsum coral pipes | v>.3 g>.8 q>-3.3
+Naica beam | g>.75 k>.8 t>24 i>.3
+Selenite sword | g>.7 k>.75 t>20 u>.5 i>.25
+Blue and black gypsum | i>.45 g>.5
+# Salts : f<.05 q<-3 d>.4 U<.8
+Thenardite powder | g>.4 d>.55 c>.3
+Epsomite cotton, flowers | g>.6 d>.65 m>1.3 t<16
+Mirabilite needles | g>.45 d>.5 t<11 c>.4
+Nitrocalcite cotton | b>.25 d>.5 c>.4
+Salt flowers, hair | d>.92 g>.5
+Desert limestone salt columns | d>.7 D<25 q>-4
+Epsomite helictite | g>.55 d>.5 m>1.2 w<.05 q>-4.5
+Epsomite stalactite, stalagmite | g>.6 d>.5 m>1.2 q>-3.6
+Shale sulphate crusts | g>.35 d>.45 B<.6
+# Rare minerals and colours :
+Manganese, iron skins | F>3 l>.15 f>.1
+Snow, dust | g>.7 h>5 q<-3.4 d>.2 U<.8
+Celestine crust | g>.65 m>1.3 q<-3 d>.1 d<.5 i>.15 U<.8
+Native sulphur | v>.6 g>.6
+Alunite, jarosite, endellite | v>.35 c>.45
+Goethite stalactites, rusticles | i>.45 q>-2 U<.8
+Baryte pool crystals | i>.5 u>.6 g>.45
+Baryte stalactite | i>.5 g>.5 q>-2.6 U<.8
+Fluorite | i>.5 k>.75 t>16
+Chert polygons | c>.65 d>.4 B<.72 k>.6 a>350 s<.1
+Scintillites, needle quartz | k>.8 B<.8 a>200 i>.2
+Blue aragonite | i>.5 m>1.1 l>.2 q>-3.6 q<-1.5
+Malachite, azurite skins | i>.6 q>-3
+Green nickel speleothems | i>.6 l>.3 q>-2.6 G>.6
+Metatyuyamunite specks | i>.45 g>.5 d>.15 q<-2.9 U<.8
+Ardealite "potatoes" | b>.6 g>.3 d>.1 U<.8
+# Lava tubes : @Lava
+Lava lining and peeling lining | F>3
+Shark-tooth lava stalactite | F>3 W>1
+Runners and runner channels | R>.35 F>2
+Lava dripstone wall | V>.25 R>.35
+Squeeze-up, floor blister and tumulus | y<4 W>1.6 G>.35
+Flow lines | F>3 y<6
+Lava bench, curb and gutter | W>1.8 y<5
+Lava glaze: silver, brown, red, blue | w<.12 G>.3
+Rafted block and lava ball | B<1.1 W<1.6 F>3
+Lava floor: ropes, cauliflower crust, clinker | W>.4
+Opal coralloid in lava tubes | q>-3.6 d>.12 U<.8
+Caliche film and false gold | q>-3 d<.3 U<.8
+Yellow, white, tan and pink microbial mats | q>-3 d<.12 t>5 U<.8
+Tube cave-in, plate heap and skylight cone | W>3.2
+Mineral streaks and rust bands on lava walls | q>-2 j>.4 U<.8
+Tubular lava stalactite | w<.08 h>1.4 G>.5
+Splash lava stalactite | y>12
+Driblet spire | y<3 w<.08 G>.6
+Roll-over | W>2 V>.3 G>.5
+Balcony and natural lava bridge | h>5 F>5
+Tube-in-tube | F>6 W>2.2 y<4
+Lava fall | y>14 F>3
+Gypsum crust, puffball and blade in lava tubes | d>.35 q<-3 U<.8
+Mirabilite and thenardite powder | d>.45 q<-3 j>.2 U<.8
+Root curtain | r>.5 j>.35 U<.8
+Lava helictite | w<.05 G>.86
+Lava coralloid and barnacle-like stretched lava | W>2 G>.8
+Lava rose | y<2 G>.94
+Opal straw stalactite | q>-3.2 q<-2.2 w<.06 d<.2 a>60 U<.8
+Allophane and iron rootsicle | r>.5 q>-2.6 U<.8
+Lava-tube ice | t<6 q>-3.4 w<.1 U<.8
+Hornito-style lava stalagmite | y<2 F>5 G>.96
+Lava column | h>2 F>3 G>.97
+Blue-green copper silicate coat | i>.5 q>-3 U<.8
+# Ice : @Ice
+Ice stalactite | q>-2.6 U<.8
+Ice stalagmite | q>-2.2 h>1.5 s<.3
+Floor ice | y<4 u>.3 U<.8
+Ice layers of dust, lime and soot | V>.25 h>4
+Scalloped glacier wall | F>4 l<.1
+Blue ice and white ice | D>20 l<.1
+Closed conduit, creep slot and water-level groove in ice | F>3 W<2 l<.1
+Fine cryogenic calcite | q>-2.2 d>0 l>.2 U<.8
+Ice column bundle | j>.5 q>-1.6 s<.3
+Ice curtain and frozen waterfall | j>.4 q>-.9 h>4 U<.8
+Hoarfrost plates | d<.05 w<.08 h>2.5 U<.8
+Hoarfrost cups and hopper crystals | d<-.05 w>.06 U<.8
+Hoarfrost needles, prisms, hairs and feathers | w>.15 d<.12 U<.8
+Extrusion ice | c>.55 t>-2 s<.1
+Moulin | F>8 h>9 l<.1
+Frazil and plate ice in conduits | s>.25 t<-.5
+Coarse cryogenic calcite | u>.7 a>60 l>.2 U<.8
+Ice-broken and tilted dripstone | a>250 c>.4 l>.2
+Hoarfrost scrolls | d<-.1 w>.06 G>.93 U<.8
+Frost spike and fluted ice column | w>.15 d<.05 G>.93 U<.8
+Ice helictite | p>.7 q>-3.4 q<-2.6 w<.05 U<.8
+# Sandstone and quartzite : @Sandstone
+Sandstone opal, kaolinite | q>-3.4
+Sand cone and sand floor | j>.35 y<9
+Ferruginous crust, boxwork and Liesegang bands | V>.25 a>50
+Iron streak and rust drip on sandstone | q>-1.9 U<.8
+Silica coralloids | q>-3.6 d>.02 a>60 U<.8
+White silica paste | s>.02 s<.8 t>12
+Opal stalactite in sandstone | q>-3 q<-1.6 d>.05 a>100 U<.8
+Cauliflower coralloid of calcite, silica and gypsum | d>.2 q>-3.6 q<-2 U<.8
+Kaolinite and clay coat with micro-gours | y>7 q>-1.6 U<.8
+Sandstone alcove, natural arch and stress-shaped overhang | W>3.5 D<30
+Moonmilk and gypsum film on sandstone | q>-3 q<-1.8 d>.05 V>.3 U<.8
+Sulfate powder and gypsum bloom in sandstone and quartzite | d>.35 q<-3 U<.8
+Knob coralloid of silica, kaolinite and phosphate | w>.3 d>.2 q>-4 U<.8
+Quartzite pillar hall | W>5 R<.5
+Iron-formation cave crusts | i>.45
+Light-facing spears in sandstone | o>.3 d<.4
+Silica mushroom | s>.01 F>4 a>200 f<.3
+Silica cobweb | w<.03 h>4 a>200 d>.02 U<.8
+# Mouths and daylight : o>.25 U<.8
+Mouth tufa stalactite | l>.3 q>-1.8 t>5
+Green entrance film | d<.3 t>2
+Moss tufa apron | l>.4 q>-.8 t>5
+# Living things :
+Vermiculation: dots and leopard spots | c>.5 l>.15 d>.03 d<.35 q<-1.8 t>4 U<.8
+Cave silver | l>.15 d<.03 t>8 D<22 c<.5 U<.8
+Guano heap and its crust minerals | b>.4 s<.4
+Biovermiculation: net or labyrinth | c>.35 d<.03 v>.12 t>7 U<.8
+Vermiculation: branching | c>.5 y>8 d>.1 d<.4 l>.15 U<.8
+Vermiculation: hieroglyphs | c>.6 d>.12 d<.35 w<.08 l>.15 q<-2.4 U<.8
+Pool slime and floating film | u>.7 i>.3
+Apatite crust and guano-stained walls | b>.45 l>.2 U<.8
+Snottite | v>.55 q>-3.4 d<.1 U<.8
+White sulfur streamers and mats in sulfidic streams | v>.45 s>.02
+Vermiculation: white | c>.6 d<-.1 l>.7 U<.8
+Amberat | o>.15 d>.45 U<.8
+Snottite curtain, mucous sheet and "phlegm" balls | v>.65 s>.02 d<.05 U<.8
+Root stalagmite | r>.6 c>.5 q>-1.7 s<.3
+# Mud, clay and sand : c>.5
+Drip hole | q>-1.5 s<.1
+Mud cracks and curled mud plates | d>.2 y<4 F>2 s<.05
+Clay worm mounds, flood ripples and foam lines | f>.25
+Sediment fill, stacked beds and false floor | F>3 a>40
+Mud stalagmites | q>-1.2 y>5 s<.1
+Hoodoo | q>-.9 h>5 s<.1
+# Old, broken, eaten : l>.25 a>100 t>2
+Condensation-etched | d<-.18 q>-2.4 U<.8
+Plain dead dripstone | q>-2.2 V>.25
+Ice-lifted stalagmite | Z>.2 q>-1.7 y<5
+Earthquake litter | q>-2.6 q<-1.7 y<8 G>.6
+Toppled with new growth | q>-1.4 c>.6 y>4
+Turned with its boulder | q>-1.5 W>5 B<.9
+Bat-eaten | b>.45 q>-2.2 U<.8
+Dust- or soot-dark | b>.35 q>-2.4 w>.1 U<.8
+# Carved, not grown (speleogens) : t>0
+Scallops | F>2 l>.1 k<.75
+Rock bridge, fin and blade | j>.4 F>2 R>1
+Shaft flutes and wall rills | h>9 q>-.7 l>.15 U<.8
+Petromorph, chert ledges and fossils in relief | B<.8 l>.2 F>1
+Stream pothole | s>.12 s<1.2 y>3 F>2
+Keyhole passage | R>1.4 F>2.5 a>60 l>.1
+Meander niche and undercut bend | F>3 R>1.2 j<.35 l>.1
+Stream notch and alluvial notch | F>5 c>.45 l>.1
+Joint chimney and network fissure | j>.6 R>1.8
+Solution pocket on a crack | j>.6 k>.4 l>.2
+Ceiling and wall breakdown scars, arch of tension dome | W>5
+Vadose trench, floor slot and rock terraces | F>3 y>4 a>60 l>.1
+Flutes | s>.2 f>.5 B>1.1
+Air scallops and condensation facets | d<-.15 w>.25 U<.8
+Ceiling pendant | F>3 c>.6 R<.7 l>.2
+Paragenetic half-tube and ceiling channel | F>4 c>.6 a>60 l>.2
+Bedding anastomoses | R<.45 F<2.5 B<.9 l>.2
+Spongework | k>.75 p>.5 l>.2
+Natural bridge and rock window | h>9 F>3 a>100 W>2.5
+Cupola | k>.8 h>4.5
+Bell hole | b>.3 t>16 R<.8
+Bell basin and guano-eaten blocks | b>.55 l>.2 s<.3
+Domepit | h>12 j>.5 q>-1 W<4
+Corrosion notch and flat acid floor | v>.4 y<2
+Replacement pocket | v>.45 l>.2
+Feeder slot | k>.8 j>.6 y<6
+Bone yard | k>.8 W>3.5 x>.15
+Pinnacle, blade field and floor karren | q>-.3 h>8 l>.2
+Bat-widened chamber | b>.6 t>17 W>3
+Acid drip rills and drip tubes | v>.5 q>-2.4 U<.8
+Boxwork | m>1.8 k>.65 d>.12 a>250

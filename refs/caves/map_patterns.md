@@ -1,0 +1,19 @@
+# How real caves lie in plan (studied 24 Dec 2026, for the map generator)
+Numbers: spreadsheet of the 34 networks of Collon et al. 2017, corrected 2021, https://github.com/karstnet/karstnet (docs/data_table/NewStatistics_result.xlsx). 31 with full 3D data: middle half (and extremes).
+- mean length between junctions 31 to 71 m (8 to 332); spread of length (deviation/mean) 1.10 to 1.60 (0.90 to 2.56); winding, length along / straight, 1.21 to 1.38 (1.12 to 1.53); ways per junction or end 2.02 to 2.26 (1.75 to 2.57); its spread 0.47 to 0.55.
+By kind (Jouves et al. 2017, 48 parts of caves, read from the copy at eScholarship qt0wc9m3nv): vadose branchwork: ends 67 %, threefold junctions 31 %, width/height 0.62, winding 1.38; water-table caves: 53 / 43 / 4 % more than three; looping 48 / 47 / 6; angular maze 47 / 41 / 12. Width/height above 1.6 (median) for all but the first.
+Seen on maps (Google image search, and Commons: Luray 1882, Wind Cave (NPS), Lechuguilla, Hell Hole CA, Bishop's Mammoth); thumbnails only for the West Virginia ones:
+- Virginia and West Virginia (Island Ford, Lost World, Colonial Acres, Awesome Little, Buckeye Creek): ONE long direction, a band many times longer than wide, parallel strands, short leads across. Not two equal families at right angles. Shenandoah: a string of swellings along one bent line. Scott Hollow, Laurel Caverns: other patterns, a trunk with straight side ways, and a wide net.
+- Knots of dense cave joined by few long single ways, large blanks of whole rock between (Wind Cave, Lechuguilla, Mammoth).
+- A room is a swelling of the way, seldom round, wall ragged, islands of rock left standing (Luray). Widths change by many times within tens of metres. Many short leads, "too narrow".
+Study only: no map is copied, stored or shipped. The survey data at github.com/ERC-Karst/KNdata-public is CC BY-NC-SA: not fetched.
+
+Added the same day (read in search results and pages, not in the full papers, unless said):
+- Profile drawn by the player's survey (feedback in chat, 24 Dec): the roof goes up in narrow domes and slots while a rubble floor stays level; a shaft straight up to the day; storeys joined by short sheer drops.
+- Mammoth Cave: three limestones one on another (St. Louis, Ste. Genevieve, Girkin), about 90 m of ways in height, under Big Clifty sandstone that keeps the upper levels dry and whole; old levels lost their water as the Green River cut down. https://www.nps.gov/maca/learn/nature/rocks-of-mammoth-cave.htm , https://pubs.usgs.gov/sir/2008/5023/44toomey.htm
+- Lava tube, Kazumura Cave: slope 1.9 degrees over 32 km, ways up to 21 m wide and 18 m high, about 17 km of side and upper levels. Allred & Allred 1997, https://legacy.caves.org/pub/journal/PDF/V59/V59N2-Allred.pdf
+- Sea caves: straight and narrow along faults, joints and dikes, greatest rooms where faults cross; Matainaka (New Zealand) is a net of joints in sandstone with 12 mouths. https://www.nps.gov/subjects/caves/sea-or-littoral-caves.htm , https://en.wikipedia.org/wiki/Sea_cave
+- Quartz sandstone: Imawari Yeuta (Venezuela) 23 km mapped, 80 to 100 m deep. https://www.nature.com/articles/s41598-018-35532-y . No widths of its ways found.
+- Greatest rooms: Sarawak Chamber about 600 x 435 m, up to 115 m high; Miao Room 10.8 million cubic metres. https://en.wikipedia.org/wiki/Sarawak_Chamber , https://www.guinnessworldrecords.com/world-records/551764-largest-single-cave-chamber-volume
+- Sinkholes of the Greenbrier limestone: more and larger there than elsewhere in West Virginia; no sizes found.
+- Hongs of Phang Nga (Thailand): lagoons inside limestone islands, roofs fallen in, cliffs all round, entered through sea caves at low tide. https://en.wikipedia.org/wiki/Phang_Nga_Bay , https://www.wanderlust.co.uk/content/paddle-through-a-thai-cave . No widths or cliff heights found: ours are own choice.
