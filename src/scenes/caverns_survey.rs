@@ -5,7 +5,7 @@ const SG: f32 = 0.12;
 #[derive(Clone, Debug)] pub struct Find { pub kind: &'static str, pub at: Vec3, pub eye: Vec3, pub yaw: f32, pub pitch: f32, pub size: f32, pub note: String, lo: Vec3, hi: Vec3 }
 /// open space over one spot of the floor
 #[derive(Clone, Copy)] struct Gap { x: i32, z: i32, f: f32, r: f32 }
-struct Look { fl: Field, a: Aabb, n: i32, cols: Vec<(u32, u32)>, g: Vec<Gap>, waters: Vec<Water> }
+struct Look { fl: Field, a: Aabb, n: i32, cols: Vec<(u32, u32)>, g: Vec<Gap>, waters: Vec<Water>, marks: Vec<u32> }
 /// what was measured where one can stand
 struct Stand { at: Vec3, kind: &'static str, w: f32, h: f32, long: f32, yaw: f32 }
 const RING: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
@@ -19,7 +19,7 @@ impl Look {
         let rows: Vec<Vec<(i32, Vec<Vec<Gap>>)>> = std::thread::scope(|s| { let hs: Vec<_> = (0..cpus).map(|t| { let fl = &fl; let a = &a; s.spawn(move || (t..n).step_by(cpus as usize).map(|z| (z, (0..n).map(|x| { let (px, pz) = (a.lo.x + x as f32 * SG, a.lo.z + z as f32 * SG); let mut o = vec![]; let mut y = a.lo.y; let mut floor: Option<f32> = None;
             while y < a.hi.y { let w = vec3(px, y, pz); if fl.near(w).is_empty() { floor = None; y = ((y * 0.5).floor() + 1.0) * 2.0 + 1e-3; continue; } let d = fl.d(w); if d < 0.008 { if let Some(b) = floor.take() { if y - b > 0.06 { o.push(Gap { x, z, f: b, r: y }); } } y += (-d * 0.8).clamp(0.02, 0.4); } else { if floor.is_none() { floor = Some(y); } y += (d * 0.8).max(0.02); } } o }).collect())).collect::<Vec<_>>()) }).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
         let mut rows: Vec<_> = rows.into_iter().flatten().collect(); rows.sort_by_key(|r| r.0); let (mut cols, mut g) = (vec![], vec![]); for (_, r) in rows { for c in r { cols.push((g.len() as u32, c.len() as u32)); g.extend(c); } }
-        Look { fl, a, n, cols, g, waters: p.waters }
+        Look { fl, a, n, cols, g, waters: p.waters, marks: p.marks }
     }
     fn col(&self, x: i32, z: i32) -> std::ops::Range<usize> { if x < 0 || z < 0 || x >= self.n || z >= self.n { return 0..0; } let c = self.cols[(z * self.n + x) as usize]; c.0 as usize..(c.0 + c.1) as usize }
     /// the open space beside this one that it runs on into
@@ -86,7 +86,7 @@ impl Look {
         while let Some((k, p)) = hit.pop() { let mut v = vec![p]; let mut i = 0; while i < v.len() { let c = v[i]; i += 1; hit.retain(|q| { let j = q.0 == k && q.1.distance(c) < 0.9; if j { v.push(q.1); } !j }); } if v.len() < 3 { continue; } let lo = v.iter().fold(Vec3::splat(1e9), |a, b| a.min(*b)); let hi = v.iter().fold(Vec3::splat(-1e9), |a, b| a.max(*b)); let c = v.iter().sum::<Vec3>() / v.len() as f32; let at = *v.iter().min_by(|a, b| a.distance(c).total_cmp(&b.distance(c))).unwrap(); let size = (hi - lo).max_element().max(0.3); out.push(Find { kind: k, at, eye: at, yaw: 0.0, pitch: 0.0, size, note: format!("{size:.1} m across, met by {} sight lines", v.len()), lo, hi }); }
     }
     fn pools(&self, out: &mut Vec<Find>) {
-        let deep = |i: usize| { let q = &self.g[i]; let p = self.xz(q.x, q.z, q.f); self.waters.iter().filter(|w| p.x > w.lo.x && p.x < w.hi.x && p.z > w.lo.z && p.z < w.hi.z && w.level > q.f + 0.01 && w.level < q.r && q.f > w.lo.y - 0.6).map(|w| w.level).fold(-1e9, f32::max) - q.f }; let mut done = vec![false; self.g.len()];
+        let deep = |i: usize| { let q = &self.g[i]; let p = self.xz(q.x, q.z, q.f); self.waters.iter().filter(|w| w.level > q.f + 0.01 && w.level < q.r && w.over(&self.marks, p.x, p.z).is_some_and(|o| q.f > o.1 - 0.6)).map(|w| w.level).fold(-1e9, f32::max) - q.f }; let mut done = vec![false; self.g.len()];
         for s in 0..self.g.len() { if done[s] || deep(s) < 0.02 { continue; } done[s] = true; let mut st = vec![s]; let (mut v, mut most) = (vec![], (0.0f32, s)); while let Some(i) = st.pop() { v.push(i); let d = deep(i); if d > most.0 { most = (d, i); } for (x, z) in RING { if let Some(j) = self.on(i, x, z) { if !done[j] && deep(j) >= 0.02 { done[j] = true; st.push(j); } } } } if v.len() < 12 { continue; }
             let q = &self.g[most.1]; let at = self.xz(q.x, q.z, q.f + most.0); let area = v.len() as f32 * SG * SG; let size = 2.0 * (area / PI).sqrt(); out.push(Find { kind: "Pool or stream", at, eye: at, yaw: 0.0, pitch: 0.0, size, note: format!("{area:.1} m2, {:.2} m deep", most.0), lo: at - size * 0.5, hi: at + size * 0.5 }); }
     }

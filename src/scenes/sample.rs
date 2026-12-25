@@ -7,7 +7,7 @@ impl Scene for Sample {
     fn spawn(&self, _: u32) -> (Vec3, f32) { (vec3(0.0, 2.6, 6.0), 0.0) }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
         o.add(Prim::slab(vec3(0.0, 0.0, 0.0), Quat::from_rotation_x(-0.05), vec3(400.0, 6.0, 400.0), 0.0).mat(1)); // a beach falling towards -z
-        o.waters.push(Water { lo: vec3(-9000.0, -30.0, -9000.0), hi: vec3(9000.0, 3.0, 9000.0), level: -0.35, murk: 0.5, tint: vec3(0.10, 0.45, 0.50), flow: 1.9 });
+        o.waters.push(Water { mask: [0; 4], lo: vec3(-9000.0, -30.0, -9000.0), hi: vec3(9000.0, 3.0, 9000.0), level: -0.35, murk: 0.5, tint: vec3(0.10, 0.45, 0.50), flow: 1.9 });
         o.lights.push(Light::sun(vec3(-0.5, -0.5, 0.75), 0.02, vec3(9.0, 7.6, 5.8)));
         for (p, k) in sites(seed, 0.55, &a.grow(1.0)) { if p.z > 0.8 + 1.4 * noise(p * 0.4, 3) && noise(p * 0.21, 9) > -0.35 { let mut r = Rng::new(&[k]); let g = vec3(p.x, p.z * 0.05, p.z); o.tufts.push(Alive { pos: g, kind: 0, size: vec3(0.5, 0.9, 0.5), count: 120, color: vec3(0.16, 0.19, 0.07) * r.range(0.8, 1.3), seed: k, par: vec4(r.about(0.62, 0.12), 0.0, 0.0, 7.0) }); } }
         for i in 0..5 { let mut r = Rng::new(&[seed, i, 5]); o.alive.push(Alive { pos: vec3(-3.0 + i as f32 * 1.1, 2.3 + r.f() * 0.8, 1.5 - r.f() * 2.0), kind: 1, size: Vec3::splat(1.4), count: 2600, color: vec3(0.25, 0.65, 1.0), seed: r.u() % 65536, par: vec4(r.about(0.26, 0.05), 0.0, 0.0, 0.0) }); }

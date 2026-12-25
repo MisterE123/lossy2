@@ -8,6 +8,17 @@ fn art(layer: u32, uv: vec2f, high: f32) -> vec3f { return vec3f(0.10, 0.07, 0.0
 @group(0) @binding(4) var<storage, read> lights: array<Light>;
 @group(0) @binding(5) var<storage, read> waters: array<Water>;
 @group(0) @binding(6) var<storage, read_write> acc: array<vec4f>;
+// the water cell over a place (plan.rs, wet_cell): 0 where this water does not reach
+fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q <= w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (w.mask.x == 0u) { return 0x3ff8000u; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } return idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; }
+fn wetTop(c: u32) -> bool { return (c >> 24u & 1u) == 1u; }
+fn wetIn(c: u32) -> bool { return (c >> 25u & 1u) == 1u; }
+fn wetMurk(w: Water, q: vec2f) -> f32 { if (w.mask.x == 0u) { return w.murk; } return f32(wetCell(w, q) >> 26u) * 0.0125; }
+fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let v = idx[w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y)]; return select(f32(v & 0xffffu) * 0.001 - 32.768, 0.0, v == 0u); }
+// how high the surface of a running water stands over its level here
+fn wetUp(w: Water, q: vec2f) -> f32 { let p = (q - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(wetRaw(w, c), wetRaw(w, c + vec2i(1, 0)), f.x), mix(wetRaw(w, c + vec2i(0, 1)), wetRaw(w, c + vec2i(1, 1)), f.x), f.y); }
+// where a sight line meets a surface that slopes (mask.w: by how many mm in all): the way to it, or -1
+fn wetSlope(w: Water, o: vec3f, d: vec3f, far: f32) -> f32 { let fall = f32(w.mask.w) * 0.001; let g = 1.0 / select(d, vec3f(1e-6), abs(d) < vec3f(1e-6)); let a = (vec3f(w.lo.x, w.level - fall - 0.002, w.lo.z) - o) * g; let b = (vec3f(w.hi.x, w.level + 0.002, w.hi.z) - o) * g; let lo = min(a, b); let hi = max(a, b); let t0 = max(max(lo.x, max(lo.y, lo.z)), 0.0); let t1 = min(min(hi.x, min(hi.y, hi.z)), far); if (t0 >= t1) { return -1.0; }
+  var pt = t0; var ph = 0.0; let n = i32(clamp(ceil((t1 - t0) * length(d.xz) * 1.6), 2.0, 14.0)); for (var k = 0; k <= n; k++) { let t = t0 + (t1 - t0) * f32(k) / f32(n); let x = o + d * t; let h = x.y - w.level - wetRaw(w, vec2i(floor((x.xz - w.lo.xz) / 0.25))); if (k > 0 && (h < 0.0) != (ph < 0.0)) { var a = pt; var b = t; var ha = ph; var hb = h; for (var m = 0; m < 3; m++) { let s = mix(a, b, clamp(ha / (ha - hb), 0.02, 0.98)); let y = o + d * s; let hs = y.y - w.level - wetUp(w, y.xz); if ((hs < 0.0) == (ha < 0.0)) { a = s; ha = hs; } else { b = s; hb = hs; } } let s = mix(a, b, clamp(ha / (ha - hb), 0.0, 1.0)); if (wetTop(wetCell(w, o.xz + d.xz * s))) { return s; } } pt = t; ph = h; } return -1.0; }
 const CS = 2.0;
 var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
@@ -64,7 +75,7 @@ fn surface(p0: vec3f, d: vec3f, t: f32) -> Surf {
   //CAST let again = map(p); castD_ += h.d - again.d;
   var s = Surf(p, n, ng, scene_material(p, n, ng, h, c)); if (dot(s.n, d) > 0.0) { s.n = normalize(s.n - d * dot(s.n, d) * 1.02); } return s;
 }
-fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); if (abs(d.y) < 1e-4) { return best; } for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; let t = (w.level - o.y) / d.y; if (t > 0.01 && t < best.x) { let q = o + d * t; if (all(q.xz > w.lo.xz) && all(q.xz < w.hi.xz)) { best = vec2f(t, f32(i)); } } } return best; }
+fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); if (abs(d.y) < 1e-4) { return best; } for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; var t = (w.level - o.y) / d.y; if (w.mask.w > 0u) { t = wetSlope(w, o, d, tmax); } if (t > 0.01 && t < best.x) { let q = o + d * t; if (wetTop(wetCell(w, q.xz))) { best = vec2f(t, f32(i)); } } } return best; }
 fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0 - 1.0; let q = sqrt(1.0 - z * z); return normalize(n + vec3f(q * cos(a), z, q * sin(a)) * 0.999); }
 fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
   if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
@@ -80,7 +91,7 @@ fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample
     var t = march(o, d, 90.0, select(90, 220, b == 0)); let far = select(t, 90.0, t < 0.0); let w = waterHit(o, d, far); let hitw = w.y >= 0.0; let seg = select(far, w.x, hitw); if (b == 0) { depth = seg; }
     if (b <= 1) { L += T * min(scatter(o, d, seg), vec3f(select(0.6, 2.5, b == 0))); } T *= exp(-u.fog.w * seg);
     // are we under water?
-    for (var i = 0u; i < u.cnt.z; i++) { let q = waters[i]; let m = o + d * min(seg, 0.02); if (m.y < q.level && all(m > q.lo) && all(m < q.hi)) { T *= exp(-(1.0 - q.tint) * q.murk * seg); L += T * q.tint * u.sky.rgb * 0.0; break; } }
+    for (var i = 0u; i < u.cnt.z; i++) { let q = waters[i]; let m = o + d * min(seg, 0.02); if (m.y < q.level && all(m > q.lo) && all(m < q.hi) && wetIn(wetCell(q, m.xz)) && (q.mask.w == 0u || m.y < q.level + wetUp(q, m.xz))) { T *= exp(-(1.0 - q.tint) * wetMurk(q, m.xz) * seg); L += T * q.tint * u.sky.rgb * 0.0; break; } }
     if (hitw) { let q = waters[u32(w.y)]; let p = o + d * w.x; let rp = p.xz; let dn = vec2f(gn(vec3f(rp * 3.1, 2.0)), gn(vec3f(rp * 3.1, 9.0))) * 0.012 * q.flow + vec2f(gn(vec3f(rp * 14.0, 2.0)), gn(vec3f(rp * 14.0, 9.0))) * 0.010 * q.flow; var n = normalize(vec3f(dn.x, 1.0, dn.y)); let up = d.y < 0.0; if (!up) { n = -n; }
       let ci = max(dot(-d, n), 0.0); let f = 0.02 + 0.98 * pow(1.0 - ci, 5.0); let r = rnd(); if (r.x < f) { d = reflect(d, n); } else { let rf = refract(d, n, select(1.33, 0.752, up)); if (dot(rf, rf) < 0.1) { d = reflect(d, n); } else { d = rf; } } o = p + d * 0.004; continue; }
     if (t < 0.0) { L += T * u.sky.rgb; break; }

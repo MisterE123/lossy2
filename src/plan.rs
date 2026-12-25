@@ -87,7 +87,16 @@ impl Light { /// parallel light from the sky: direction it travels, how blurred 
 }
 /// a level surface of water inside a box; the solid world cuts its real outline
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
-pub struct Water { pub lo: Vec3, pub level: f32, pub hi: Vec3, pub murk: f32, pub tint: Vec3, pub flow: f32 }
+pub struct Water { pub lo: Vec3, pub level: f32, pub hi: Vec3, pub murk: f32, pub tint: Vec3, pub flow: f32, /// its outline, if it has one of its own: 1 + where in Plan::marks it begins, cells along x, cells along z, and by how much its surface falls from the level to its lowest place (mm, 0: it is flat). Otherwise the whole box is water
+    pub mask: [u32; 4] }
+/// side of a cell of such an outline (m)
+pub const WET: f32 = 0.25;
+/// one cell of water. Bits 0-15: how much higher its surface stands than the level (mm, 32768 = not at all); 16-23: how deep it is (0.1 m); 24: there is a surface here (without: only water under rock); 25: there is water here (without: only a height, for the slope beside it); 26-31: how murky (0.0125 per m)
+pub fn wet_cell(up: f32, deep: f32, open: bool, murk: f32, wet: bool) -> u32 { ((up * 1000.0).round().clamp(-32000.0, 32000.0) as i32 + 32768) as u32 | ((deep * 10.0).ceil().clamp(0.0, 255.0) as u32) << 16 | (open as u32) << 24 | (wet as u32) << 25 | ((murk * 80.0).round().clamp(0.0, 63.0) as u32) << 26 }
+impl Water {
+    /// the water over or under a place: height of its surface, height of its bottom, and whether one can see that surface there. `marks`: those of its plan
+    pub fn over(&self, marks: &[u32], x: f32, z: f32) -> Option<(f32, f32, bool)> { if x <= self.lo.x || x >= self.hi.x || z <= self.lo.z || z >= self.hi.z { return None; } if self.mask[0] == 0 { return Some((self.level, self.lo.y, true)); } let (i, j) = (((x - self.lo.x) / WET) as u32, ((z - self.lo.z) / WET) as u32); if i >= self.mask[1] || j >= self.mask[2] { return None; } let c = *marks.get((self.mask[0] - 1 + i + self.mask[1] * j) as usize)?; if c >> 25 & 1 == 0 { return None; } let l = self.level + ((c & 0xffff) as f32 - 32768.0) * 0.001; Some((l, l - (c >> 16 & 255) as f32 * 0.1, c >> 24 & 1 == 1)) }
+}
 /// a living or streaming thing made of `count` soft splats that scene_alive() places anew every frame, or (in `tufts`) of leaves placed by scene_leaf(). size = how far its splats may reach from pos (used to leave out what is not in view). For tufts par.w = distance to which all leaves are drawn
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct Alive { pub pos: Vec3, pub kind: u32, pub size: Vec3, pub count: u32, pub color: Vec3, pub seed: u32, pub par: Vec4 }
@@ -124,14 +133,21 @@ impl Drip {
 #[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
-#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
+#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
+    pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
     pub sets: Vec<Set> }
 /// one grown body in its place, and the plain solids that stand there until it is made
 #[derive(Clone)] pub struct Set { pub r: crate::casts::Recipe, pub pos: Vec3, pub rot: Quat, pub scale: f32, pub mat: u32, pub until: Vec<Prim> }
-impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.pos) { return; } o.bodies.push(self.r.clone()); match crate::casts::get(self.r.key) { Some(b) => { let p = Prim::cast(self.r.key, self.pos, self.rot, self.scale, b.lo, b.hi).mat(self.mat).layer(6); /* after all digging: what is dug later would cut it */ if a.hits(p.lo, p.hi) { o.prims.push(p); } } None => o.prims.extend(self.until.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()) } } }
+impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.pos) { return; } match crate::casts::get(self.r.key) { Some(b) => { let p = Prim::cast(self.r.key, self.pos, self.rot, self.scale, b.lo, b.hi).mat(self.mat).layer(6); /* after all digging: what is dug later would cut it */ if a.hits(p.lo, p.hi) { o.bodies.push(self.r.clone()); o.prims.push(p); } } None => o.prims.extend(self.until.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()) } } }
 impl Plan {
     pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
+    /// a water with an outline of its own, row by row along x
+    pub fn mark(&mut self, mut w: Water, nx: usize, nz: usize, cells: &[u32]) { w.mask = [self.marks.len() as u32 + 1, nx as u32, nz as u32, w.mask[3]]; self.marks.extend(cells); self.waters.push(w); }
+    /// the waters of another plan, with their outlines
+    pub fn pour(&mut self, o: &Plan) { let at = self.marks.len() as u32; self.marks.extend(&o.marks); self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
+    /// the highest water this place lies in: which, and how high its surface stands here. `slack`: how far under its bottom still counts (m)
+    pub fn wet_at(&self, p: Vec3, slack: f32) -> Option<(&Water, f32)> { self.waters.iter().filter_map(|w| { let (l, b, _) = w.over(&self.marks, p.x, p.z)?; (p.y < l && p.y > b - slack).then_some((w, l)) }).max_by(|a, b| a.1.total_cmp(&b.1)) }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
         self.prims.retain(|p| a.hits(p.lo, p.hi)); for p in &mut self.prims { p.id = hash_prim(p); } self.prims.sort_by_key(|p| ((p.layer as u64) << 32) | p.id as u64); self.prims.dedup_by_key(|p| ((p.layer as u64) << 32) | p.id as u64);

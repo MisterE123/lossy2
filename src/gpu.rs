@@ -36,6 +36,7 @@ const TET: &str = "\nfn tet(i: i32) -> vec3f { return vec3f(f32(((i + 3) >> 1u) 
 fn walls() -> String { let t = shader("prim.wgsl"); let a = t.find("fn sdPrim(").unwrap(); let b = a + t[a..].find("\n}").unwrap() + 2; t[a..b].lines().filter(|l| !l.trim_start().starts_with("//CAST")).collect::<Vec<_>>().join("\n").replace("fn sdPrim(", "fn sdWall(") + "\n" }
 fn with_bodies(t: &str) -> String { let mut t = t.replace("//CAST ", ""); for (a, b) in [("scene_macro(", "any_macro("), ("scene_micro(", "any_micro("), ("scene_material(", "any_material("), ("prims[q].mat", "matOf(q)"), ("prims[win].mat", "matOf(u32(win))"), /* fine pieces are measured in tenths of a millimetre (Engine::unit) */ ("f32(ii) * 0.001", "f32(ii) * 0.0001"), /* round a body with many branches more small cubes may be needed than elsewhere: all there are */ ("const BMAX = 24000u;", "const BMAX = 32768u;")] { t = t.replace(a, b); } /* a covering stands out from its wall: solids are to be looked for that much farther */ t.replace("REACH_", "(REACH_ + 0.30)") }
 fn shader0(name: &str) -> String {
-    for d in ["shaders", concat!(env!("CARGO_MANIFEST_DIR"), "/shaders")] { if let Ok(s) = std::fs::read_to_string(format!("{d}/{name}")) { return s; } }
+    // never from the folder it was built in: a finished game would then run with shaders that were changed after it
+    if let Ok(s) = std::fs::read_to_string(format!("shaders/{name}")) { return s; }
     if let Ok(e) = std::env::current_exe() { if let Some(d) = e.parent() { if let Ok(s) = std::fs::read_to_string(d.join("shaders").join(name)) { return s; } } } if let Some(s) = built_in(name) { return s.into(); } panic!("shader {name} is missing")
 }

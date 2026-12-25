@@ -1,7 +1,7 @@
 // Solids. Mirrors src/plan.rs and src/sdf.rs.
 struct Prim { pos: vec3f, kind: u32, rot: vec4f, size: vec3f, round: f32, par: vec4f, mat: u32, op: u32, blend: f32, seed: u32, lo: vec3f, layer: u32, hi: vec3f, id: u32 }
 struct Light { pos: vec3f, radius: f32, color: vec3f, kind: u32, dir: vec3f, cone: f32, reach: f32, flicker: f32, seed: u32, pad: u32 }
-struct Water { lo: vec3f, level: f32, hi: vec3f, murk: f32, tint: vec3f, flow: f32 }
+struct Water { lo: vec3f, level: f32, hi: vec3f, murk: f32, tint: vec3f, flow: f32, mask: vec4u } // mask: 1 + where its outline begins in idx (0: the whole box is water), cells along x and z
 // what is here: signed distance, material, the prim's seed and two free tags, the prim's own local position (for grain, boards, courses)
 struct Hit { d: f32, mat: u32, seed: u32, tag: vec2f, lp: vec3f, dim: vec3f }
 fn unrot(v: vec3f, q: vec4f) -> vec3f { let u = -q.xyz; let t = 2.0 * cross(u, v); return v + q.w * t + cross(u, t); }

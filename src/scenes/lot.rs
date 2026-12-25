@@ -145,7 +145,7 @@ impl Scene for Lot {
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
         let g = Ground::new(seed, a); let n = net(seed, a); let mid = (a.lo + a.hi) * 0.5; let start = o.panes.len();
         o.add(Prim::slab(Vec3::ZERO, Quat::IDENTITY, vec3(30000.0, 4.0, 30000.0), 0.0).mat(ASPH).layer(4)); for h in &g.hills { for (i, w) in h.p.windows(2).take(5).enumerate() { let (mut a, b) = (w[0], w[1]); if i > 0 && i < 3 { let k = 0.25 / (b.1 - a.1); a = (a.0 + (a.0 - b.0) * k, a.1 - 0.25); } let hh = (b.1 - a.1) * 0.5; o.add(Prim::cone(vec3(h.c.x, a.1 + hh, h.c.z), Quat::IDENTITY, a.0, b.0, hh, 0.0).mat(ASPH).layer(4)); } }
-        o.waters.push(Water { lo: vec3(-30000.0, -1.0, -30000.0), hi: vec3(30000.0, 0.0, 30000.0), level: WATER, murk: 1.2, tint: vec3(0.62, 0.60, 0.52), flow: 0.12 });
+        o.waters.push(Water { mask: [0; 4], lo: vec3(-30000.0, -1.0, -30000.0), hi: vec3(30000.0, 0.0, 30000.0), level: WATER, murk: 1.2, tint: vec3(0.62, 0.60, 0.52), flow: 0.12 });
         for (r, bays) in &n.rows {
             let mut s = S { o: &mut *o, r: R::new(&[r.key, 2]), g: &g, mid }; let has = |i: i32, side: f32| bays.iter().any(|b| b.i == i && b.side == side); let stops = s.r.chance(0.5); let place = s.r.u() & 15; let ghost = s.r.chance(0.5); let ga = s.r.range(0.10, 0.5) * if s.r.chance(0.5) { 1.0 } else { -1.0 }; let lampi = s.r.int(0, r.n - 1); let mut lamps = 0;
             for b in bays { s.r = R::new(&[r.key, 3, b.i as u32, (b.side > 0.0) as u32]); let side = vec3(b.r.d.z, 0.0, -b.r.d.x); let d = b.r.d; let end = !has(b.i - 1, b.side) || !has(b.i + 1, b.side); let sd = s.r.u();

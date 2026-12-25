@@ -187,8 +187,8 @@ impl Kept { fn size(&self) -> usize { self.level.iter().flatten().map(|b| b.size
 impl Shelf { fn held(&self) -> usize { self.kept.values().map(|b| b.size()).sum() }
     fn settled(&self, key: u32, l: u32) -> bool { self.none.contains(&key) || self.kept.get(&key).is_some_and(|k| k.asked <= l) }
     fn put(&mut self, key: u32, asked: u32, v: Vec<Body>) { if v.is_empty() { self.none.insert(key); return; } let k = self.kept.entry(key).or_insert_with(|| Kept { level: Default::default(), asked, cell: 0.0 }); k.asked = k.asked.min(asked); k.cell = v[0].cell / (1 << v[0].level) as f32; for b in v { let l = b.level as usize; k.level[l] = Some(Arc::new(b)); }
-        // what nobody wants just now makes room: first whole bodies, then levels finer than wanted
-        let mut held = self.held(); if held > STORE { let mut v: Vec<u32> = self.kept.keys().copied().collect(); v.sort(); for pass in 0..2 { for k in &v { if held <= STORE * 7 / 8 { break; } match (pass, self.wanted.get(k).copied()) { (0, None) => { held -= self.kept.remove(k).unwrap().size(); } (1, Some(l)) => { let q = self.kept.get_mut(k).unwrap(); for i in 0..l { if let Some(b) = q.level[i as usize].take() { held -= b.size(); } } q.asked = q.asked.max(l); } _ => {} } } } } } }
+        // what nobody wants just now makes room: first its fine levels, then levels finer than wanted; the coarse ones are kept to the last, so that a body that was seen once stays what it is
+        let mut held = self.held(); if held > STORE { let mut v: Vec<u32> = self.kept.keys().copied().collect(); v.sort(); for pass in 0..3 { for k in &v { if held <= STORE * 7 / 8 { break; } let l = match (pass, self.wanted.get(k).copied()) { (0, None) => FIRST, (1, Some(l)) => l, (2, None) => { held -= self.kept.remove(k).unwrap().size(); continue; } _ => continue }; { let q = self.kept.get_mut(k).unwrap(); for i in 0..l { if let Some(b) = q.level[i as usize].take() { held -= b.size(); } } q.asked = q.asked.max(l); } } } } } }
 static SHELF: RwLock<Option<Shelf>> = RwLock::new(None);
 /// changes whenever something came to the shelf
 static TURN: AtomicU64 = AtomicU64::new(1);
@@ -211,12 +211,12 @@ pub fn told() -> Vec<String> { if !seen(|s| !s.told.is_empty()) { return vec![];
 /// seconds spent growing, packing, and how many bodies, all threads together
 pub fn spent() -> [f32; 3] { *SPENT.lock().unwrap() }
 static SPENT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
-/// so many threads work beside the game: a third of the processor. Only one of them grows at a time (the library itself takes 3 threads for each body, FORMS_THREADS), the others pack: so half is left to the game. Besides, the unpacked grid of a body is large (9 bytes a cell, up to some hundred megabytes)
+/// so many threads work beside the game: a third of the processor. Only one of them grows at the finest level at a time (the library itself takes 3 threads for each body, FORMS_THREADS), the others pack: so half is left to the game. Besides, the unpacked grid of a body is large (9 bytes a cell, up to some hundred megabytes)
 pub fn hands() -> usize { let n = std::thread::available_parallelism().map_or(4, |n| n.get()); let n = std::env::var("CAST_HANDS").ok().and_then(|v| v.parse().ok()).unwrap_or(n / 3).clamp(1, 6); n }
 static GROWING: Mutex<()> = Mutex::new(());
 /// this thread gives way to the game, except while it holds the shelf: or the game would have to wait for one that is itself kept waiting
 pub fn humble(low: bool) { let _ = low; #[cfg(windows)] { #[link(name = "kernel32")] unsafe extern "system" { fn GetCurrentThread() -> isize; fn SetThreadPriority(h: isize, p: i32) -> i32; } unsafe { SetThreadPriority(GetCurrentThread(), if low { -2 } else { 0 }); } } }
-fn make1(r: &Recipe, l: u32) -> Vec<Body> { let (c, a) = { let _one = GROWING.lock(); let t = std::time::Instant::now(); let c = (r.make)(l); (c, t.elapsed().as_secs_f32()) }; let t = std::time::Instant::now(); let v = c.map(|(c, had)| Body::pack(r.key, c, had, l)).unwrap_or_default(); let b = t.elapsed().as_secs_f32(); if let Ok(mut s) = SPENT.lock() { s[0] += a; s[1] += b; s[2] += 1.0; } v }
+fn make1(r: &Recipe, l: u32) -> Vec<Body> { let (c, a) = { let _one = (l == 0).then(|| GROWING.lock()); let t = std::time::Instant::now(); let c = (r.make)(l); (c, t.elapsed().as_secs_f32()) }; let t = std::time::Instant::now(); let mut say = String::new(); let v = c.map(|(c, had)| { say = format!("{:?} level {had} {:.1} mm", c.n, c.cell * 1000.0); Body::pack(r.key, c, had, l) }).unwrap_or_default(); let b = t.elapsed().as_secs_f32(); if std::env::var("PROF").is_ok() { eprintln!("PROF body {:08x} level {l}: grown {a:.3} packed {b:.3}, {} levels, cell {:.1} mm, came as {say}", r.key, v.len(), v.first().map_or(0.0, |b| b.cell * 1000.0)); } if let Ok(mut s) = SPENT.lock() { s[0] += a; s[1] += b; s[2] += 1.0; } v }
 /// These are wanted now, each at least as fine as its level, the most urgent first; what was asked for before and is no longer wanted is not made
 pub fn want(v: Vec<(Recipe, u32)>) {
     let go = shelf(|s| { s.wanted = v.iter().map(|r| (r.0.key, r.1)).collect(); let mut had = HashSet::new(); s.queue = v.into_iter().filter(|(r, l)| had.insert(r.key) && !s.settled(r.key, *l) && !s.busy.iter().any(|b| b.0 == r.key && b.1 <= *l)).collect(); let go = hands().min(s.queue.len() + s.hands).saturating_sub(s.hands); s.hands += go; go });
@@ -224,6 +224,11 @@ pub fn want(v: Vec<(Recipe, u32)>) {
 }
 /// the same at once, for pictures and tests: waits until all are made
 pub fn make(v: &[Recipe]) { for r in v { if seen(|s| s.settled(r.key, 0)) { continue; } let b = make1(r, 0); shelf(|s| { s.wanted.insert(r.key, 0); s.put(r.key, 0, b); }); } }
+/// as fine as a body is made before the place it stands in is shown: cells of about 8 mm. That costs a hundredth of the finest, so that everything stands there in its own shape from the first moment, and only grows sharper as one comes nearer
+pub const FIRST: u32 = 2;
+/// these must be there now, each at least as fine as its level: made on several threads, waits until all are done. The same recipe may stand in the row more than once
+pub fn ensure(v: &[(Recipe, u32)]) -> usize { let mut had = HashSet::new(); let v: Vec<&(Recipe, u32)> = shelf(|s| v.iter().filter(|r| had.insert(r.0.key) && !s.settled(r.0.key, r.1)).collect()); if v.is_empty() { return 0; } let next = std::sync::atomic::AtomicUsize::new(0); let k = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(3).clamp(1, v.len()); let done = Mutex::new(vec![]);
+    std::thread::scope(|t| for _ in 0..k { t.spawn(|| loop { let i = next.fetch_add(1, SeqCst); if i >= v.len() { return; } let b = make1(&v[i].0, v[i].1); done.lock().unwrap().push((v[i].0.key, v[i].1, b)); }); }); let n = v.len(); shelf(|s| for (k, l, b) in done.into_inner().unwrap() { s.put(k, l, b); }); n }
 /// a body that comes ready packed (from a job of the lab)
 pub fn lay(key: u32, words: Vec<u32>) { let f = |i: usize| f32::from_bits(words[i]); let lo = vec3(f(4), f(5), f(6)); let b = Body { key, level: 0, hold: Hold::Hang, lo, hi: lo + vec3(words[0] as f32, words[1] as f32, words[2] as f32) * 16.0 * f(3), cell: f(3), words, drops: vec![] }; shelf(|s| { s.wanted.insert(key, 0); s.put(key, 0, vec![b]); }); }
 type Last = (u32, u64, Option<Arc<Body>>);

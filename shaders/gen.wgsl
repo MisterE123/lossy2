@@ -9,7 +9,7 @@ struct Ctr { bricks: atomic<u32>, splats: atomic<u32>, a: atomic<u32>, b: atomic
 @group(1) @binding(6) var<storage, read_write> soft: array<u32>;
 const BMAX = 24000u;
 @compute @workgroup_size(4, 4, 4) fn bricks(@builtin(global_invocation_id) g: vec3u) {
-  let s = ch.delta * 8.0; let c = ch.lo + (vec3f(g) + 0.5) * s; let d = dist(c); if (abs(d) < s * 1.3 + 0.02) { let k = atomicAdd(&ctr.bricks, 1u); if (k < BMAX) { blist[k] = g.x | (g.y << 8u) | (g.z << 16u); } }
+  let s = ch.delta * 8.0; let c = ch.lo + (vec3f(g) + 0.5) * s; gather(c, s * 1.3 + 0.40 + REACH_); let d = dist(c); if (abs(d) < s * 1.3 + 0.02) { let k = atomicAdd(&ctr.bricks, 1u); if (k < BMAX) { blist[k] = g.x | (g.y << 8u) | (g.z << 16u); } }
 }
 @compute @workgroup_size(1) fn prep() { args[0] = min(atomicLoad(&ctr.bricks), BMAX); args[1] = 2u; args[2] = 1u; }
 fn tb(n: vec3f) -> mat3x3f { let t = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9))); return mat3x3f(t, cross(n, t), n); }
@@ -45,25 +45,30 @@ fn lamp(p: vec3f, n: vec3f, steps: i32) -> vec3f { var L = vec3f(0.0); let near 
 fn lets(o: vec3f, to: vec3f, n: i32, day: bool) -> f32 { let v = to - o; let L = length(v); let d = v / L; var t = 0.015; for (var i = 0; i < n; i++) { let s = dist(o + d * t); if (s < 0.0006 + t * 0.0003) { return 0.0; } t += clamp(s * 0.92, 0.008, 1.3); if (t > L - 0.02) { return 1.0; } } return select(0.0, 1.0, day); }
 // the same for light that comes by way of another surface: only the lamp that matters most there is asked whether it really gets through
 fn lamp1(p: vec3f, n: vec3f, steps: i32) -> vec3f { var best = 0.0; var day = false; var c = vec3f(0.0); var to = vec3f(0.0); let near = lampsAt(p); for (var i = 0u; i < near.y; i++) { let q = lights[idx[near.x + i]]; let sun = q.kind == 3u; let w = select(q.pos - p, -q.dir * 58.0, sun); let r = length(w); if ((!sun && r > q.reach) || dot(w, n) <= 0.0) { continue; } let l = w / r; var s = dot(n, l) * select(1.0 / (4.0 * PI * (r * r + q.radius * q.radius)), 1.0, sun); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } let v = s * lum(q.color); if (v > best) { best = v; day = sun; c = q.color * s; to = select(q.pos - l * q.radius * 1.05, p + l * 58.0, sun); } } if (best < 1e-4) { return vec3f(0.0); } return c * lets(p + n * 0.012, to, select(steps, 40, day), day); }
+// Where the splats lie close, one of four looks round for bounced light, and one way only: some hundred of them are averaged afterwards (share). All four ask the lamps for themselves.
+const UNSEEN = 0xffffffffu;
 @compute @workgroup_size(64) fn bake(@builtin(global_invocation_id) g: vec3u) {
-  let i = ch.first + g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let s = outs[i]; if (fld.dim.w == 1u && lampsAt(s.p).y == 0u) { outs[i].irr = hdrE(vec3f(0.0)); soft[i] = hdrE(vec3f(0.0)); return; } // under the ground, and no lamp reaches here: nothing to look for
-  let n = octD(s.n); var L = lamp(s.p, n, 48); let N = 4u; var I = vec3f(0.0); let m = tb(n);
-  // sixteen neighbours look sixteen different ways; together they see the whole room evenly
-  for (var k = 0u; k < N; k++) { let j0 = f32(k * 16u + (i & 15u) * 7u % 16u); let a = j0 * 2.39996 + 0.7; let z = sqrt((j0 + 0.5) / (16.0 * f32(N))); let d = m * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))); var t = 0.03; var hit = false; for (var j = 0; j < 36; j++) { let e = dist(s.p + d * t); if (e < 0.004 + t * 0.003) { hit = true; break; } t += min(e, 1.2); if (t > 18.0) { break; } }
-    if (!hit) { I += min(scene_sky(d), vec3f(2.5)) * PI; } else { let q = s.p + d * t; let qn = gradc(q, 0.02); let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = lamp1(q, qn, 28) * mt.albedo; I += b * min(1.0, 0.16 / max(lum(b), 1e-5)); } }
-  outs[i].irr = hdrE(L); soft[i] = hdrE(I / f32(N) * 1.35);
+  let fine = ch.delta < 0.03; let per = select(1u, 4u, fine); let end = min(atomicLoad(&ctr.splats), ch.cap); let at = ch.first + g.x * per; if (at >= end) { return; }
+  for (var q = at; q < min(at + per, end); q++) { let s = outs[q]; outs[q].irr = hdrE(vec3f(0.0)); soft[q] = select(UNSEEN, hdrE(vec3f(0.0)), q == at); if (fld.dim.w == 1u && lampsAt(s.p).y == 0u) { soft[q] = hdrE(vec3f(0.0)); continue; } outs[q].irr = hdrE(lamp(s.p, octD(s.n), 48)); }
+  // under the ground, and no lamp reaches here: nothing to look for
+  let s = outs[at]; if (fld.dim.w == 1u && lampsAt(s.p).y == 0u) { return; }
+  let n = octD(s.n); let N = select(4u, 1u, fine); var I = vec3f(0.0); let m = tb(n);
+  // sixteen neighbours look sixteen different ways each four times over; together they see the whole room evenly
+  for (var k = 0u; k < N; k++) { let j0 = f32(select(k * 16u + (at & 15u) * 7u % 16u, ((at >> 2u) * 37u) & 63u, fine)); let a = j0 * 2.39996 + 0.7; let z = sqrt((j0 + 0.5) / 64.0); let d = m * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))); var t = 0.03; var hit = false; for (var j = 0; j < 24; j++) { let e = dist(s.p + d * t); if (e < 0.004 + t * 0.003) { hit = true; break; } t += min(e, 1.2); if (t > 18.0) { break; } }
+    if (!hit) { I += min(scene_sky(d), vec3f(2.5)) * PI; } else { let q = s.p + d * t; let qn = gradc(q, 0.02); let b0 = lamp1(q, qn, 28); if (max(b0.x, max(b0.y, b0.z)) <= 0.0) { continue; } let h = local(map(q), q); let mt = scene_material(q, qn, qn, h, Ctx(0.0, 0.0, 1.0, 0.0)); let b = b0 * mt.albedo; I += b * min(1.0, 0.16 / max(lum(b), 1e-5)); } }
+  soft[at] = hdrE(I / f32(N) * 1.35);
 }
 // what the few rays of each splat found is poured together in coarse cells, one for each of six ways a surface can face, and every splat takes its bounced light from the cells round it
 @group(1) @binding(2) var<storage, read_write> sums: array<atomic<u32>>;
 @compute @workgroup_size(64) fn cellwash(@builtin(global_invocation_id) g: vec3u) { if (g.x < arrayLength(&sums)) { atomicStore(&sums[g.x], 0u); } }
 fn cellAt(c: vec3i, face: u32) -> u32 { let q = vec3u(clamp(c, vec3i(0), vec3i(31))); return ((q.x + 32u * (q.y + 32u * q.z)) * 6u + face) * 4u; }
 @compute @workgroup_size(64) fn cellpour(@builtin(global_invocation_id) g: vec3u) {
-  let i = g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let n = octD(outs[i].n); let a = abs(n); var f = 0u; if (a.y >= a.x && a.y >= a.z) { f = 2u; } else if (a.z >= a.x) { f = 4u; } if (n[f / 2u] < 0.0) { f += 1u; }
+  let i = g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } if (soft[i] == UNSEEN) { return; } let n = octD(outs[i].n); let a = abs(n); var f = 0u; if (a.y >= a.x && a.y >= a.z) { f = 2u; } else if (a.z >= a.x) { f = 4u; } if (n[f / 2u] < 0.0) { f += 1u; }
   let at = cellAt(vec3i(floor((outs[i].p - ch.lo) / (ch.delta * 8.0))), f); let v = vec3u(min(hdrD(soft[i]), vec3f(8.0)) * 65536.0); atomicAdd(&sums[at], v.x); atomicAdd(&sums[at + 1u], v.y); atomicAdd(&sums[at + 2u], v.z); atomicAdd(&sums[at + 3u], 1u); }
 @compute @workgroup_size(64) fn share(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x; if (i >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let n = octD(outs[i].n); let q = (outs[i].p - ch.lo) / (ch.delta * 8.0) - 0.5; let b = floor(q); let r = q - b; var s = vec3f(0.0); var w = 0.0;
   for (var k = 0u; k < 8u; k++) { let o = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u); let c = vec3i(b) + vec3i(o); let e = mix(1.0 - r, r, vec3f(o)); let u = e.x * e.y * e.z + 0.002; for (var x = 0u; x < 3u; x++) { let m = n[x] * n[x] * u; if (m < 0.01 * u) { continue; } let at = cellAt(c, x * 2u + select(0u, 1u, n[x] < 0.0)); let h = f32(atomicLoad(&sums[at + 3u])); if (h < 0.5) { continue; } s += m * vec3f(f32(atomicLoad(&sums[at])), f32(atomicLoad(&sums[at + 1u])), f32(atomicLoad(&sums[at + 2u]))) / 65536.0; w += m * h; } }
-  outs[i].irr = hdrE(hdrD(outs[i].irr) + select(hdrD(soft[i]), s / max(w, 1e-6), w > 0.0));
+  outs[i].irr = hdrE(hdrD(outs[i].irr) + select(select(hdrD(soft[i]), vec3f(0.0), soft[i] == UNSEEN), s / max(w, 1e-6), w > 0.0));
 }
 // ---- a small block of the field round the walker, for feet and shoulders
 @group(1) @binding(5) var<storage, read_write> probe: array<f32>;
