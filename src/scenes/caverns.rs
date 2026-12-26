@@ -91,7 +91,7 @@ type Kept<K, V> = OnceLock<Mutex<HashMap<K, Arc<OnceLock<V>>>>>;
 fn once<K: std::hash::Hash + Eq, V: Clone>(c: &Kept<K, V>, k: K, most: usize, f: impl FnOnce() -> V) -> V { let cell = { let mut c = c.get_or_init(Default::default).lock().unwrap(); if c.len() > most && !c.contains_key(&k) { c.clear(); } c.entry(k).or_default().clone() }; cell.get_or_init(f).clone() }
 fn tile(seed: u32, i: i32, j: i32) -> Arc<Tile> { static C: Kept<(u32, i32, i32), Arc<Tile>> = OnceLock::new(); once(&C, (seed, i, j), 400, || Arc::new(if seed & GAME != 0 { net_tile(seed, i, j) } else { make_tile(seed, i, j) })) }
 fn feats(seed: u32, a: &Aabb) -> Vec<Arc<Feat>> { let f = |v: f32| (v / TILE).floor() as i32; let mut o: Vec<Arc<Feat>> = vec![]; for j in f(a.lo.z)..=f(a.hi.z) { for i in f(a.lo.x)..=f(a.hi.x) { for q in tile(seed, i, j).iter() { if a.hits(q.lo, q.hi) && !o.iter().any(|x| x.key == q.key) { o.push(q.clone()); } } } } o.sort_by_key(|x| x.key); o }
-fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let mut p = Plan::default(); for f in feats(seed, &a) { p.prims.extend(f.body.prims.iter().cloned()); } p.lights.clear(); p.finish(&a); Field::over(p.prims, lo, hi) }
+fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let mut p = Plan::default(); for f in feats(seed, &a) { p.prims.extend(kept(seed, &f).iter().cloned()); } p.lights.clear(); p.finish(&a); Field::over(p.prims, lo, hi) }
 
 include!("caverns_dress.rs");
 include!("caverns_loose.rs");

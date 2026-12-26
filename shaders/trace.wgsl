@@ -12,7 +12,7 @@ fn art(layer: u32, uv: vec2f, high: f32) -> vec3f { return vec3f(0.10, 0.07, 0.0
 fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q <= w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (w.mask.x == 0u) { return 0x3ff8000u; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
 fn wetTop(c: u32) -> bool { return (c >> 24u & 1u) == 1u; }
 fn wetIn(c: u32) -> bool { return (c >> 25u & 1u) == 1u; }
-fn wetMurk(w: Water, q: vec2f) -> f32 { if (w.mask.x == 0u || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, q) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
+fn wetMurk(w: Water, q: vec2f) -> f32 { if (w.mask.x == 0u || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
 fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let v = idx[w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y)]; return select(f32(v & 0xffffu) * 0.001 - 32.768, 0.0, v == 0u); }
 // how high the surface of a running water stands over its level here
 fn wetUp(w: Water, q: vec2f) -> f32 { let p = (q - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(wetRaw(w, c), wetRaw(w, c + vec2i(1, 0)), f.x), mix(wetRaw(w, c + vec2i(0, 1)), wetRaw(w, c + vec2i(1, 1)), f.x), f.y); }
