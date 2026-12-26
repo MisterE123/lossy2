@@ -20,9 +20,9 @@ fn beat(q: f32) -> f32 { 6.0 / 10f32.powf(q) }
 /// colour of dripstone: k how dark (0 white, 1 darkest), h whether the stain is grey (clay, a little manganese) or amber (soil acids, iron). Both scales were measured on photographs under white flash: grey on stalagmites of Crystal Onyx Cave and broken dead ones there, amber in Great Onyx Cave and Shenandoah Caverns (refs/forms/drip.md)
 fn stone(k: f32, h: f32) -> [u8; 4] { const GREY: [[f32; 3]; 5] = [[238., 236., 232.], [205., 197., 188.], [172., 155., 138.], [124., 108., 94.], [78., 69., 61.]]; const AMBER: [[f32; 3]; 5] = [[241., 231., 208.], [226., 193., 141.], [199., 150., 95.], [150., 103., 60.], [96., 64., 41.]]; let k = k.clamp(0.0, 0.999) * 4.0; let (i, f) = (k as usize, k.fract()); let h = h.clamp(0.0, 1.0); let mut o = [0u8; 4]; for c in 0..3 { let a = GREY[i][c] + (GREY[i + 1][c] - GREY[i][c]) * f; let b = AMBER[i][c] + (AMBER[i + 1][c] - AMBER[i][c]) * f; o[c] = (a + (b - a) * h) as u8; } o }
 /// grey or amber water: most caves have both, each seep its own
-fn hue(w: &Why, r: &mut Rng) -> f32 { (0.55 + 0.35 * w.get('i') + 0.01 * (w.get('t') - 12.0) - 0.25 * w.get('c') + r.about(0.0, 0.28)).clamp(0.05, 1.0) }
+fn hue(w: &Why, r: &mut Rng) -> f32 { (0.46 + 0.62 * (w.get('i') - 0.30) + 0.01 * (w.get('t') - 12.0) - 0.25 * w.get('c') + r.about(0.0, 0.13)).clamp(0.05, 1.0) }
 /// how stained the water is here: soil near above, warmth, ore, mud; and each seep has its own
-fn stain(w: &Why, r: &mut Rng) -> f32 { (0.47 + 0.16 * (1.0 - (w.get('D') / 80.0).min(1.0)) + 0.008 * (w.get('t') - 12.0) + 0.2 * w.get('i') + 0.12 * w.get('c') + r.about(0.0, 0.10)).clamp(0.06, 0.9) }
+fn stain(w: &Why, r: &mut Rng) -> f32 { (0.47 + 0.16 * (1.0 - (w.get('D') / 80.0).min(1.0)) + 0.008 * (w.get('t') - 12.0) + 0.34 * (w.get('i') - 0.30) + 0.12 * w.get('c') + r.about(0.0, 0.07)).clamp(0.06, 0.9) }
 
 /// the unrolled surface of a stem. Rows go from the top down the way the water runs, columns round it
 struct Coat { nt: usize, ns: usize, ds: f32, /// outline (radius, height) of each row, and how far its normal looks up
