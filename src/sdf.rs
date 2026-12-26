@@ -9,7 +9,8 @@ pub fn gn(p: Vec3) -> f32 {
     let c = |x: usize, y: usize, z: usize| { let mut h = [a[0], b[0]][x] ^ [a[1], b[1]][y] ^ [a[2], b[2]][z]; h = (h ^ (h >> 15)).wrapping_mul(0x2c1b3c6d); h ^= h >> 13; (vec3((h & 1023) as f32, (h >> 10 & 1023) as f32, (h >> 20 & 1023) as f32) * (2.0 / 1023.0) - 1.0).dot(f - vec3(x as f32, y as f32, z as f32)) };
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t; let x = |y: usize, z: usize| l(c(0, y, z), c(1, y, z), u.x); 1.35 * l(l(x(0, 0), x(1, 0), u.y), l(x(0, 1), x(1, 1), u.y), u.z)
 }
-fn hash3(a: u32, b: u32) -> Vec3 { let mut v = [a, b, 77].map(|x: u32| x.wrapping_mul(1664525).wrapping_add(1013904223)); let mut turn = |v: &mut [u32; 3]| { v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2])); v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0])); v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1])); }; turn(&mut v); v = v.map(|x| x ^ (x >> 16)); turn(&mut v); vec3((v[0] >> 8) as f32, (v[1] >> 8) as f32, (v[2] >> 8) as f32) / 16777216.0 }
+fn pcg3(v: [u32; 3]) -> [u32; 3] { let mut v = v.map(|x: u32| x.wrapping_mul(1664525).wrapping_add(1013904223)); let turn = |v: &mut [u32; 3]| { v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2])); v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0])); v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1])); }; turn(&mut v); v = v.map(|x| x ^ (x >> 16)); turn(&mut v); v }
+fn hash3(a: u32, b: u32) -> Vec3 { let v = pcg3([a, b, 77]); vec3((v[0] >> 8) as f32, (v[1] >> 8) as f32, (v[2] >> 8) as f32) / 16777216.0 }
 /// a bed seen from the one beside it: see shaders/prim.wgsl
 fn bed_next(d: f32, h: f32, f: f32) -> f32 { if d < 0.0 { d.max(-h.hypot((-f).max(0.0))) } else { d.min(h.max(f)) } }
 /// a block that broke out of a bed: see shaders/prim.wgsl
@@ -30,18 +31,45 @@ fn broken(p: &Prim, l: Vec3) -> f32 {
     d - p.round
 }
 /// the ragged rim of a hollow's ground: prim.wgsl says it in words
-thread_local! { static RIM: std::cell::Cell<(Vec3, f32)> = const { std::cell::Cell::new((Vec3::MAX, 0.0)) }; }
-fn rim(w: Vec3) -> f32 { let c = RIM.get(); if c.0 == w { return c.1; } let v = rim1(w); RIM.set((w, v)); v }
-fn rim1(w: Vec3) -> f32 { let a = gn(w * 0.95); let b = gn(w * vec3(2.9, 1.1, 2.9) + 7.0); let j = (w.y / 0.23 + 1.6 * gn(vec3(w.x, 0.0, w.z) * 0.45 + 3.0)).floor(); (2.0 * a + 0.8 * b - 0.8 + 0.75 * (h1(j as i32 as u32, 77) - 0.5)).clamp(-1.6, 0.5) }
+thread_local! { static RIM: std::cell::Cell<(Vec3, [f32; 4])> = const { std::cell::Cell::new((Vec3::MAX, [0.0; 4])) }; }
+thread_local! { static LUM: std::cell::Cell<(Vec3, f32)> = const { std::cell::Cell::new((Vec3::MAX, 0.0)) }; }
+/// loose stone, and a pile of it (shaders/prim.wgsl)
+fn lump(w: Vec3) -> f32 { let c = LUM.get(); if c.0 == w { return c.1; } let v = (1.1 * gn(w * 0.40 + 17.0) + 0.75 * gn(w * vec3(0.95, 0.6, 0.95) + 3.0) + 0.40 * gn(w * 2.3 + 31.0)).clamp(-1.4, 1.4); LUM.set((w, v)); v }
+fn pile_h(p: &Prim, x: f32, z: f32) -> f32 { let s = p.size; let m = s.x.min(s.z); let (ux, uy) = (x / m, z / m); let fr = |v: f32| (v * 0.173 - (v * 0.173).floor()) * 6.2831853; let (fx, fy) = (fr(p.pos.x), fr(p.pos.z)); let a = (ux * 2.6 + 1.1 * (uy * 2.1 + fy).sin() + fx).sin(); let b = (uy * 3.7 + 1.3 * (ux * 1.7 + fx).sin() + 1.3 * fy).sin();
+    let v = 1.75 * (1.0 - len2(x / s.x, z / s.z) * (1.0 + 0.19 * a + 0.13 * b)); let c = 0.86 - 0.24 * (ux * 4.3 - uy * 2.9 + 2.0 * fx).sin(); let g = (0.5 - (v - c).abs()).max(0.0); let mut h = v.min(c) - 0.5 * g * g; if h < 0.0 { h *= 2.0; } 1.15 * (s.y - p.par.x) * h }
+fn pile_flat(p: &Prim) -> f32 { let e = 2.6 * (p.size.y - p.par.x) / p.size.x.min(p.size.z); 1.0 / (1.0 + e * e).sqrt() }
+fn heap_d(p: &Prim, w: Vec3, l: Vec3) -> f32 { let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let far = (y - 1.2 * (s.y - p.par.x) - 1.4 * k).max((len2(l.x / s.x, l.z / s.z) - 1.6) * s.x.min(s.z)) * 0.7; if far > 0.8 { return far; } ((y - pile_h(p, l.x, l.z)) * pile_flat(p) + k * lump(w)).max(-l.y - s.y) }
+fn stack_d(p: &Prim, l: Vec3) -> f32 {
+    let g = -p.par.z - 10.0; let y = l.y - p.par.x; let base = (y - pile_h(p, l.x, l.z)) * pile_flat(p); if base > 0.85 * g + 0.4 { return base - 0.85 * g; } if base < -0.8 * g { return 0.3 * g; }
+    let (cx, cz) = ((l.x / g - 0.5).floor(), (l.z / g - 0.5).floor()); let mut best = (0.20 * g).max(base - 0.85 * g);
+    for i in 0..4u32 { let (cx, cz) = (cx + (i & 1) as f32, cz + (i >> 1) as f32); let id = pcg3([cx as i32 as u32, cz as i32 as u32, p.seed]); let f = |v: u32| (v >> 8) as f32 / 16777216.0; let r = vec3(f(id[0]), f(id[1]), f(id[2])); let r2 = hash3(id[0], id[1]); let r3 = hash3(id[2], id[0]);
+        let (ax, az) = ((cx + 0.5 + 0.28 * (r.x - 0.5)) * g, (cz + 0.5 + 0.28 * (r.y - 0.5)) * g); let hh = pile_h(p, ax, az); if r.z > 0.86 || hh < -0.12 * g { continue; } let mut h = vec3((0.20 + 0.26 * r2.x * r2.x) * g, 0.0, 0.0); h.z = h.x * (0.60 + 0.40 * r2.y); h.x = (h.x * 1.15).min(0.46 * g); h.y = h.z * (0.26 + 0.48 * r2.z); let o = l - vec3(ax, p.par.x + hh + h.y * (0.75 * r3.x - 0.15), az); if o.length() - h.length() > best { continue; }
+        let yaw = r3.y * 6.2831853; let ta = 0.06 + 0.50 * r3.z * r3.z; let td = r.x * 40.0; let q1 = Quat::from_xyzw((0.5 * ta).sin() * td.cos(), 0.0, (0.5 * ta).sin() * td.sin(), (0.5 * ta).cos()); let q = Quat::from_xyzw(0.0, (0.5 * yaw).sin(), 0.0, (0.5 * yaw).cos()).conjugate() * (q1.conjugate() * o);
+        let mut b = *p; b.size = h; b.pos = vec3(r.x, r.y, r3.x) * 50.0; b.seed = id[0]; b.par = vec4(2.0 + (id[1] % 3) as f32, 0.0, (0.15 * h.z).min(0.42 * h.y).clamp(0.004, 0.24), 0.0); b.round = (h.x * 0.012).clamp(0.003, 0.012); best = best.min(broken(&b, q)); }
+    best }
+fn rim(w: Vec3) -> [f32; 4] { let c = RIM.get(); if c.0 == w { return c.1; } let v = rim1(w); RIM.set((w, v)); v }
+fn rim1(w: Vec3) -> [f32; 4] { let a = gn(w * 0.95); let b = gn(w * vec3(2.9, 1.1, 2.9) + 7.0); let t = w.y / 0.23 + 1.6 * gn(vec3(w.x, 0.0, w.z) * 0.45 + 3.0); let j = t.floor() as i32; let o = 2.0 * a + 0.8 * b - 0.8; let v = |j: i32| (o + 0.75 * (h1(j as u32, 77) - 0.5)).clamp(-1.6, 0.5); [v(j), v(j - 1), v(j + 1), t - t.floor()] }
 fn ledge(p: &Prim, w: Vec3, under: f32, dr0: f32) -> f32 {
     let k = p.par.z; let dr = dr0 + 0.35 * (under - 0.35).max(0.0); if dr < -0.7 || under < -0.6 { return dr; } if dr > 2.4 * k + 0.4 { return dr - 2.4 * k; }
-    dr - k * rim(w)
+    let r = rim(w); bed_next(bed_next(dr - k * r[0], 0.21 * r[3], dr - k * r[1]), 0.21 * (1.0 - r[3]), dr - k * r[2])
 }
+/// a boardwalk, board by board (boardD in shaders/prim.wgsl)
+fn board_d(p: &Prim, l: Vec3) -> f32 { let s = p.size; let ss = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }; let hull = bx(l, s + vec3(0.018, 0.012, 0.02), 0.004); if hull > 0.14 { return hull; } let rot = p.par.w; let n = (2.0 * s.z / -p.par.z).round_ties_even().max(1.0); let g = 2.0 * s.z / n; let i0 = ((l.z + s.z) / g).floor().clamp(0.0, n - 1.0); let mut best = 0.30f32;
+    for j in -1..=1 { let k = i0 + j as f32; if k < 0.0 || k >= n { continue; } let id = pcg3([k as u32, p.pos.x.to_bits(), p.pos.z.to_bits()]); let f = |v: u32| (v >> 8) as f32 / 16777216.0; let r = vec3(f(id[0]), f(id[1]), f(id[2])); let r2 = hash3(id[0], id[1]); let r3 = hash3(id[2], id[0]);
+        if r.z < 0.012 + 0.07 * rot && k as u32 & 1 == 1 && k < n - 1.0 { continue; }
+        let hz = 0.5 * g * (0.975 - 0.12 * r.x * r.x); let hy = s.y * (0.78 + 0.16 * r.y); let mut ea = (0.012 + 0.075 * rot) * r2.x * r2.x - 0.014 * r3.y; let mut eb = (0.012 + 0.075 * rot) * r2.y * r2.y - 0.014 * r3.z; if r2.z < 0.16 * rot { ea += 0.08 + 0.24 * r3.x; } else if r2.z > 1.0 - 0.16 * rot { eb += 0.08 + 0.24 * r3.x; }
+        let h = vec3(s.x - 0.5 * (ea + eb), hy, hz); let mut o = l - vec3(0.5 * (ea - eb), s.y - hy - 0.008 * r3.z, -s.z + (k + 0.5) * g + (r.y - 0.5) * 0.03 * g); o.z -= 0.024 * (r3.x - 0.5) * o.x; o.y -= 0.012 * (r3.y - 0.5) * o.x; let e = (o.z / hz).clamp(-1.2, 1.2); let u = (o.x / h.x).clamp(-1.0, 1.0); o.y += 0.013 * rot * r2.y * (1.0 - u * u) - 0.0045 * (2.0 * r2.x - 0.6) * e * e;
+        let mut d = bx(o, h, 0.004); if d < 0.03 && rot > 0.02 { let end = (1.0 - ss(0.0, 0.17, h.x - o.x.abs())) * rot; let side = ss(0.55, 1.0, e.abs()) * rot; let c = (id[0] & 1023) as f32; if end > 0.0 { d += end * (0.009 + 0.017 * gn(vec3(o.x * 21.0 + c, o.y * 30.0, o.z * 42.0))); } if side > 0.0 { d += side * 0.016 * ss(0.10, 0.45, gn(vec3(o.x * 6.0 + c, 3.7, (o.z > 0.0) as i32 as f32 * 9.0))); } }
+        best = best.min(d); }
+    best }
 pub fn prim(p: &Prim, w: Vec3) -> f32 {
     if p.kind == 9 { return bezier(p, w); }
     let q = Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w); let l = q.conjugate() * (w - p.pos); let s = p.size;
     match p.kind {
+        0 if p.par.z < 0.0 => board_d(p, l),
         0 => bx(l, s, p.round),
+        1 if p.par.z < -9.0 => stack_d(p, l),
+        1 if p.par.z < 0.0 => heap_d(p, w, l),
         1 => { let k0 = (l / s).length(); let k1 = (l / (s * s)).length(); if k1 < 1e-6 { -s.min_element() } else { k0 * (k0 - 1.0) / k1 } }
         2 => { let t = ((l.y + s.y) / (2.0 * s.y).max(1e-5)).clamp(0.0, 1.0); vec3(l.x, l.y + s.y - t * 2.0 * s.y, l.z).length() - (s.x + (p.par.x - s.x) * t) }
         3 => { let r = len2(l.x, l.z); let dr = if p.par.x > 0.0 { let m = (s.x + p.par.x) * 0.5; (r - m).abs() - (s.x - p.par.x) * 0.5 } else { r - s.x }; let dr = if p.par.z > 0.0 { ledge(p, w, s.y - l.y, dr) } else { dr }; let (a, b) = (dr + p.round, l.y.abs() - s.y + p.round); a.max(b).min(0.0) + len2(a.max(0.0), b.max(0.0)) - p.round }
@@ -63,8 +91,8 @@ fn bezier(p: &Prim, w: Vec3) -> f32 {
     let iv = vec3(1.0, 1.0 / sq, 1.0); let _ = &at; let (ka, kb, kc) = ((a - w) * iv, 2.0 * (b - a) * iv, (a - 2.0 * b + c) * iv); let len = |t: f32| (ka + (kb + kc * t) * t).length();
     for i in 0..=6 { let t = i as f32 / 6.0; let d = len(t); if d < best.0 { best = (d, t); } }
     let (k3, k2, k1, k0) = (2.0 * kc.dot(kc), 3.0 * kb.dot(kc), kb.dot(kb) + 2.0 * ka.dot(kc), ka.dot(kb)); for _ in 0..4 { let t = best.1; let f = ((k3 * t + k2) * t + k1) * t + k0; let g = ((3.0 * k3 * t + 2.0 * k2) * t + k1).max(0.12 * k1 + 1e-6).max(1e-6); best.1 = (t - (f / g).clamp(-0.12, 0.12)).clamp(0.0, 1.0); } best.0 = len(best.1);
-    if p.par.z > 0.0 { let r = p.rot.w + (p.round - p.rot.w) * best.1; let k = 2.4 * p.par.z; if best.0 > r + k + 0.4 { return (best.0 - r - k) * sq.min(1.0); } let e = ka + (kb + kc * best.1) * best.1; let q = len2(e.x, e.z); let h = kb + kc * (2.0 * best.1); /* only round its two ends: along the way its sides lie in the walls */ let g = (e.dot(h).abs() / (h.length().max(1e-5) * r) / 0.45 - 0.33).clamp(0.0, 1.0); if g > 0.0 && q > 0.55 * r && best.0 > r - 0.7 { let u = ((q / r - 0.55) / 0.40).clamp(0.0, 1.0); let f = r / (r + p.par.z * rim(w) * g * u * u * (3.0 - 2.0 * u)).max(r * 0.6); best.0 = vec3(e.x * f, e.y, e.z * f).length(); } }
-    (best.0 - (p.rot.w + (p.round - p.rot.w) * best.1)) * sq.min(1.0)
+    if p.par.z > 0.0 { let r = p.rot.w + (p.round - p.rot.w) * best.1; let k = 2.4 * p.par.z; if best.0 > r + k + 0.4 { return (best.0 - r - k) * sq.min(1.0); } let e = ka + (kb + kc * best.1) * best.1; let q = len2(e.x, e.z); let h = kb + kc * (2.0 * best.1); /* only round its two ends: along the way its sides lie in the walls */ let g = (e.dot(h).abs() / (h.length().max(1e-5) * r) / 0.45 - 0.33).clamp(0.0, 1.0); if g > 0.0 && q > 0.55 * r && best.0 > r - 0.7 { let u = ((q / r - 0.55) / 0.40).clamp(0.0, 1.0); let rm = rim(w); let at = |v: f32| { let f = r / (r + p.par.z * v * g * u * u * (3.0 - 2.0 * u)).max(r * 0.6); (q * f).hypot(e.y) - r }; best.0 = (bed_next(bed_next(at(rm[0]), 0.21 * rm[3], at(rm[1])), 0.21 * (1.0 - rm[3]), at(rm[2])) + r).max(0.0); } }
+    let d = (best.0 - (p.rot.w + (p.round - p.rot.w) * best.1)) * sq.min(1.0); if p.par.z < 0.0 { let k = -p.par.z; if d > 1.4 * k + 0.7 { return d - 1.4 * k; } return d + k * lump(w); } d
 }
 pub fn smin(a: f32, b: f32, k: f32) -> f32 { if k <= 0.0 { return a.min(b); } let h = (k - (a - b).abs()).max(0.0) / k; a.min(b) - h * h * k * 0.25 }
 /// distance to the nearest solid (negative inside), and its material

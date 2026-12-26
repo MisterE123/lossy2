@@ -7,6 +7,12 @@ struct Was { pvp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, j: v
 @group(0) @binding(4) var<storage, read> ex: array<f32, 4>;
 // where in its pixel each look was taken : wu.j, or for a surface that is remembered wherever it lies now
 @group(0) @binding(5) var off: texture_2d<u32>;
+// the moving water (wave.wgsl): what is drawn on it was somewhere else a picture ago, and is looked for there
+struct Drift { org: vec4i, at: vec4f }
+@group(0) @binding(6) var<uniform> du: Drift;
+@group(0) @binding(7) var<storage, read> dv: array<vec4f>;
+@group(0) @binding(8) var<storage, read> db: array<vec4f>;
+fn drift(p: vec3f) -> vec2f { if (du.org.w == 0) { return vec2f(0.0); } let q = p.xz / 0.08 - 0.5; let c0 = vec2i(floor(q)); let f = q - floor(q); if (any(c0 <= du.org.xy) || any(c0 >= du.org.xy + 254)) { return vec2f(0.0); } var o = vec2f(0.0); for (var i = 0; i < 4; i++) { let e = vec2i(i & 1, i >> 1); let c = c0 + e; let k = u32(c.x & 255) + 256u * u32(c.y & 255); let b = db[k]; if (b.w < 0.5 || bitcast<u32>(b.z) != ((u32(c.x) & 0xffffu) | (u32(c.y) << 16u)) || abs(b.y + dv[k].x - p.y) > 0.25) { continue; } let w = mix(1.0 - f, f, vec2f(e)); o += dv[k].yz * w.x * w.y; } return o; }
 fn spot(q: vec2i, far: f32) -> vec2f { if (far < 0.0) { return wu.j.xy; } return unpack2x16snorm(textureLoad(off, q, 0).x) * 2.0; }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
 // a number that is none (0/0 somewhere in the light) must never get into the memory of the picture: it would spread and stay
@@ -20,10 +26,10 @@ fn before(uv: vec2f, sz: vec2f) -> vec3f { let q = uv * sz; let c = floor(q - 0.
   let sz = vec2f(textureDimensions(now)); let full = vec2f(textureDimensions(old)); let up = full / sz; let L = fp.xy / up; let c0 = clamp(vec2i(L), vec2i(0), vec2i(sz) - 1); let c = clamp(vec2i(floor(L - spot(c0, textureLoad(now, c0, 0).w))), vec2i(0), vec2i(sz) - 1); var m1 = vec3f(0.0); var m2 = vec3f(0.0); var near = abs(textureLoad(now, c, 0).w); let own = near; var fine = vec4f(0.0); var soft = vec4f(0.0); var best = 0.0;
   for (var i = 0; i < 9; i++) { let q = clamp(c + vec2i(i % 3 - 1, i / 3 - 1), vec2i(0), vec2i(sz) - 1); let t = textureLoad(now, q, 0); let y = tame(t.rgb); m1 += y; m2 += y * y; near = min(near, abs(t.w)); let o = vec2f(q) + 0.5 + spot(q, t.w) - L; let d2 = dot(o, o); let a = exp(-dot(o * up, o * up) * 2.2); fine += vec4f(y, 1.0) * a; best = max(best, a); soft += vec4f(y, 1.0) * exp(-d2 * 2.2); }
   let plain = vec4f(sane(wild(soft.rgb / soft.w)), own); if (wu.fwd.w < 0.5) { return plain; } let mine = mix(soft.rgb / soft.w, fine.rgb / max(fine.w, 1e-4), smoothstep(0.02, 0.2, best)); m1 /= 9.0; let sd = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0))) * 1.25 + vec3f(0.0005);
-  let q = fp.xy / full * 2.0 - 1.0; let d = normalize(wu.fwd.xyz + wu.right.xyz * q.x * wu.right.w - wu.up.xyz * q.y * wu.up.w); let k = wu.pvp * vec4f(wu.eye.xyz + d * near, 1.0); if (k.w < 0.02) { return plain; } let uv = k.xy / k.w * vec2f(0.5, -0.5) + 0.5; if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return plain; }
+  let q = fp.xy / full * 2.0 - 1.0; let d = normalize(wu.fwd.xyz + wu.right.xyz * q.x * wu.right.w - wu.up.xyz * q.y * wu.up.w); var at = wu.eye.xyz + d * near; var goes = 0.0; if (textureLoad(now, c, 0).w < 0.0) { let v = drift(wu.eye.xyz + d * own); goes = length(v); at -= vec3f(v.x, 0.0, v.y) * wu.eye.w; } let k = wu.pvp * vec4f(at, 1.0); if (k.w < 0.02) { return plain; } let uv = k.xy / k.w * vec2f(0.5, -0.5) + 0.5; if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return plain; }
   var h = before(uv, full); let o = h - m1; let u = max(max(abs(o.x) / sd.x, abs(o.y) / sd.y), abs(o.z) / sd.z); if (u > 1.0) { h = m1 + o / u; } let moved = length((uv - fp.xy / full) * full); 
   // a remembered surface shows the same point several times running: while the eye stands still it must not count for as much each time, or the picture would swim
   let ow = textureLoad(now, c, 0).w; let held = ow > 0.0 && any(abs(spot(c, ow) - wu.j.xy) > vec2f(0.001)); let much = mix(0.09, 0.16, clamp(moved * 0.25, 0.0, 1.0)) * select(1.0, mix(0.45, 1.0, clamp(moved * 2.0, 0.0, 1.0)), held) * clamp(best * 1.5, 0.12, 1.0);
   // ripples are somewhere else in every picture: gathered for long they would become a fog
-  return vec4f(sane(wild(mix(h, mine, min(much * select(1.0, 3.2, ow < 0.0), 1.0)))), abs(own));
+  return vec4f(sane(wild(mix(h, mine, min(much * select(1.0, mix(3.2, 2.2, smoothstep(0.1, 0.4, goes)), ow < 0.0), 1.0)))), abs(own));
 }

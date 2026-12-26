@@ -16,9 +16,19 @@ fn sdBezier(p: Prim, w: vec3f) -> f32 {
   for (var i = 0; i < 4; i++) { let f = ((k3 * bt + k2) * bt + k1) * bt + k0; let g = max((3.0 * k3 * bt + 2.0 * k2) * bt + k1, 0.12 * k1 + 1e-6); bt = clamp(bt - clamp(f / max(g, 1e-6), -0.12, 0.12), 0.0, 1.0); }
   var ev = A + (B + C * bt) * bt; bd = dot(ev, ev);
   // the ground of a passage where it stands out into another way: its sides are the rim of a ledge, its top stays as it is
-  if (p.par.z > 0.0) { let R = mix(p.rot.w, p.round, bt); let k = 2.4 * p.par.z; let q = length(ev.xz); let out = (sqrt(bd) - R - k) * min(sq, 1.0); /* a lower bound does only where it cannot matter any more: anywhere else the ground would jump, and tear */ if (bd > (R + k + 0.4) * (R + k + 0.4) && out > soFar_) { return out; } let T = B + 2.0 * C * bt; let g = clamp(abs(dot(ev, T)) / (max(length(T), 1e-5) * R) / 0.45 - 0.33, 0.0, 1.0); if (g > 0.0 && q > 0.55 * R && bd > (R - 0.7) * (R - 0.7) * step(0.7, R)) { let f = R / max(R + p.par.z * rim(w) * g * smoothstep(0.55, 0.95, q / R), R * 0.6); ev = vec3f(ev.x * f, ev.y, ev.z * f); bd = dot(ev, ev); } }
-  return (sqrt(bd) - mix(p.rot.w, p.round, bt)) * min(sq, 1.0);
+  if (p.par.z > 0.0) { let R = mix(p.rot.w, p.round, bt); let k = 2.4 * p.par.z; let q = length(ev.xz); let out = (sqrt(bd) - R - k) * min(sq, 1.0); /* a lower bound does only where it cannot matter any more: anywhere else the ground would jump, and tear */ if (bd > (R + k + 0.4) * (R + k + 0.4) && out > soFar_) { return out; } let T = B + 2.0 * C * bt; let g = clamp(abs(dot(ev, T)) / (max(length(T), 1e-5) * R) / 0.45 - 0.33, 0.0, 1.0); if (g > 0.0 && q > 0.55 * R && bd > (R - 0.7) * (R - 0.7) * step(0.7, R)) { let r = rim(w); let f = R / max(vec3f(R) + p.par.z * r.xyz * g * smoothstep(0.55, 0.95, q / R), vec3f(R * 0.6)); let e = sqrt(q * q * f * f + ev.y * ev.y) - R; ev = vec3f(ev.x * f.x, ev.y, ev.z * f.x); let dd = max(bedNext(bedNext(e.x, 0.21 * r.w, e.y), 0.21 * (1.0 - r.w), e.z) + R, 0.0); bd = dd * dd; } }
+  let d = (sqrt(bd) - mix(p.rot.w, p.round, bt)) * min(sq, 1.0); if (p.par.z < 0.0) { let k = -p.par.z; if (d > 1.4 * k + 0.7) { return d - 1.4 * k; } return d + k * lump(w); } return d;
 }
+// what lies loose never makes a smooth back: hummocks and hollows, from a few metres down to half a metre
+var<private> lumP_: vec3f = vec3f(1e9); var<private> lumV_: f32;
+fn lump(w: vec3f) -> f32 { if (all(w == lumP_)) { return lumV_; } lumP_ = w; lumV_ = clamp(1.1 * gn(w * 0.40 + 17.0) + 0.75 * gn(w * vec3f(0.95, 0.6, 0.95) + 3.0) + 0.40 * gn(w * 2.3 + 31.0), -1.4, 1.4); return lumV_; }
+// A pile under a roof that fell. s.y - par.x is its height over the floor, half its width s.x and s.z. pileH: how high it stands at a place (xz of its own): a crest that wanders, flanks at the angle at which stone comes to rest, tongues that ran out farther
+fn pileH(p: Prim, l: vec2f) -> f32 {
+  let s = p.size; let m = min(s.x, s.z); let u = l / m; let f = fract(p.pos.xz * 0.173) * 6.2831853; let a = sin(u.x * 2.6 + 1.1 * sin(u.y * 2.1 + f.y) + f.x); let b = sin(u.y * 3.7 + 1.3 * sin(u.x * 1.7 + f.x) + 1.3 * f.y);
+  let x = 1.75 * (1.0 - length(l / s.xz) * (1.0 + 0.19 * a + 0.13 * b)); let c = 0.86 - 0.24 * sin(u.x * 4.3 - u.y * 2.9 + 2.0 * f.x); let g = max(0.5 - abs(x - c), 0.0); var h = min(x, c) - 0.5 * g * g; if (h < 0.0) { h *= 2.0; } return 1.15 * (s.y - p.par.x) * h; }
+fn pileFlat(p: Prim) -> f32 { let e = 2.6 * (p.size.y - p.par.x) / min(p.size.x, p.size.z); return 1.0 / sqrt(1.0 + e * e); }
+// what lies between the blocks: rubble, -par.z how lumpy
+fn heapD(p: Prim, w: vec3f, l: vec3f) -> f32 { let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let far = max(y - 1.2 * (s.y - p.par.x) - 1.4 * k, (length(l.xz / s.xz) - 1.6) * min(s.x, s.z)) * 0.7; if (far > 0.8) { return far; } return max((y - pileH(p, l.xz)) * pileFlat(p) + k * lump(w), -l.y - s.y); }
 fn hash3(a: u32, b: u32) -> vec3f { return vec3f(pcg3(vec3u(a, b, 77u)) >> vec3u(8u)) / 16777216.0; }
 // A block that broke out of a bed, by hand of nobody: par.z = size of its larger chips in metres. Mirrored in src/sdf.rs, number for number.
 // top and bottom are bedding planes, a little wavy; the sides are joints that broke back bed by bed, each by its own measure; along the edges flakes are gone, here none, there many; corners are lost; some blocks are cracked through
@@ -53,19 +63,40 @@ fn broken(p: Prim, l: vec3f) -> f32 {
   if (p.op != 1u && dice.y < 0.45 && k > 0.03) { let t = dice.z * 6.2831853; let u = l.x * cos(t) + l.z * sin(t) - (fract(dice.z * 57.0) - 0.5) * min(s.x, s.z) + 0.06 * n1 + 0.03 * n2 + 0.10 * l.y; d = max(d, (0.05 + 0.10 * n1) * k - abs(u) * 0.9); }
   return d - p.round;
 }
+// The blocks of such a pile, -par.z - 10 their measure in metres: on every square of a net lies one, or none, each with its own size, turn, tilt and breaks. stk: the one that is nearest (its own place in it, its half sizes, its number), for the look of it
+var<private> stkL_: vec3f; var<private> stkZ_: vec3f; var<private> stkS_: u32;
+fn stackD(p: Prim, w: vec3f, l: vec3f) -> f32 {
+  let g = -p.par.z - 10.0; let y = l.y - p.par.x; let base = (y - pileH(p, l.xz)) * pileFlat(p); if (base > 0.85 * g + 0.4) { return base - 0.85 * g; } if (base < -0.8 * g) { return 0.3 * g; }
+  let c0 = floor(l.xz / g - 0.5); var best = max(0.20 * g, base - 0.85 * g); stkS_ = 0u;
+  for (var i = 0u; i < 4u; i++) { let c = c0 + vec2f(f32(i & 1u), f32(i >> 1u)); let id = pcg3(vec3u(bitcast<u32>(i32(c.x)), bitcast<u32>(i32(c.y)), p.seed)); let r = vec3f(id >> vec3u(8u)) / 16777216.0; let r2 = hash3(id.x, id.y); let r3 = hash3(id.z, id.x);
+    let at = (c + 0.5 + 0.28 * (r.xy - 0.5)) * g; let H = pileH(p, at); if (r.z > 0.86 || H < -0.12 * g) { continue; } var h = vec3f(0.20 + 0.26 * r2.x * r2.x, 0.0, 0.0) * g; h.z = h.x * (0.60 + 0.40 * r2.y); h.x = min(h.x * 1.15, 0.46 * g); h.y = h.z * (0.26 + 0.48 * r2.z); let o = l - vec3f(at.x, p.par.x + H + h.y * (0.75 * r3.x - 0.15), at.y); if (length(o) - length(h) > best) { continue; }
+    let yaw = r3.y * 6.2831853; let ta = 0.06 + 0.50 * r3.z * r3.z; let td = r.x * 40.0; let q1 = vec4f(sin(0.5 * ta) * cos(td), 0.0, sin(0.5 * ta) * sin(td), cos(0.5 * ta)); let q = unrot(unrot(o, q1), vec4f(0.0, sin(0.5 * yaw), 0.0, cos(0.5 * yaw)));
+    var b = p; b.size = h; b.pos = vec3f(r.x, r.y, r3.x) * 50.0; b.seed = id.x; b.par = vec4f(2.0 + f32(id.y % 3u), 0.0, clamp(min(0.15 * h.z, 0.42 * h.y), 0.004, 0.24), 0.0); b.round = clamp(h.x * 0.012, 0.003, 0.012); let d = broken(b, q); if (d < best) { best = d; stkL_ = q; stkZ_ = h; stkS_ = id.x | 1u; } }
+  return best; }
 // the ground of a hollow where it stands out into another way: a ledge of rock, never a drum. Its rim runs in and out (outwards only, so that it still reaches the walls of its own hollow), bed by bed, and it draws in below. par.z: how much
-var<private> rimP_: vec3f = vec3f(1e9); var<private> rimV_: f32 = 0.0;
-fn rim(w: vec3f) -> f32 { if (all(w == rimP_)) { return rimV_; } rimP_ = w; let a = gn(w * 0.95); let b = gn(w * vec3f(2.9, 1.1, 2.9) + 7.0); let j = floor(w.y / 0.23 + 1.6 * gn(vec3f(w.x, 0.0, w.z) * 0.45 + 3.0)); rimV_ = clamp(2.0 * a + 0.8 * b - 0.8 + 0.75 * (hashv(bitcast<u32>(i32(j)), 77u) - 0.5), -1.6, 0.5); return rimV_; }
+// x: this bed, y: the one below, z: the one above, w: where between them, 0 to 1
+var<private> rimP_: vec3f = vec3f(1e9); var<private> rimV_: vec4f;
+fn rim(w: vec3f) -> vec4f { if (all(w == rimP_)) { return rimV_; } rimP_ = w; let a = gn(w * 0.95); let b = gn(w * vec3f(2.9, 1.1, 2.9) + 7.0); let t = w.y / 0.23 + 1.6 * gn(vec3f(w.x, 0.0, w.z) * 0.45 + 3.0); let j = i32(floor(t)); let o = 2.0 * a + 0.8 * b - 0.8; rimV_ = vec4f(clamp(o + 0.75 * (vec3f(hashv(bitcast<u32>(j), 77u), hashv(bitcast<u32>(j - 1), 77u), hashv(bitcast<u32>(j + 1), 77u)) - 0.5), vec3f(-1.6), vec3f(0.5)), t - floor(t)); return rimV_; }
 fn ledge(p: Prim, w: vec3f, under: f32, dr0: f32) -> f32 {
   let k = p.par.z; let dr = dr0 + 0.35 * max(under - 0.35, 0.0); if (dr < -0.7 || under < -0.6) { return dr; } if (dr > 2.4 * k + 0.4) { return dr - 2.4 * k; }
-  return dr - k * rim(w);
+  /* the step from one bed to the next is a face too: without it the distance jumped there by up to 20 cm, no square saw surface, and the splats of the step were missing */ let r = rim(w); return bedNext(bedNext(dr - k * r.x, 0.21 * r.w, dr - k * r.y), 0.21 * (1.0 - r.w), dr - k * r.z);
 }
+// A boardwalk: -par.z the measure of a board, par.w how rotten (0 to 1). Each board is a piece of its own: its width, its length, how it lies, warps and sags, and what the rot took of its ends. brd: the one that is nearest (its place in it, its half sizes, its number)
+var<private> brdL_: vec3f; var<private> brdZ_: vec3f; var<private> brdI_: f32;
+fn boardD(p: Prim, l: vec3f) -> f32 { let s = p.size; let hull = sdBox(l, s + vec3f(0.018, 0.012, 0.02), 0.004); if (hull > 0.14) { return hull; } let rot = p.par.w; let n = max(round(2.0 * s.z / -p.par.z), 1.0); let g = 2.0 * s.z / n; let i0 = clamp(floor((l.z + s.z) / g), 0.0, n - 1.0); var best = 0.30;
+  for (var j = -1; j <= 1; j++) { let k = i0 + f32(j); if (k < 0.0 || k >= n) { continue; } let id = pcg3(vec3u(u32(k), bitcast<u32>(p.pos.x), bitcast<u32>(p.pos.z))); let r = vec3f(id >> vec3u(8u)) / 16777216.0; let r2 = hash3(id.x, id.y); let r3 = hash3(id.z, id.x);
+    if (r.z < 0.012 + 0.07 * rot && (u32(k) & 1u) == 1u && k < n - 1.0) { continue; }
+    let hz = 0.5 * g * (0.975 - 0.12 * r.x * r.x); let hy = s.y * (0.78 + 0.16 * r.y); var ea = (0.012 + 0.075 * rot) * r2.x * r2.x - 0.014 * r3.y; var eb = (0.012 + 0.075 * rot) * r2.y * r2.y - 0.014 * r3.z; if (r2.z < 0.16 * rot) { ea += 0.08 + 0.24 * r3.x; } else if (r2.z > 1.0 - 0.16 * rot) { eb += 0.08 + 0.24 * r3.x; }
+    let h = vec3f(s.x - 0.5 * (ea + eb), hy, hz); var o = l - vec3f(0.5 * (ea - eb), s.y - hy - 0.008 * r3.z, -s.z + (k + 0.5) * g + (r.y - 0.5) * 0.03 * g); o.z -= 0.024 * (r3.x - 0.5) * o.x; o.y -= 0.012 * (r3.y - 0.5) * o.x; let e = clamp(o.z / hz, -1.2, 1.2); let u = clamp(o.x / h.x, -1.0, 1.0); o.y += 0.013 * rot * r2.y * (1.0 - u * u) - 0.0045 * (2.0 * r2.x - 0.6) * e * e;
+    var d = sdBox(o, h, 0.004); if (d < 0.03 && rot > 0.02) { let end = smoothstep(0.17, 0.0, h.x - abs(o.x)) * rot; let side = smoothstep(0.55, 1.0, abs(e)) * rot; let c = f32(id.x & 1023u); if (end > 0.0) { d += end * (0.009 + 0.017 * gn(vec3f(o.x * 21.0 + c, o.y * 30.0, o.z * 42.0))); } if (side > 0.0) { d += side * 0.016 * smoothstep(0.10, 0.45, gn(vec3f(o.x * 6.0 + c, 3.7, f32(o.z > 0.0) * 9.0))); } }
+    if (d < best) { best = d; brdL_ = o; brdZ_ = h; brdI_ = 100.0 + r2.x * 0.5 + r3.z * 0.49; } }
+  return best; }
 fn sdPrim(p: Prim, w: vec3f) -> f32 {
   if (p.kind == 9u) { return sdBezier(p, w); }
   let l = unrot(w - p.pos, p.rot); let s = p.size;
   switch (p.kind) {
-    case 0u: { return sdBox(l, s, p.round); }
-    case 1u: { let k0 = length(l / s); let k1 = length(l / (s * s)); if (k1 < 1e-6) { return -min(s.x, min(s.y, s.z)); } return k0 * (k0 - 1.0) / k1; }
+    case 0u: { if (p.par.z < 0.0) { return boardD(p, l); } return sdBox(l, s, p.round); }
+    case 1u: { if (p.par.z < -9.0) { return stackD(p, w, l); } if (p.par.z < 0.0) { return heapD(p, w, l); } let k0 = length(l / s); let k1 = length(l / (s * s)); if (k1 < 1e-6) { return -min(s.x, min(s.y, s.z)); } return k0 * (k0 - 1.0) / k1; }
     case 2u: { let t = clamp((l.y + s.y) / max(2.0 * s.y, 1e-5), 0.0, 1.0); return length(vec3f(l.x, l.y + s.y - t * 2.0 * s.y, l.z)) - mix(s.x, p.par.x, t); }
     case 3u: { let r = length(l.xz); var dr = r - s.x; if (p.par.x > 0.0) { dr = abs(r - (s.x + p.par.x) * 0.5) - (s.x - p.par.x) * 0.5; } if (p.par.z > 0.0) { dr = ledge(p, w, s.y - l.y, dr); } return capEnd(dr + p.round, abs(l.y) - s.y + p.round, p.round); }
     case 4u: { let t = clamp((l.y + s.y) / (2.0 * s.y), 0.0, 1.0); let sl = (p.par.x - p.par.y) / (2.0 * s.y); return capEnd((length(l.xz) - mix(p.par.x, p.par.y, t)) / sqrt(1.0 + sl * sl) + p.round, abs(l.y) - s.y + p.round, p.round); }

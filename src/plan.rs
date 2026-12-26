@@ -58,17 +58,25 @@ impl Prim {
     pub fn seed(mut self, s: u32) -> Self { self.seed = s; self }
     /// a round floor whose rim is that of a ledge of rock (metres, about)
     pub fn ledge(mut self, k: f32) -> Self { self.par.z = k; self.fit() }
+    /// loose stone: lumpy by so many metres. An ellipsoid becomes a pile, `deep` of its height under the floor
+    pub fn loose(mut self, k: f32, deep: f32) -> Self { self.par.z = -k; if self.kind == Kind::Ellipsoid as u32 { self.par.x = deep; } self.fit() }
+    /// the blocks that lie on such a pile, on a net of `g` metres
+    pub fn boards(mut self, g: f32) -> Self { self.par.z = -g; self.fit() }
+    /// a heap of blocks
+    pub fn blocks(mut self, g: f32, seed: u32) -> Self { self.par.z = -10.0 - g; self.seed = seed; self.blend = 0.02; self.fit() }
     /// free parameter handed to the material function (wear, paint number, age): 0..1 each
     pub fn tag(mut self, y: f32, z: f32) -> Self { self.par.y = if self.kind == Kind::Cone as u32 || self.kind == Kind::Torus as u32 || self.kind == Kind::Vault as u32 || self.kind == Kind::Stairs as u32 || self.kind == Kind::Cast as u32 { self.par.y } else { y }; self.par.w = z; self }
 
     /// world bounds, with room for blending
     pub fn fit(mut self) -> Self {
         let m = self.blend + 0.02;
-        if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round) + self.par.z * 2.4; let q = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let m = (self.blend / q.min(1.0)).min(self.blend + 1.3) + 0.02; let e = vec3(r + m, r * q.max(1.0) + m * q.max(1.0), r + m); self.lo = a.min(b).min(c) - e; self.hi = a.max(b).max(c) + e; return self; } // a flattened solid's distance is given short, so its melting reaches further
+        if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round) + (self.par.z * 2.4).max(-self.par.z * 1.4); let q = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let m = (self.blend / q.min(1.0)).min(self.blend + 1.3) + 0.02; let e = vec3(r + m, r * q.max(1.0) + m * q.max(1.0), r + m); self.lo = a.min(b).min(c) - e; self.hi = a.max(b).max(c) + e; return self; } // a flattened solid's distance is given short, so its melting reaches further
         let m = if self.kind == Kind::Ellipsoid as u32 { m + (self.blend * 0.6).min(1.3) } else { m };
         let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w); let k = Mat3::from_quat(q);
         let (mut c, mut h) = (Vec3::ZERO, self.size);
+        if self.kind == Kind::Box as u32 && self.par.z < 0.0 { h += vec3(0.02, 0.014, 0.022); }
         if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }
+        if self.kind == Kind::Ellipsoid as u32 && self.par.z < 0.0 { let up = if self.par.z < -9.0 { (-self.par.z - 10.0) * 0.85 } else { -self.par.z * 1.4 }; h = vec3(h.x * 1.6, h.y * 1.15 + up, h.z * 1.6); }
         if self.kind == Kind::Cylinder as u32 { h += vec3(1.0, 0.0, 1.0) * self.par.z * 2.4; }
         if self.kind == Kind::Vault as u32 { c = vec3(0.0, self.size.y * 0.5, 0.0); h = vec3(self.size.x, self.size.y * 0.5, self.size.z); }
         if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }

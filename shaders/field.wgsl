@@ -61,7 +61,7 @@ fn map(p: vec3f) -> Hit {
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); winL_ = prims[win].layer; }
   return h;
 }
-fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
+fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); if (prims[k].kind == 0u && prims[k].par.z < 0.0) { /* the board that is here */ if (boardD(prims[k], h.lp) < 0.1) { h.lp = brdL_; h.dim = brdZ_; h.tag.x = brdI_; } } if (prims[k].kind == 1u && prims[k].par.z < -9.0) { /* a pile of blocks: the look goes by the one that is here */ let d = stackD(prims[k], p, h.lp); if (stkS_ != 0u) { h.lp = stkL_; h.dim = stkZ_; h.seed = stkS_; h.tag.y = stkZ_.x; } } } } return h; }
 fn dist(p: vec3f) -> f32 { return map(p).d; }
 fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); return h.d - scene_micro(p, n, local(h, p)); }
 // one call in a loop, not four: the driver copies the whole scene to every place it is called from
