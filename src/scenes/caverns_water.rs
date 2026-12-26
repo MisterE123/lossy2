@@ -51,7 +51,7 @@ impl<'a> Near<'a> {
     fn at(&self, c: Vec3) -> &[&Seat] { let f = |v: f32| (v.max(0.0) as usize).min(self.n - 1); &self.v[f(c.x - self.lo.x) + self.n * f(c.z - self.lo.z)] }
     /// how high the water stands at a place, by all that is known round it: None where the nearest space holds none and lies lower
     fn level(&self, c: Vec3) -> Option<Tarn> {
-        let v = self.at(c); let mut best: (f32, Option<Tarn>) = (1e9, None); let mut dry: (f32, f32) = (1e9, 0.0); for s in v { let o = s.off(c); match s.wet { Some(t) => if o < best.0 { best = (o, Some(t)); }, None => if o < dry.0 { dry = (o, s.p.y); } } } let t = best.1?; if best.0 > if t.flow < RUN { 4.0 } else { 1.5 } || dry.0 < best.0 && dry.1 < t.level - 0.15 { return None; }
+        let v = self.at(c); let mut best: (f32, Option<Tarn>) = (1e9, None); let mut level = false; let mut dry: (f32, f32) = (1e9, 0.0); for s in v { let o = s.off(c); match s.wet { Some(t) => if o < best.0 { best = (o, Some(t)); level = s.room && o <= 0.3; }, None => if o < dry.0 { dry = (o, s.p.y); } } } let t = best.1?; if best.0 > if t.flow < RUN { 4.0 } else { 1.5 } || dry.0 < best.0 && dry.1 < t.level - 0.15 { return None; } /* in the pool of a room itself nothing slopes */ if level && t.flow < RUN { return Some(t); }
         let (mut k, mut l, mut m, mut f) = (0.0, 0.0, 0.0, 0.0f32); for s in v { let Some(q) = s.wet else { continue }; if (q.level - t.level).abs() > 0.45 { continue; } let o = s.off(c); if o > best.0 + 2.0 { continue; } let w = (0.04 + (o - best.0) * (o - best.0) + 0.1 * o * o).powi(-2); k += w; l += (q.level - t.level) * w; m += q.murk * w; f += q.flow * w; } Some(Tarn { level: t.level + l / k, murk: m / k, flow: f / k, ice: t.ice })
     }
 }
