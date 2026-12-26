@@ -38,9 +38,10 @@ fn map(p: vec3f) -> Hit {
   for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
     if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
     // solids of layer 4 and up are set on the finished surface: what lies under them is shaped first, so that no hollow opens round their feet
-    let first = !grown; let under = lay_; lay_ = max(lay_, prims[k].layer); if ((first && prims[k].layer >= 4u) || (more && prims[k].layer > under && prims[k].layer > 4u)) { grown = true; if (win >= 0 && abs(h.d) < 0.5) { let m = scene_macro(p, local(hitOf(h.d, win), p)); h.d += m; more = false; if (first) { laid = true; macR_ = m; }
-      //CAST if (first) { macR_ = covR_; } covL_ = covN_;
-      based = true; } }
+    let first = !grown; let under = lay_; lay_ = max(lay_, prims[k].layer); let late = !laid && prims[k].layer >= 4u && prims[k].layer < 6u && op < 2u && all(p > prims[k].lo - 0.6) && all(p < prims[k].hi + 0.6) && scene_rock(prims[k].mat, prims[k].par.y); /* see field.wgsl */
+    let old = ((first && prims[k].layer >= 4u) || (more && prims[k].layer > under && prims[k].layer > 4u)) && win >= 0 && abs(h.d) < 0.5; if (prims[k].layer >= 4u) { grown = true; } if (old || late) { let m = scene_macro(p, local(hitOf(h.d, select(i32(k), win, old)), p)); if (old) { h.d += m; more = false; } if (first || !old) { laid = true; macR_ = m; }
+      //CAST if (first || !old) { macR_ = covR_; } if (old) { covL_ = covN_; }
+      if (old) { based = true; } }
     soFar_ = max(select(-h.d, h.d, op == 0u), 0.0) + prims[k].blend + 0.01; var e = sdPrim(prims[k], p); if (op < 2u && prims[k].layer < 4u) { mixOn(k, p, h.d, e); } else { lap_ = 0.0; }
     // rock and ice that lie on the shaped wall, or are cut into it, bear the same broad shape: so the two meet without a step
     var keep = false; if (laid && op < 2u && prims[k].layer < 6u) { if (scene_rock(prims[k].mat, prims[k].par.y)) { keep = true; e += select(macR_, -macR_, op == 1u); } }

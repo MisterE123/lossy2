@@ -45,10 +45,11 @@ fn map(p: vec3f) -> Hit {
   var cv = vec2u(0u, u32(max(nn, 0))); if (nn < 0) { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; } cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
   // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
   for (var i = 0u; i <= cv.y; i++) { let end = i == cv.y; var k = 0u; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }
-    /* and what lies on the floors comes before all that fell on them or grew there: ice, mud or lava reaches round a foot, not in a ring about it. (Asked by the layer alone: that is the same in every cell of the grid) */ let first = !grown; let up = select(prims[k].layer, 0u, end); if (select((first && up >= 4u) || (more && up > lay_ && up > 4u), !based || more, end)) { if (win >= 0 && abs(h.d) < 0.5) { let m = scene_macro(p, local(hitOf(h.d, win), p)); h.d += m;
-      if (!end) { if (first) { laid = true; macR_ = m; } more = false;
-      //CAST if (first) { macR_ = covR_; } covL_ = covN_;
-      } based = true; } grown = true; }
+    /* and what lies on the floors comes before all that fell on them or grew there: ice, mud or lava reaches round a foot, not in a ring about it. (Asked by the layer alone: that is the same in every cell of the grid) */ let first = !grown; let up = select(prims[k].layer, 0u, end); /* a way cut through a pile, or through a bank far from the old wall: the wall's broad shape is not known yet, and the cut wants it. Given to the cut alone at the end it made a step where cut and pile meet, and a step is a hole: rock on one side, air on the other, and no surface */ let late = !end && !laid && up >= 4u && up < 6u && prims[k].op < 2u && all(p > prims[k].lo - 0.6) && all(p < prims[k].hi + 0.6) && scene_rock(prims[k].mat, prims[k].par.y);
+    let old = select((first && up >= 4u) || (more && up > lay_ && up > 4u), !based || more, end) && win >= 0 && abs(h.d) < 0.5; if (old || late) { let m = scene_macro(p, local(hitOf(h.d, select(i32(k), win, old)), p)); if (old) { h.d += m; }
+      if (!end) { if (first || !old) { laid = true; macR_ = m; } if (old) { more = false; }
+      //CAST if (first || !old) { macR_ = covR_; } if (old) { covL_ = covN_; }
+      } if (old) { based = true; } } if (end || up >= 4u) { grown = true; }
     lay_ = max(lay_, up); if (end) { break; } let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
     if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
     soFar_ = max(select(-h.d, h.d, op == 0u), 0.0) + prims[k].blend + 0.01; var e = sdPrim(prims[k], p); if (op < 2u && prims[k].layer < 4u) { mixOn(k, p, h.d, e); } else { lap_ = 0.0; }
