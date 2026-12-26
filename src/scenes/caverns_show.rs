@@ -15,7 +15,7 @@ fn powered(key: u32) -> bool { hash(&[key, 2]) % 5 < 3 }
 /// a few owners could not leave the finest places as they were, and lit them in colours
 fn gaudy(key: u32) -> bool { hash(&[key, 11]) % 3 == 0 }
 /// red, green, blue, amber: what comes through the coloured glass
-const GELS: [Vec3; 4] = [vec3(17.0, 1.5, 0.7), vec3(1.6, 9.0, 2.2), vec3(1.8, 6.0, 24.0), vec3(13.0, 6.2, 0.9)];
+const GELS: [Vec3; 4] = [vec3(14.0, 3.4, 1.9), vec3(3.3, 6.4, 3.3), vec3(3.8, 7.4, 17.0), vec3(12.0, 6.6, 1.7)];
 fn lit() -> &'static Mutex<std::collections::HashSet<(u32, u32)>> { static L: OnceLock<Mutex<std::collections::HashSet<(u32, u32)>>> = OnceLock::new(); L.get_or_init(Default::default) }
 /// (LIT=1: every lamp burns, for looking)
 fn is_lit(seed: u32, key: u32) -> bool { static ALL: OnceLock<bool> = OnceLock::new(); key != 0 && (*ALL.get_or_init(|| std::env::var("LIT").is_ok()) || lit().lock().unwrap().contains(&(seed, key))) }

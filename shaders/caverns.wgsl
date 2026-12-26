@@ -194,7 +194,7 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
     case 11u: { return 0.0005 * abs(sin((p.x + p.z) * 260.0 + p.y * 330.0)); }
     case 12u: { return 0.0006 * B[0] + 0.0003 * B[1]; }
     case 13u: { return 0.0007 * B[0] * step(abs(n.y), 0.6); }
-    case 14u: { return 0.0016 * B[0] - 0.0022 * smoothstep(0.3, 0.6, B[1]) + 0.0007 * B[2]; }
+    case 14u: { if (h.tag.x > 8.5) { let t = timber(h); return 0.0010 * t.x - 0.0045 * t.y - 0.0025 * t.z; } return 0.0016 * B[0] - 0.0022 * smoothstep(0.3, 0.6, B[1]) + 0.0007 * B[2]; }
     case 21u: { return 0.004 * B[0] + 0.002 * B[1] + 0.0009 * B[2] + 0.0005 * B[3] + 0.0003 * B[4]; }
     default: { return 0.0; }
   }
@@ -217,6 +217,10 @@ fn deckOf(h: Hit) -> u32 { if (h.seed == 0u) { return 0u; } let k = array<u32, 8
 // x its relief, y the open gap between boards or bars, z the number of the board or the tone of the stone, w how much of a stone's middle this is. Boards lie across the way, h.lp.z runs along it
 // the wood of one board (boardD in prim.wgsl), h.lp its own place: x along it. No daylight ever greyed it: it is dark, wet, soft at its ends, black round its nails; the yearly rings stand out where the soft wood between them has gone
 struct Plank { d: f32, ring: f32, split: f32, nail: f32, knot: f32, mud: f32, rot: f32 }
+// a squared timber: its fibres run along its longest side. x: the grain, y: cracks from drying, z: soft rotten places
+fn timber(h: Hit) -> vec3f { let d = h.dim; var l = h.lp; if (d.y > d.x && d.y > d.z) { l = l.yzx; } else if (d.z > d.x) { l = l.zxy; } let id = f32(h.seed % 977u) * 0.37; let bow = 0.012 * gn(vec3f(l.x * 1.7 + id, id, 0.0)); let q = vec3f(l.x, l.y + bow, l.z + bow * 0.7);
+  let g = 0.6 * gn(vec3f(q.x * 2.0 + id, q.y * 130.0, q.z * 130.0)) + 0.6 * gn(vec3f(q.x * 5.0, q.y * 300.0 + id, q.z * 300.0)); let c = gn(vec3f(q.x * 1.6 + id * 3.0, q.y * 34.0, q.z * 34.0)) + 0.25 * gn(vec3f(q.x * 9.0, q.y * 90.0, q.z * 90.0 + id)); let r = gn(vec3f(q.x * 3.0 + id, q.y * 12.0, q.z * 12.0));
+  return vec3f(g, smoothstep(0.42, 0.55, c), smoothstep(0.25, 0.55, r)); }
 fn plank(p: vec3f, n: vec3f, h: Hit) -> Plank { var o: Plank; let l = h.lp; let id = (h.tag.x - 100.0) * 61.0; let hx = h.dim.x; let up = smoothstep(0.45, 0.85, n.y); let near = smoothstep(0.0060, 0.0015, FOOT_); let end = hx - abs(l.x);
   let kx = (fract(id * 3.7) - 0.5) * 1.7 * hx; let kz = (fract(id * 7.3) - 0.5) * 1.4 * h.dim.z; let kq = vec2f((l.x - kx) / 0.055, (l.z - kz) / 0.016); let kn = exp(-dot(kq, kq)) * step(fract(id * 5.1), 0.62); o.knot = smoothstep(0.30, 0.75, kn);
   let wave = gn(vec3f(l.x * 1.3 + id * 9.0, id, l.z * 7.0)); let fr = mix(85.0, 210.0, fract(id * 1.9)); let ph = l.z * fr * (1.0 + 0.25 * sin(l.z * 30.0 + id)) + 3.2 * wave + 4.5 * kn * sign(l.z - kz) + 0.35 * gn(vec3f(l.x * 9.0 + id, id, l.z * 60.0)); let w = abs(fract(ph) - 0.5) * 2.0; o.ring = mix(0.5, smoothstep(0.25, 0.95, w), near);
@@ -301,7 +305,7 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     case 11u: { return mat0(srgb(vec3f(0.42, 0.40, 0.355)) * (0.85 + 0.4 * B[0] + 0.4 * B[1]), 0.95); }
     case 12u: { let k = smoothstep(-0.30, 0.10, 0.6 * B[0] + 0.35 * B[1]); var q = mat0(mix(srgb(vec3f(0.42, 0.41, 0.39)), srgb(vec3f(0.40, 0.215, 0.115)) * (1.0 + 0.6 * B[2]), k), mix(0.45, 0.95, k)); q.metal = 1.0 - k; return q; }
     case 13u: { return mat0(srgb(vec3f(0.80, 0.76, 0.655)) * (1.0 - 0.2 * sat(n.y)), 0.45); }
-    case 14u: { var a = mix(srgb(vec3f(0.36, 0.30, 0.235)), srgb(vec3f(0.50, 0.445, 0.365)), sat(0.5 + B[0])); a = mix(a, mud, smoothstep(0.0, 0.5, n.y + B[1]) * 0.6); if (h.tag.x > 8.5) { /* a rail that has stood in the wet for decades: grey, black at its foot and where it rots */ a = mix(a * vec3f(0.36, 0.38, 0.40), vec3f(0.018, 0.015, 0.012), 0.75 * smoothstep(-0.10, 0.40, gn(p * 2.3 + 9.0) + 0.5 * gn(p * 11.0) + 0.25 * B[1])); } return wetten(mat0(a, 0.85), 0.35); }
+    case 14u: { var a = mix(srgb(vec3f(0.36, 0.30, 0.235)), srgb(vec3f(0.50, 0.445, 0.365)), sat(0.5 + B[0])); a = mix(a, mud, smoothstep(0.0, 0.5, n.y + B[1]) * 0.6); if (h.tag.x > 8.5) { /* a rail that has stood in the wet for decades: grey, black at its foot and where it rots */ let t = timber(h); a = mix(srgb(vec3f(0.33, 0.29, 0.24)), srgb(vec3f(0.47, 0.43, 0.37)), sat(0.5 + 0.7 * t.x)); a = mix(a, mud, smoothstep(0.3, 0.9, n.y + 0.5 * gn(p * 7.0)) * 0.35); a = mix(a * vec3f(0.42, 0.44, 0.45), vec3f(0.018, 0.015, 0.012), 0.75 * smoothstep(-0.10, 0.40, gn(p * 2.3 + 9.0) + 0.5 * gn(p * 11.0) + 0.3 * t.x)); a = mix(a, vec3f(0.010, 0.008, 0.007), max(0.9 * t.y, 0.5 * t.z)); } return wetten(mat0(a, 0.85), 0.35); }
     case 17u: { return mat0(vec3f(0.55, 0.58, 0.60), 0.08); }
     case 18u: { return mat0(srgb(vec3f(0.78, 0.76, 0.71)) * (0.85 + 0.25 * id), 0.12); }
     default: { return mat0(vec3f(0.02), 0.9); }
