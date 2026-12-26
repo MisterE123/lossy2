@@ -45,3 +45,27 @@ fn srgb(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); } // colours read off ph
 // a film of water: darker, more saturated, glossy
 fn wetten(m0: Mat, w: f32) -> Mat { var m = m0; let k = sat(w); m.albedo = mix(m.albedo, pow(max(m.albedo, vec3f(0.0)), vec3f(1.35)) * 0.72, k); m.rough = mix(m.rough, 0.07, k); m.wet = max(m.wet, k); return m; }
 var<private> EYE: vec3f; // where the eye stands: known in the light pass only, elsewhere 0
+// ---- how mud breaks as it dries: first into plates an arm wide, each of these then for itself into smaller ones. Every crack has its own width, swells and closes along its way, and shuts towards the damp
+struct Plate { e: f32, h: f32, g: vec2f, id: f32 } // to the rim of the plate (m), half the width of the crack there, the way to the middle, the number of the plate
+// a crack is a + b r wide, r being its own number; below nothing it is shut
+fn mudSeed(i: vec2f, l: f32) -> vec3f { let h = cp(vec3f(i, 401.0 + l)); return vec3f(0.5 + 0.86 * (h.xy - 0.5), h.z); }
+// one round over the nine seeds near the place; three plates at most meet in a corner, so the three nearest say all there is to know about the cracks
+fn mudPlate(q: vec2f, s: f32, l: f32, a: f32, b: f32) -> Plate { let u = q / s; let i = floor(u); let f = u - i; var m = vec4f(9.0); var n = m; var o = m;
+  for (var k = 0; k < 9; k++) { let g = vec2f(f32(k % 3), f32(k / 3)) - 1.0; let h = mudSeed(i + g, l); let c = g + h.xy - f; let v = vec4f(c, h.z, dot(c, c)); if (v.w < m.w) { o = n; n = m; m = v; } else if (v.w < n.w) { o = n; n = v; } else if (v.w < o.w) { o = v; } }
+  let y = n.xy - m.xy; let z = o.xy - m.xy; let w = (a + b * fract((vec2f(n.z, o.z) + m.z) * 7.31)) / s; let x = vec2f(0.5 * (n.w - m.w) * inverseSqrt(dot(y, y)), 0.5 * (o.w - m.w) * inverseSqrt(dot(z, z))) - w;
+  /* corners are worn round */ let t = sat(0.5 + 10.0 * (x.y - x.x)); let e = mix(x.y, x.x, t) - 0.025 * t * (1.0 - t); return Plate(e * s, select(w.y, w.x, x.x < x.y) * s, m.xy * s, m.z); }
+// how much of a spot f wide lies in a crack: never more than there is, however wide the spot
+fn mudGap(c: Plate, f: f32) -> f32 { let h = max(c.h, 0.0); let x = c.e + c.h; return sat(0.5 - (x - h) / f) - sat(0.5 - (x + h) / f); }
+struct Broken { t: f32, dark: f32, a: Plate, b: Plate } // how much higher or lower than the damp mud (m), how much of the spot is crack
+// dry: 0 damp, 1 dried through; along: how the cracks swell and close, about 1; j: a fine noise that crumbles their rims; foot: how wide a spot is asked for (m)
+fn mudBreak(q: vec2f, dry: f32, along: f32, j: f32, foot: f32) -> Broken {
+  let open = smoothstep(0.05, 0.90, dry) * along; var A = Plate(9.0, -1.0, vec2f(0.0), 0.5); var B = A; var ow = 0.0;
+  for (var l = 0; l < 2; l++) { let big = l == 0; let P = mudPlate(q + vec2f(ow, -0.7 * ow), select(0.150, 0.42, big), f32(l), select(mix(-0.012, -0.0010, smoothstep(0.1, 0.9, dry)), -0.004 + 0.0062 * open, big), select(0.0058 * along, 0.0105 * open, big)); if (big) { A = P; ow = floor(P.id * 61.0) * 1.37; } else { B = P; } }
+  A.e += 0.0110 * j; B.e += 0.0075 * j;
+  let F = max(foot, 0.0065); let gap = max(0.024 * smoothstep(0.02, 0.45, dry) * mudGap(A, F), (0.007 + 0.012 * B.id) * smoothstep(0.1, 0.8, dry) * mudGap(B, F));
+  // plates lie each a little otherwise, their rims are crumbled and worn round
+  let wa = sat(1.0 - A.e / 0.022); let wb = sat(1.0 - B.e / 0.015); let worn = 0.0035 * dry * (wa * wa * step(0.0, A.h) + 0.6 * wb * wb * step(0.0, B.h)); let ta = fract(A.id * vec2f(7.0, 13.0)) - 0.5; let tb = fract(B.id * vec2f(7.0, 13.0)) - 0.5;
+  let f = max(foot, 0.002); return Broken(dry * (0.004 * (A.id - 0.5) + 0.005 * (B.id - 0.5) + 0.05 * dot(A.g, ta) + 0.09 * dot(B.g, tb)) - worn - gap, max(mudGap(A, f) * smoothstep(0.02, 0.3, dry), 0.85 * mudGap(B, f) * smoothstep(0.1, 0.5, dry)), A, B); }
+// The net is long, and the driver copies it to every place that asks: one copy more cost a third of the light pass, even where no mud lies. So there is one asker only, in the scene's own scene_micro. Who wants the net writes his question down before that; the answer is netK_. netOnly_: nothing but the net is wanted (mud that lies on the ground, cover.wgsl)
+var<private> netOn_: bool = false; var<private> netOnly_: bool = false; var<private> netQ_: vec2f; var<private> netD_: vec3f; var<private> netK_: Broken;
+fn netAsk(q: vec2f, dry: f32, along: f32, j: f32) { netOn_ = true; netQ_ = q; netD_ = vec3f(dry, along, j); }

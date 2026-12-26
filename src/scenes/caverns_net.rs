@@ -131,7 +131,35 @@ fn make_net(seed: u32, i: i32, j: i32) -> Net {
     o.halls.retain(|h| lands.shore(h.p) > h.r * h.long + if h.stage == 0 { 1.0 } else { 8.0 });
     // the player's rule: no way out. Every hole to the day is too small for a body, or so high, wide and smooth that no climbing helps
     for h in &mut o.halls { if h.mouth == 0.0 { continue; } let t = h.p.y + h.h; let far = g_edge(seed, h.p, i, j); let wide_enough = h.r * h.long + 3.0; /* the highest floor from which one can reach it */ let mut from = h.p.y; for q in o.runs.iter().flat_map(|r| &r.pts) { if q.p.y < t && flat(q.p - h.p).length() < wide_enough + q.w { from = from.max(q.p.y); } } let tall = t - from >= NO_CLIMB && h.r >= NO_SPAN; let big = matches!(h.why, Why::Giant | Why::Sky); if big { if tall && far > wide_enough + 15.0 { h.mouth = h.mouth.max(NO_SPAN); } else { h.mouth = 0.0; h.h = h.h.min((t - h.p.y) * 0.8); if h.why == Why::Sky { h.why = Why::Fell; } } } else { let u = (hash(&[h.p.x.to_bits(), 0x3d7]) % 1000) as f32 / 1000.0; let r = h.r.max(NO_SPAN + 0.3 + 3.0 * u * u); if t - from >= NO_CLIMB && far > r + 15.0 && u > 0.45 { h.r = r; h.mouth = r; } else { h.mouth = 0.04 + 0.06 * u; } } }
+    no_traps(seed, i, j, &mut o);
     fill(seed, &mut o, &roots, &lands); grow_all(seed, i, j, &mut o, &lands); o
+}
+/// a chute too steep to climb again must not end in a small pocket with no other way on: such chutes are left out. One may slide down into a great lower storey, for that has its own ways up
+fn no_traps(seed: u32, i: i32, j: i32, o: &mut Net) {
+    // a row of steep stretches that falls further than one can climb
+    let drops = |r: &Run| -> Vec<bool> { let s: Vec<bool> = r.pts.windows(2).map(|w| steep(w[0].p, w[1].p).abs() > 1.1).collect(); let mut v = vec![false; s.len()]; let mut k = 0; while k < s.len() { let mut e = k; while e < s.len() && s[e] { e += 1; } if e > k { if (r.pts[e].p.y - r.pts[k].p.y).abs() > 1.6 { v[k..e].fill(true); } k = e; } else { k += 1; } } v };
+    for turn in 0..4u32 {
+        let mut first = vec![]; let mut n = 0; for r in &o.runs { first.push(n); n += r.pts.len(); } let runs = n; let n = n + o.halls.len(); let mut up: Vec<usize> = (0..n).collect();
+        fn root(up: &mut [usize], mut a: usize) -> usize { while up[a] != a { up[a] = up[up[a]]; a = up[a]; } a }
+        let mut join = |a: usize, b: usize| { let (a, b) = (root(&mut up, a), root(&mut up, b)); up[a] = b; };
+        // along each way as far as feet go; where ways meet; where they open into a hall or cut through each other at the same height
+        let mut at: HashMap<u32, usize> = HashMap::new(); let all: Vec<Pt> = o.runs.iter().flat_map(|r| r.pts.iter().copied()).collect();
+        let fall: Vec<Vec<bool>> = o.runs.iter().map(&drops).collect(); for ((r, f), fall) in o.runs.iter().zip(&first).zip(&fall) { for (k, w) in r.pts.windows(2).enumerate() { if !fall[k] && w[0].go() != Go::Shut && w[1].go() != Go::Shut { join(f + k, f + k + 1); } } for (e, k) in [(r.ends[0], *f), (r.ends[1], f + r.pts.len() - 1)] { match at.get(&e) { Some(b) => join(k, *b), None => { at.insert(e, k); } } } }
+        let g = |p: Vec3| ((p.x / 6.0).floor() as i32, (p.z / 6.0).floor() as i32); let mut near: HashMap<(i32, i32), Vec<usize>> = HashMap::new(); for (k, q) in all.iter().enumerate() { near.entry(g(q.p)).or_default().push(k); }
+        for (a, p) in all.iter().enumerate() { let c = g(p.p); for x in -1..=1 { for z in -1..=1 { for &b in near.get(&(c.0 + x, c.1 + z)).into_iter().flatten() { let q = &all[b]; if b > a && (p.p.y - q.p.y).abs() < 0.7 && flat(p.p - q.p).length() < (p.w + q.w) * 0.9 && p.go() != Go::Shut && q.go() != Go::Shut { join(a, b); } } } } }
+        for (k, h) in o.halls.iter().enumerate() { for (b, q) in all.iter().enumerate() { if flat(q.p - h.p).length() < h.r * h.long.max(1.0) + q.w && (q.p.y - h.p.y).abs() < 2.0 { join(runs + k, b); } } }
+        // how far one can go in each part, and whether it leads on: over the border, or down another chute
+        let mut size = vec![0.0f32; n]; let mut on = vec![false; n];
+        for ((r, f), fall) in o.runs.iter().zip(&first).zip(&fall) { for (k, w) in r.pts.windows(2).enumerate() { let a = root(&mut up, f + k); size[a] += w[0].p.distance(w[1].p); if fall[k] { let hi = if w[0].p.y > w[1].p.y { f + k } else { f + k + 1 }; let lo = 2 * (f + k) + 1 - hi; let (hi, lo) = (root(&mut up, hi), root(&mut up, lo)); if hi != lo { on[hi] = true; } } } for (k, q) in r.pts.iter().enumerate() { if g_edge(seed, q.p, i, j) < 12.0 || r.prov == Prov::Sea { let a = root(&mut up, f + k); on[a] = true; } } }
+        for (k, h) in o.halls.iter().enumerate() { let a = root(&mut up, runs + k); size[a] += h.r * 4.0; }
+        // the chute alone goes; what is left of its way above and below ends blind there
+        let mut any = false; let mut left = vec![]; for (n, r) in std::mem::take(&mut o.runs).into_iter().enumerate() {
+            let cut: Vec<bool> = (0..r.pts.len() - 1).map(|k| { if !fall[n][k] { return false; } let f = first[n]; let (hi, lo) = if r.pts[k].p.y > r.pts[k + 1].p.y { (f + k, f + k + 1) } else { (f + k + 1, f + k) }; let (a, b) = (root(&mut up, hi), root(&mut up, lo)); a != b && size[b] < 130.0 && !on[b] }).collect();
+            if !cut.contains(&true) { left.push(r); continue; } any = true; let mut k = 0; let last = r.pts.len() - 1; if std::env::var("TOLD").is_ok() { let a = cut.iter().position(|c| *c).unwrap(); println!("left out: a chute at {:.1} to {:.1}", r.pts[a].p, r.pts[a + 1].p); }
+            while k <= last { let mut e = k; while e < last && !cut[e] { e += 1; } if e > k { left.push(Run { key: if k == 0 { r.key } else { hash(&[r.key, k as u32, turn, 0x3e1]) }, stage: r.stage, prov: r.prov, ends: [if k == 0 { r.ends[0] } else { hash(&[r.key, k as u32, turn, 0x3e2]) }, if e == last { r.ends[1] } else { hash(&[r.key, e as u32, turn, 0x3e3]) }], pts: r.pts[k..=e].to_vec(), has: vec![] }); } k = e + 1; }
+        }
+        o.runs = left; if !any { return; }
+    }
 }
 /// no way out (docs/DIRECTION.md): least height of a wall under a hole a body could pass, least half width so that nobody can bridge it, greatest half width of a hole too small for a body
 const NO_CLIMB: f32 = 12.0; const NO_SPAN: f32 = 2.2; const NO_BODY: f32 = 0.10;

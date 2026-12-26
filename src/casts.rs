@@ -32,27 +32,32 @@ fn coarser(l: u32, f: impl FnOnce() -> Option<Cast>) -> Option<(Cast, u32)> { le
 
 // ---- the grid a body is packed from
 /// distances in cells. `raw`: as the grower gave them, true only near the surface; what lies further off is then read from the next coarser grid
-struct Vol { n: [usize; 3], lo: Vec3, cell: f32, d: Vec<f32>, look: Vec<[u8; 4]>, wet: Vec<u8>, raw: bool }
+struct Vol { n: [usize; 3], lo: Vec3, cell: f32, d: Vec<f32>, look: Vec<[u8; 4]>, wet: Vec<u8>, raw: bool, /// up to here (cells) a grower's distances are true. Each stops at some height, and what stands there means "that much or more": taken for true it fills the empty air round a body with a skin, so that from afar it looked like a box
+    known: f32 }
 impl Vol {
     fn at(&self, x: usize, y: usize, z: usize) -> usize { x + self.n[0] * (y + self.n[1] * z) }
-    fn of(c: Cast) -> (Vol, Hold, f32, Vec<(Vec3, f32)>) { let k = 1.0 / c.cell; let mut d = c.d; for v in &mut d { *v *= k; } (Vol { n: c.n, lo: c.lo, cell: c.cell, d, look: c.look, wet: c.wet, raw: true }, c.hold, c.glow, c.drops) }
+    fn of(c: Cast) -> (Vol, Hold, f32, Vec<(Vec3, f32)>) { let k = 1.0 / c.cell; let mut d = c.d; for v in &mut d { *v *= k; } let top = d.iter().fold(0.0f32, |a, v| a.max(*v)); (Vol { n: c.n, lo: c.lo, cell: c.cell, d, look: c.look, wet: c.wet, raw: true, known: top.min(2.0) - 0.05 }, c.hold, c.glow, c.drops) }
     fn slope(&self, x: usize, y: usize, z: usize) -> Vec3 { let n = self.n; let i = self.at(x, y, z); let g = |a: usize, e: usize, s: usize| -> f32 { let (l, h) = (if a > 0 { i - s } else { i }, if a + 1 < e { i + s } else { i }); if h == l { 0.0 } else { (self.d[h] - self.d[l]) / ((h - l) / s) as f32 } }; vec3(g(x, n[0], 1), g(y, n[1], n[0]), g(z, n[2], n[0] * n[1])) }
+    /// how steep it is, by true distances only: where the band ends in which a grower knows them they jump, and that jump is no steep surface
+    fn rise(&self, x: usize, y: usize, z: usize) -> f32 { let n = self.n; let i = self.at(x, y, z); let o = self.d[i]; let g = |a: usize, e: usize, s: usize| -> f32 { let l = if a > 0 { o - self.d[i - s] } else { 0.0 }; let h = if a + 1 < e { self.d[i + s] - o } else { 0.0 }; let ok = |j: usize| self.d[j].abs() <= 2.6; match (a > 0 && ok(i - s), a + 1 < e && ok(i + s)) { (true, true) => (l + h) * 0.5, (true, false) => l, (false, true) => h, _ => 0.0 } }; vec3(g(x, n[0], 1), g(y, n[1], n[0]), g(z, n[2], n[0] * n[1])).length() }
     /// near the surface: put right where it rises too steeply
-    fn near(&self, x: usize, y: usize, z: usize) -> f32 { let d = self.d[self.at(x, y, z)]; if !self.raw || d.abs() > 8.0 { return d; } d / self.slope(x, y, z).length().clamp(1.0, 4.0) }
+    fn near(&self, x: usize, y: usize, z: usize) -> f32 { let d = self.d[self.at(x, y, z)]; if !self.raw || d.abs() > 2.6 { return d; } d / self.rise(x, y, z).clamp(1.0, 4.0) }
+    /// how much of its surface belongs to limbs thinner than two splats of the ordinary finest kind (24 mm): only for those are finer ones needed, the shape of the rest is found by the light itself (shade.wgsl, closer)
+    fn slender(&self) -> f32 { let n = self.n; let far = 0.024 / self.cell; let step = (self.d.len() / 400_000).max(1); let (mut all, mut thin) = (0u32, 0u32); for i in (0..self.d.len()).step_by(step) { let d = self.d[i]; if d > 0.0 || d < -0.9 { continue; } let (x, y, z) = (i % n[0], i / n[0] % n[1], i / n[0] / n[1]); let g = self.slope(x, y, z).normalize_or(Vec3::ZERO); if g == Vec3::ZERO { continue; } all += 1; let q = (vec3(x as f32, y as f32, z as f32) - g * far).round(); let out = q.x < 0.0 || q.y < 0.0 || q.z < 0.0 || q.x as usize >= n[0] || q.y as usize >= n[1] || q.z as usize >= n[2]; if out || self.d[self.at(q.x as usize, q.y as usize, q.z as usize)] > 0.0 { thin += 1; } } if all == 0 { 1.0 } else { thin as f32 / all as f32 } }
     /// true distance anywhere; `h`: the next coarser grid
     fn dist(&self, h: Option<&Vol>, x: usize, y: usize, z: usize) -> f32 {
-        let d = self.near(x, y, z); let Some(h) = h.filter(|_| self.raw && d.abs() > 2.0) else { return d }; let e = [(x >> 1, x & 1), (y >> 1, y & 1), (z >> 1, z & 1)]; let mut s = 0.0; let mut k = 0.0;
-        for c in 0..8usize { if (c & 1) > e[0].1 || (c >> 1 & 1) > e[1].1 || (c >> 2) > e[2].1 { continue; } s += h.d[h.at((e[0].0 + (c & 1)).min(h.n[0] - 1), (e[1].0 + (c >> 1 & 1)).min(h.n[1] - 1), (e[2].0 + (c >> 2)).min(h.n[2] - 1))]; k += 1.0; } let v = s / k * 2.0; if d < 0.0 { v.min(-2.0) } else { v.max(2.0) }
+        let d = self.near(x, y, z); let Some(h) = h.filter(|_| self.raw && d.abs() > self.known) else { return d }; let e = [(x >> 1, x & 1), (y >> 1, y & 1), (z >> 1, z & 1)]; let mut s = 0.0; let mut k = 0.0;
+        for c in 0..8usize { if (c & 1) > e[0].1 || (c >> 1 & 1) > e[1].1 || (c >> 2) > e[2].1 { continue; } s += h.d[h.at((e[0].0 + (c & 1)).min(h.n[0] - 1), (e[1].0 + (c >> 1 & 1)).min(h.n[1] - 1), (e[2].0 + (c >> 2)).min(h.n[2] - 1))]; k += 1.0; } let v = s / k * 2.0; if d < 0.0 { v.min(-self.known) } else { v.max(self.known) }
     }
     /// The same body with cells twice as large, distances true everywhere. What is thinner than the new cells is made a little thicker, or needles would fall apart into dots from afar; colours are the mean of the stone round about, so that fine bands do not flicker
     fn halve(&self) -> Vol {
-        let n = self.n.map(|v| (v - 1).div_ceil(2) + 1); let m = self.n; let mut o = Vol { n, lo: self.lo, cell: self.cell * 2.0, d: vec![FAR; n[0] * n[1] * n[2]], look: vec![[0; 4]; n[0] * n[1] * n[2]], wet: vec![0; n[0] * n[1] * n[2]], raw: false }; let mut side = Vec::with_capacity(o.d.len());
+        let n = self.n.map(|v| (v - 1).div_ceil(2) + 1); let m = self.n; let mut o = Vol { n, lo: self.lo, cell: self.cell * 2.0, d: vec![FAR; n[0] * n[1] * n[2]], look: vec![[0; 4]; n[0] * n[1] * n[2]], wet: vec![0; n[0] * n[1] * n[2]], raw: false, known: 0.0 }; let mut side = Vec::with_capacity(o.d.len());
         for z in 0..n[2] { for y in 0..n[1] { for x in 0..n[0] {
             let i = o.at(x, y, z); let p = [(x * 2).min(m[0] - 1), (y * 2).min(m[1] - 1), (z * 2).min(m[2] - 1)]; let j = self.at(p[0], p[1], p[2]); let mut d = self.near(p[0], p[1], p[2]); o.look[i] = self.look[j]; o.wet[i] = self.wet[j];
             if d.abs() <= 3.0 { d -= self.thin(p, d);
                 let mut s = [0.0f32; 5]; let mut k = 0.0; for c in 0..27usize { let r = [c % 3, c / 3 % 3, c / 9]; if (0..3).any(|a| p[a] + r[a] < 1 || p[a] + r[a] > m[a]) { continue; } let t = self.at(p[0] + r[0] - 1, p[1] + r[1] - 1, p[2] + r[2] - 1); let e = self.d[t]; if e > 0.7 || (e < -1.6 && self.look[t][3] < 24) { continue; } let w = [2.0, 1.0][(r[0] != 1) as usize] * [2.0, 1.0][(r[1] != 1) as usize] * [2.0, 1.0][(r[2] != 1) as usize]; let l = self.look[t]; for a in 0..3 { s[a] += (l[a] as f32).powi(2) * w; } s[3] += l[3] as f32 * w; s[4] += self.wet[t] as f32 * w; k += w; }
                 if k > 0.0 { o.look[i] = [(s[0] / k).sqrt() as u8, (s[1] / k).sqrt() as u8, (s[2] / k).sqrt() as u8, (s[3] / k) as u8]; o.wet[i] = (s[4] / k) as u8; } }
-            o.d[i] = if !self.raw { d * 0.5 } else if d.abs() <= 2.0 { -(d.abs() * 0.5) - 1.0 } else { FAR }; side.push(d < 0.0); } } } // below 0: fixed, and that much + 1
+            o.d[i] = if !self.raw { d * 0.5 } else if d.abs() <= self.known { -(d.abs() * 0.5) - 1.0 } else { FAR }; side.push(d < 0.0); } } } // below 0: fixed, and that much + 1
         if self.raw { sweep(n, &mut o.d); for (v, s) in o.d.iter_mut().zip(side) { let a = if *v < 0.0 { -*v - 1.0 } else { *v }; *v = if s { -a } else { a }; } } o
     }
     /// by how much a thin place is made thicker (cells)
@@ -114,11 +119,12 @@ fn dists(d: &[f32; 125]) -> (usize, Vec<u32>) {
 
 /// A body as it lies in the card's buffer. Head: 0-2 big cubes each way, 3 cell (m), 4-6 corner of the grid (m), 7 glow (m), 8 where the corners begin, 9 the index, 10 the data, 11 how many blocks, 12 how many cubes with data.
 /// Corners of the big cubes (16 cells each way): distance in cells, middling look round about. Index: 0 = nothing near (only the corners speak), else 1 + the first word of the cube's data. A cube's data: 32 words with one half word for each of its 4 x 4 x 4 blocks (where its words begin, in pairs, 12 bits; how it is written, 4 bits: 5 x distance + look; all ones: no block), 32 words with the distance at the 5 x 5 x 5 corners of the blocks (a byte each, sixths of a cell), then the blocks.
-pub struct Body { pub key: u32, pub level: u32, pub hold: Hold, pub words: Vec<u32>, pub lo: Vec3, pub hi: Vec3, pub cell: f32, pub drops: Vec<(Vec3, f32)> }
+pub struct Body { pub key: u32, pub level: u32, pub hold: Hold, pub words: Vec<u32>, pub lo: Vec3, pub hi: Vec3, pub cell: f32, /// what share of it is thin (Vol::slender)
+    pub thin: f32, pub drops: Vec<(Vec3, f32)> }
 impl Body {
     /// all levels from `from` on, the finest first; `level`: what c itself is. Empty: there is no surface in it
     pub fn pack(key: u32, c: Cast, level: u32, from: u32) -> Vec<Body> {
-        let (mut v, hold, glow, drops) = Vol::of(c); let hi = v.lo + vec3(v.n[0] as f32 - 1.0, v.n[1] as f32 - 1.0, v.n[2] as f32 - 1.0) * v.cell; let mut o = vec![]; for l in level..LEVELS as u32 { let last = l + 1 == LEVELS as u32; let h = if !last || v.raw { Some(v.halve()) } else { None }; if l >= from { let Some(w) = pack1(&v, h.as_ref(), glow) else { break }; if w.len() * 4 <= MOST || last { o.push(Body { key, level: l, hold, words: w, lo: v.lo, hi, cell: v.cell, drops: drops.clone() }); } } let Some(h) = h else { break }; v = h; } o
+        let (mut v, hold, glow, drops) = Vol::of(c); let hi = v.lo + vec3(v.n[0] as f32 - 1.0, v.n[1] as f32 - 1.0, v.n[2] as f32 - 1.0) * v.cell; let thin = v.slender(); let mut o = vec![]; for l in level..LEVELS as u32 { let last = l + 1 == LEVELS as u32; let h = if !last || v.raw { Some(v.halve()) } else { None }; if l >= from { let Some(w) = pack1(&v, h.as_ref(), glow) else { break }; if w.len() * 4 <= MOST || last { o.push(Body { key, level: l, hold, words: w, lo: v.lo, hi, cell: v.cell, thin, drops: drops.clone() }); } } let Some(h) = h else { break }; v = h; } o
     }
     pub fn size(&self) -> usize { self.words.len() * 4 }
     /// for a place in the body's own metres: which big cube, how far into it (cells, 0 to 16), how far outside the grid (cells)
@@ -230,7 +236,7 @@ pub const FIRST: u32 = 2;
 pub fn ensure(v: &[(Recipe, u32)]) -> usize { let mut had = HashSet::new(); let v: Vec<&(Recipe, u32)> = shelf(|s| v.iter().filter(|r| had.insert(r.0.key) && !s.settled(r.0.key, r.1)).collect()); if v.is_empty() { return 0; } let next = std::sync::atomic::AtomicUsize::new(0); let k = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(3).clamp(1, v.len()); let done = Mutex::new(vec![]);
     std::thread::scope(|t| for _ in 0..k { t.spawn(|| loop { let i = next.fetch_add(1, SeqCst); if i >= v.len() { return; } let b = make1(&v[i].0, v[i].1); done.lock().unwrap().push((v[i].0.key, v[i].1, b)); }); }); let n = v.len(); shelf(|s| for (k, l, b) in done.into_inner().unwrap() { s.put(k, l, b); }); n }
 /// a body that comes ready packed (from a job of the lab)
-pub fn lay(key: u32, words: Vec<u32>) { let f = |i: usize| f32::from_bits(words[i]); let lo = vec3(f(4), f(5), f(6)); let b = Body { key, level: 0, hold: Hold::Hang, lo, hi: lo + vec3(words[0] as f32, words[1] as f32, words[2] as f32) * 16.0 * f(3), cell: f(3), words, drops: vec![] }; shelf(|s| { s.wanted.insert(key, 0); s.put(key, 0, vec![b]); }); }
+pub fn lay(key: u32, words: Vec<u32>) { let f = |i: usize| f32::from_bits(words[i]); let lo = vec3(f(4), f(5), f(6)); let b = Body { key, level: 0, thin: 1.0, hold: Hold::Hang, lo, hi: lo + vec3(words[0] as f32, words[1] as f32, words[2] as f32) * 16.0 * f(3), cell: f(3), words, drops: vec![] }; shelf(|s| { s.wanted.insert(key, 0); s.put(key, 0, vec![b]); }); }
 type Last = (u32, u64, Option<Arc<Body>>);
 thread_local! { static LAST: RefCell<Last> = const { RefCell::new((0, 0, None)) }; }
 /// distance to a body in the world, for sdf::prim. As long as it is not made, it is not there
@@ -245,3 +251,16 @@ pub fn goals(prims: &[Prim], bodies: &[Recipe], eye: Vec3, sharp: f32, now: impl
 }
 /// on the card a prim names its body by the place where it begins
 pub fn laid(prims: &[Prim], at: &HashMap<u32, u32>) -> Vec<Prim> { prims.iter().map(|p| { let mut p = *p; if p.kind == Kind::Cast as u32 { p.seed = at.get(&p.seed).copied().unwrap_or(0); } p }).collect() }
+#[cfg(test)] mod tests {
+    use super::*;
+    /// however coarse a body is, it is the same body: empty where the fine one leaves empty air, stone where that is stone
+    #[test] fn coarse_bodies_are_the_same_body() {
+        let why = forms::base::Why::of(""); let jobs: Vec<_> = forms::families().into_iter().flat_map(|f| f.1.iter().map(move |n| (f.2, *n))).collect(); let next = std::sync::atomic::AtomicUsize::new(0); let bad = Mutex::new(vec![]);
+        std::thread::scope(|t| for _ in 0..4 { t.spawn(|| while let Some((grow, name)) = jobs.get(next.fetch_add(1, SeqCst)) {
+            let grow = |l: u32| coarser(l, || grow(name, &why, 1)); let Some((c, _)) = grow(0) else { continue }; let fine = Body::pack(1, c, 0, 0); let Some(fine) = fine.first() else { continue };
+            for l in 1..LEVELS as u32 { let Some((c, at)) = grow(l) else { continue }; for b in Body::pack(1, c, at, l).iter().filter(|b| b.level == l) {
+                let mut r = crate::plan::Rng::new(&[l, 5]); let (mut air, mut veil, mut stone, mut lost) = (0, 0, 0, 0); for _ in 0..6000 { let p = b.lo + (b.hi - b.lo) * vec3(r.f(), r.f(), r.f()); let d = fine.dist(p); let e = b.dist(p); if d > b.cell * 5.0 { air += 1; if e < d * 0.4 { veil += 1; } } else if d < -b.cell { stone += 1; if e > b.cell { lost += 1; } } }
+                if air > 50 && veil * 8 > air { bad.lock().unwrap().push(format!("{name}, level {l}: stone in {veil} of {air} empty places")); } if stone > 50 && lost * 2 > stone { bad.lock().unwrap().push(format!("{name}, level {l}: nothing in {lost} of {stone} places of stone")); } } } }); });
+        let bad = bad.into_inner().unwrap(); assert!(bad.is_empty(), "{bad:#?}");
+    }
+}

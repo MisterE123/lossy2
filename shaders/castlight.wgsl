@@ -20,7 +20,7 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
   // into the clear stone, until something milky or out at the far side
   let b = bent(d, n, 1.0 / 1.5); let st = c * 0.8; var x = s.p - n * c * 1.2; var len = 0.0; var milk = 0.0; var tint = vec3f(0.0); var m = 0.0; var inside = vec3f(0.0); var ended = false; let lone = s.irr / PI + E * 0.02;
   for (var i = 0; i < 90; i++) { x += b * st * (0.8 + 0.4 * j.z); len += st; let v = castAt(k, x);
-    if (v > 0.0) { let nn = castN(k, x, -b, c); let o = bent(b, -nn, 1.5); inside = vec3f(0.25, 0.22, 0.18) * lone; ended = true;
+    if (v > 0.0) { let nn = castN(k, x, -b, c); let o = bent(b, -nn, 1.5); inside = mix(vec3f(0.25, 0.22, 0.18), vec3f(0.30, 0.35, 0.36), mixI_) * (lone + E * 0.15 * mixI_); ended = true;
       // what stands behind, as far as the picture itself knows it
       for (var a = 0; a < 5; a++) { let y = x + o * (0.10 * exp2(f32(a))); let h = vw.vp * vec4f(y, 1.0); if (h.w < 0.05) { break; } let uv = (h.xy / h.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { break; } let r1 = ray(uv); let z = fetch(vec2i(uv), r1); if (z.ok && z.r > s.r + 0.06 && z.r < distance(y, vw.eye.xyz) + 0.15) { inside = radiance(z, r1, j, false); break; } } break; }
     let sk = castSkin(P, castL(k, x), 0.0); tint += sk.c; m += 1.0; milk += st / P.round * (1.0 - sk.clear) * 260.0; if (milk > 3.0) { break; } }

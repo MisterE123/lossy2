@@ -7,6 +7,7 @@ use crate::plan::*; pub use crate::sound::Ground;
     pub torch: Vec3, pub torch_power: f32, /// light the air itself holds (fog by day): what distance fades into. 0 = dark air. scene_haze(d) may vary it with direction
     pub haze: Vec3 }
 impl Default for Env { fn default() -> Self { Env { solid: true, sky: Vec3::ZERO, ambient: 0.002, fog: vec3(0.9, 0.93, 1.0), fog_density: 0.008, torch: vec3(1.0, 0.93, 0.82), torch_power: 14.0, haze: Vec3::ZERO } } }
+pub type Seek = Box<dyn FnMut(&dyn Fn() -> bool) -> Option<(String, Vec3, f32, f32)> + Send>;
 /// surveys run beside the game: with few hands, so that the game keeps its pace
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
@@ -35,6 +36,8 @@ pub trait Scene: Send + Sync {
     fn source(&self) -> String { with_defaults([crate::gpu::shader("prim.wgsl"), crate::gpu::shader("common.wgsl"), crate::gpu::shader(self.shader())].join("\n")) }
     /// (sound) what a material is to the foot and the ear; p = where
     fn ground(&self, _mat: u32, _p: Vec3) -> Ground { Ground::Rock }
+    /// somebody at this place reaches for a switch: where it is, and whether lamps changed (then the engine plans anew, Engine::relight). None: there is none in reach
+    fn pull(&self, _seed: u32, _eye: Vec3) -> Option<(Vec3, bool)> { None }
     /// (sound) a lamp's own material, where lamps hum
     fn hums(&self, _mat: u32) -> bool { false }
     /// points worth judging: name, eye, yaw, pitch
@@ -46,6 +49,9 @@ pub trait Scene: Send + Sync {
     fn finds_at(&self, _seed: u32, _i: usize) -> Option<Vec<(String, String, Vec3, f32, f32)>> { None }
     /// a development tool: what an analysis of the finished place finds in it, with a spot to look at each from (caverns_survey.rs). `half`: how far round each centre (m)
     fn finds(&self, _seed: u32, _half: f32, _only: Option<&str>, _say: &mut dyn FnMut(String)) -> Vec<(String, Vec3, f32, f32)> { vec![] }
+    /// the finder: everything one can be taken to, as group and name; and who looks for one of them, example after example (words, eye, yaw, pitch), as long as `go` says so
+    fn goals(&self) -> Vec<(String, String)> { vec![] }
+    fn seeker(&self, _seed: u32, _k: usize) -> Option<Seek> { None }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
 #[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; pub mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle; mod forms;
@@ -57,6 +63,6 @@ pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id
 
 /// what a scene does not say about itself
 pub fn with_defaults(mut t: String) -> String {
-    for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), /* how far scene_macro may set a surface back outside the box of the solid it belongs to */ ("var<private> EYE", "var<private> EYE: vec3f;"), ("const REACH_", "const REACH_: f32 = 0.10;"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
+    for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), /* how far scene_macro may set a surface back outside the box of the solid it belongs to */ ("var<private> EYE", "var<private> EYE: vec3f;"), ("const REACH_", "const REACH_: f32 = 0.10;"), /* does this material bear the broad shape of scene_macro (y: par.y)? Then what lies on such a wall gets it from the wall */ ("fn scene_rock(", "fn scene_rock(m: u32, y: f32) -> bool { return false; }"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
         ("fn scene_alive(", "fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { var s: Soft; return s; }"), ("fn scene_caus(", "fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { return 1.0; }"), ("fn scene_leaf(", "fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf { var s: Leaf; s.n = vec3f(0.0, 1.0, 0.0); return s; }")] { if !t.contains(f) { t += "\n"; t += d; } } t + "\n"
 }

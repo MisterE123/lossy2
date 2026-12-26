@@ -1,19 +1,26 @@
 include!(concat!(env!("OUT_DIR"), "/built_in.rs"));
 use wgpu::util::DeviceExt;
 pub static LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub struct Gpu { pub dev: wgpu::Device, pub queue: wgpu::Queue, pub name: String }
+pub struct Gpu { pub dev: wgpu::Device, pub queue: wgpu::Queue, pub name: String, /// the programs in the card's own language, kept beside the game: to translate them takes the driver most of a minute, and its own store is shared with all other games and may be full
+    pub kept: Option<(wgpu::PipelineCache, std::path::PathBuf, std::sync::atomic::AtomicUsize)> }
 impl Gpu {
     pub fn new(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> (Self, wgpu::Adapter) {
         let ad = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, compatible_surface: surface, force_fallback_adapter: false, ..Default::default() })).expect("no graphics adapter");
-        let l = ad.limits(); let (dev, queue) = pollster::block_on(ad.request_device(&wgpu::DeviceDescriptor { label: Some("lossy2"), required_features: ad.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES), required_limits: l, ..Default::default() })).expect("no device");
+        let l = ad.limits(); let (dev, queue) = pollster::block_on(ad.request_device(&wgpu::DeviceDescriptor { label: Some("lossy2"), required_features: ad.features() & (wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES), required_limits: l, ..Default::default() })).expect("no device");
         dev.set_device_lost_callback(|r, m| { if !matches!(r, wgpu::DeviceLostReason::Destroyed) { let t = format!("The graphics card stopped answering ({r:?}): {m}"); eprintln!("{t}"); let _ = std::fs::write("Lossy 2 error.txt", &t); LOST.store(true, std::sync::atomic::Ordering::SeqCst); } });
-        (Gpu { dev, queue, name: ad.get_info().name }, ad)
+        let kept = dev.features().contains(wgpu::Features::PIPELINE_CACHE).then(|| { let key = wgpu::util::pipeline_cache_key(&ad.get_info())?; let dir = std::env::current_exe().ok()?.parent()?.join("coverings"); let file = dir.join(format!("{key}.shaders")); /* what older builds left in it only grows: from time to time it begins anew */ let data = std::fs::read(&file).ok().filter(|d| d.len() < 160 << 20); let had = data.as_ref().map_or(0, |d| d.len());
+            // Safety: the data was written by this very function (`keep`), and the driver checks its head; what does not fit is thrown away (fallback)
+            Some((unsafe { dev.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some("kept"), data: data.as_deref(), fallback: true }) }, file, std::sync::atomic::AtomicUsize::new(had))) }).flatten();
+        (Gpu { dev, queue, name: ad.get_info().name, kept }, ad)
     }
+    pub fn cache(&self) -> Option<&wgpu::PipelineCache> { self.kept.as_ref().map(|k| &k.0) }
+    /// writes down what was translated, if there is anything new
+    pub fn keep(&self) { let Some((c, file, had)) = &self.kept else { return }; let Some(d) = c.get_data() else { return }; if d.len() <= had.load(std::sync::atomic::Ordering::SeqCst) { return; } had.store(d.len(), std::sync::atomic::Ordering::SeqCst); let Some(dir) = file.parent() else { return }; let _ = std::fs::create_dir_all(dir); let new = file.with_extension(format!("new{}", std::process::id())); if std::fs::write(&new, &d).is_ok() && std::fs::rename(&new, file).is_err() { let _ = std::fs::remove_file(&new); } }
     pub fn buf<T: bytemuck::Pod>(&self, data: &[T], usage: wgpu::BufferUsages) -> wgpu::Buffer { let z = [0u8; 256]; let b: &[u8] = if data.is_empty() { &z } else { bytemuck::cast_slice(data) }; self.dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: b, usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC }) }
     pub fn zeros(&self, bytes: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer { self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes, usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }) }
     pub fn compute(&self, src: &str, entry: &str) -> Result<wgpu::ComputePipeline, String> {
         let scope = self.dev.push_error_scope(wgpu::ErrorFilter::Validation); let m = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(entry), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let p = self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: None, module: &m, entry_point: Some(entry), compilation_options: Default::default(), cache: None }); match pollster::block_on(scope.pop()) { Some(e) => Err(e.to_string()), None => Ok(p) }
+        let p = self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: None, module: &m, entry_point: Some(entry), compilation_options: Default::default(), cache: self.cache() }); match pollster::block_on(scope.pop()) { Some(e) => Err(e.to_string()), None => Ok(p) }
     }
     pub fn bind(&self, layout: &wgpu::BindGroupLayout, bufs: &[&wgpu::Buffer]) -> wgpu::BindGroup { let e: Vec<_> = bufs.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect(); self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &e }) }
     pub fn read(&self, b: &wgpu::Buffer) -> Vec<u8> {

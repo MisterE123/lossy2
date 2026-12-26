@@ -22,27 +22,38 @@ fn wetSlope(w: Water, o: vec3f, d: vec3f, far: f32) -> f32 { let fall = f32(w.ma
 const CS = 2.0;
 var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
+// what the walls round here are made of, mixed where two hollows meet so that nothing jumps from one to the next: how much of them is ice, how strong their broad shape is. macR_: that shape here; laid: it is known. more: a covering of the floor still waits for its thickness. winL_: the layer of the solid one meets
+var<private> mixI_: f32 = 0.0; var<private> mixA_: f32 = 1.0; var<private> macR_: f32 = 0.0; var<private> laid: bool = false; var<private> more: bool = false; var<private> winL_: u32 = 0u;
+// the edge of ice against rock does not keep to where the two hollows meet: in warm years it drew back, in cold ones it lapped over
+var<private> lap_: f32 = 0.0;
+fn mixOn(k: u32, p: vec3f, d: f32, e: f32) { let o = select(d - e, -e - d, prims[k].op == 1u); lap_ = 0.0; if (o <= -1.10) { return; } let ice = prims[k].mat == 27u;
+  if (ice != (mixI_ > 0.5) && o < 1.10 && d > -1.0) { lap_ = select(-1.0, 1.0, ice) * clamp(1.7 * gn(p * 0.75 + 5.0) + 0.8 * gn(p * 2.3 + 9.0), -0.80, 0.80); }
+  mixI_ = mix(mixI_, select(0.0, 1.0, ice), smoothstep(-0.30, 0.30, o + lap_)); if (o <= -0.30) { return; } let t = smoothstep(-0.30, 0.30, o); let i = ice || prims[k].mat == 26u; mixA_ = mix(mixA_, select(1.0, 1.0 - 0.7 * clamp(prims[k].par.w, 0.0, 1.0), i), t); }
 fn map(p: vec3f) -> Hit {
-  based = false; var grown = false;
-  //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0;
+  based = false; var grown = false; mixI_ = 0.0; mixA_ = 1.0; laid = false; more = false;
+  //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0; covL_ = 0;
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (u.dim.w == 1u) { h.d = -50.0; } var win = -1;
   let c = vec3i(floor(p / CS)) - u.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(u.dim.xyz))) { return h; }
   let cv = cellv[u32(c.x) + u.dim.x * (u32(c.y) + u.dim.y * u32(c.z))];
   for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
     if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
-    let e = sdPrim(prims[k], p);
     // solids of layer 4 and up are set on the finished surface: what lies under them is shaped first, so that no hollow opens round their feet
-    if (!grown && prims[k].layer >= 4u) { grown = true; if (win >= 0 && abs(h.d) < 0.5) { h.d += scene_macro(p, local(hitOf(h.d, win), p)); based = true; } }
-    //CAST if (op == 2u && prims[k].mat == 9u && prims[k].par.y >= 10.0) { if (e < 0.0) { coverCoat(k, e); } continue; } coverOn(k, h.d, e);
+    if (!grown && prims[k].layer >= 4u) { grown = true; if (win >= 0 && abs(h.d) < 0.5) { let m = scene_macro(p, local(hitOf(h.d, win), p)); h.d += m; laid = true; macR_ = m;
+      //CAST macR_ = covR_; covL_ = covN_;
+      based = true; } }
+    soFar_ = max(select(-h.d, h.d, op == 0u), 0.0) + prims[k].blend + 0.01; var e = sdPrim(prims[k], p); if (op < 2u && prims[k].layer < 4u) { mixOn(k, p, h.d, e); } else { lap_ = 0.0; }
+    // rock and ice that lie on the shaped wall, or are cut into it, bear the same broad shape: so the two meet without a step
+    var keep = false; if (laid && op < 2u && prims[k].layer < 6u) { if (scene_rock(prims[k].mat, prims[k].par.y)) { keep = true; e += select(macR_, -macR_, op == 1u); } }
+    //CAST if (op == 2u && prims[k].mat == 9u && prims[k].par.y >= 10.0) { if (e < 0.0) { /* mud cracks only in mud; what grows on rock or was eaten out of it not on mud, gravel or fallen stones. Flowstone runs over anything */ let ck = u32(prims[k].par.y); if (win >= 0 && coatOn(ck, prims[max(win, 0)].mat)) { /* and it thins out towards where the other begins */ let far = covO_ >= 0 && !coatOn(ck, prims[max(covO_, 0)].mat); coverCoat(k, e, select(1.0, 1.0 - 2.0 * covB_, far)); } } more = covN_ > covL_; continue; } coverOn(k, h.d, e); more = covN_ > covL_;
     //CAST if (prims[k].kind == 19u && op == 0u) { castR_ = min(castR_, h.d); if (e < castD_) { castD_ = e; castK_ = k; } }
-    if (op == 0u) { if (e < h.d) { win = i32(k); based = false; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = false; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
+    if (op == 0u) { if (e < h.d) { win = i32(k); based = keep; } h.d = smin(h.d, e, prims[k].blend); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = keep; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { win = i32(k); } }
   //CAST if (h.d >= 0.5 && win >= 0) { if (covN_ > 0 || (prims[win].par.y >= 10.0 && prims[win].layer < 6u)) { h.d -= COVMOST; } }
-  if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); }
+  if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); winL_ = prims[win].layer; }
   return h;
 }
 fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < u.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); } } return h; }
-fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5 && !based) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
-fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let b = based; let l = local(h, p); return h.d + select(scene_macro(p, l), 0.0, b) - scene_micro(p, n, l); }
+fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5 && (!based || more)) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
+fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let b = based && !more; let l = local(h, p); return h.d + select(scene_macro(p, l), 0.0, b) - scene_micro(p, n, l); }
 fn gradc(p: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e) + vec3f(1e-9)); }
 fn gradf(p: vec3f, n: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * fine(p + k.xyy * e, n) + k.yyx * fine(p + k.yyx * e, n) + k.yxy * fine(p + k.yxy * e, n) + k.xxx * fine(p + k.xxx * e, n) + vec3f(1e-9)); }
 var<private> rs: vec3u;

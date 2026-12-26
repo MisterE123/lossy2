@@ -6,7 +6,7 @@ struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: 
 @group(1) @binding(3) var<storage, read_write> tl: array<u32>;
 @compute @workgroup_size(8, 8) fn tiles(@builtin(global_invocation_id) g: vec3u) {
   let sz = textureDimensions(ga); let nt = (sz + 7u) / 8u; if (any(g.xy >= nt)) { return; } let at = (g.x + g.y * nt.x) * 64u; var lo = vec3f(1e9); var hi = vec3f(-1e9);
-  for (var i = 0u; i < 64u; i++) { let c = g.xy * 8u + vec2u(i & 7u, i >> 3u); if (any(c >= sz)) { continue; } let w = textureLoad(ga, c, 0).w; if (w <= 0.004) { continue; } let r = textureLoad(gc, c, 0).w / w; if (r > vw.px.w * 1.02) { continue; }
+  for (var i = 0u; i < 64u; i++) { let c = g.xy * 8u + vec2u(i & 7u, i >> 3u); if (any(c >= sz)) { continue; } let w = textureLoad(ga, c, 0).w; if (w <= 0.004) { continue; } let r = textureLoad(gc, c, 0).w / w; if (r > max(vw.px.w, vw.fwd.w) * 1.02) { continue; }
     let q = (vec2f(c) + 0.5) * vw.px.xy * 2.0 - 1.0; let p = vw.eye.xyz + normalize(vw.fwd.xyz + vw.right.xyz * q.x * vw.right.w - vw.up.xyz * q.y * vw.up.w) * r; lo = min(lo, p); hi = max(hi, p); }
   tl[at] = 0xffffffffu; if (lo.x > 1e8) { tl[at] = 0u; return; } let mid = (lo + hi) * 0.5; let half = length(hi - lo) * 0.5; lo -= 0.11 + REACH_; hi += 0.11 + REACH_; let c = vec3i(floor((lo + hi) * 0.5 / CS)); let q0 = vec3f(c) * CS; if (any(lo < q0 - 1.4) || any(hi > q0 + CS + 1.4)) { return; }
   let l = c - fld.org.xyz; if (any(l < vec3i(0)) || any(l >= vec3i(fld.dim.xyz))) { return; } let cv = cellv[u32(l.x) + fld.dim.x * (u32(l.y) + fld.dim.y * u32(l.z))]; var n = 0u;
