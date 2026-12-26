@@ -19,3 +19,8 @@ impl Grid {
     }
     pub fn fullest(&self) -> u32 { self.cells[..(self.dim[0] * self.dim[1] * self.dim[2]) as usize].iter().map(|c| c[1]).max().unwrap_or(0) }
 }
+#[cfg(test)] mod tests { use super::*;
+    /// how long the lists are: AT=x,y,z FIND=seed
+    #[test] fn lengths() { let Ok(v) = std::env::var("AT") else { return }; let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); let p = vec3(q[0], q[1], q[2]); let s = std::env::var("FIND").map(|v| v.parse().unwrap()).unwrap_or(7u32); let a = Aabb { lo: p - 9.0, hi: p + 9.0 }; let all = crate::scenes::all(); let sc = all.iter().find(|s| s.id() == "caves").unwrap(); let pl = crate::trace::plan(&**sc, s, &a); println!("{} solids", pl.prims.len());
+        for (cs, m) in [(2.0f32, 1.5f32), (1.0, 0.5), (0.5, 0.5), (0.5, 0.35)] { let mut v = vec![]; let mut r = Rng::new(&[1]); let mut tries = 0; while v.len() < 300 && tries < 60000 { tries += 1; let x = p + vec3(r.range(-6.0, 6.0), r.range(-3.0, 3.0), r.range(-6.0, 6.0)); if crate::sdf::map(&pl.prims, sc.env().solid, x).0.abs() > 0.05 { continue; } let lo = (x / cs).floor() * cs - m; let hi = lo + cs + 2.0 * m; v.push(pl.prims.iter().filter(|k| k.lo.cmple(hi).all() && k.hi.cmpge(lo).all()).count()); } v.sort(); println!("cell {cs} margin {m}: list at a surface: least {} middle {} tenth longest {} longest {}", v[0], v[v.len() / 2], v[v.len() * 9 / 10], v[v.len() - 1]); } }
+}
