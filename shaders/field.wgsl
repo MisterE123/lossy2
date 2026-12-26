@@ -35,13 +35,19 @@ fn coat(k: u32, p: vec3f) -> f32 { return length(unrot(p - prims[k].pos, prims[k
 var<private> mixI_: f32 = 0.0; var<private> mixA_: f32 = 1.0; var<private> macR_: f32 = 0.0; var<private> laid: bool = false; var<private> more: bool = false; var<private> winL_: u32 = 0u;
 // the edge of ice against rock does not keep to where the two hollows meet: in warm years it drew back, in cold ones it lapped over
 var<private> lap_: f32 = 0.0;
+// the floors that floods run over (par.w under -9.5, floods() in caverns_new.rs). flr_.x: how high over them, flr_.y: the same, but more where stones have to stay under the ground. flw_: how strong the water, whether it runs in a bed, by how much each counted. flk_: whose solid
+var<private> flr_: vec2f; var<private> flw_: vec3f; var<private> flk_: u32;
+fn floorOn(k: u32, d: f32, e: f32) { let on = prims[k].par.w <= -9.5; if (prims[k].op == 0u) { if (!on) { return; } if (e < flr_.y) { flk_ = k; } flr_ = min(flr_, vec2f(e)); }
+  else { /* what is dug out later took the stones with it */ flr_ = max(flr_, vec2f(-e, 0.25 - e)); if (!on) { return; } /* on the bottom of a stream's bed there are stones, on its rim none */ let g = max(d, -e); let s = g + 0.25 * (1.0 - smoothstep(0.0, 0.18, -e - d)); if (s < flr_.y) { flk_ = k; } flr_ = min(flr_, vec2f(g, s)); }
+  let w = max(0.5 - abs(e), 0.0); let f = -10.0 - prims[k].par.w; flw_ += w * w * vec3f(fract(f), select(0.0, 1.0, f >= 1.99), 1.0); }
+fn strewnOn(p: vec3f, d: f32) -> f32 { if (flr_.y > 0.55 || flw_.z <= 0.0) { return flr_.y - 0.24; } return strewn(p, flr_.y - clamp(flr_.x - d, 0.0, 0.0625), flw_.x / flw_.z, flw_.y / flw_.z); }
 fn mixOn(k: u32, p: vec3f, d: f32, e: f32) { let o = select(d - e, -e - d, prims[k].op == 1u); lap_ = 0.0; if (o <= -1.10) { return; } let ice = prims[k].mat == 27u;
   if (ice != (mixI_ > 0.5) && o < 1.10 && d > -1.0) { lap_ = select(-1.0, 1.0, ice) * clamp(1.7 * gn(p * 0.75 + 5.0) + 0.8 * gn(p * 2.3 + 9.0), -0.80, 0.80); }
   mixI_ = mix(mixI_, select(0.0, 1.0, ice), smoothstep(-0.30, 0.30, o + lap_)); if (o <= -0.30) { return; } let t = smoothstep(-0.30, 0.30, o); let i = ice || prims[k].mat == 26u; mixA_ = mix(mixA_, select(1.0, 1.0 - 0.7 * clamp(prims[k].par.w, 0.0, 1.0), i), t); }
 fn map(p: vec3f) -> Hit {
-  based = false; var grown = false; var lay_ = 0u; mixI_ = 0.0; mixA_ = 1.0; laid = false; more = false;
+  based = false; flr_ = vec2f(1e3); flw_ = vec3f(0.0); stwS_ = 0u; var grown = false; var lay_ = 0u; mixI_ = 0.0; mixA_ = 1.0; laid = false; more = false;
   //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0; covL_ = 0;
-  var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1;
+  var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1; var strew = false;
   var cv = vec2u(0u, u32(max(nn, 0))); if (nn < 0) { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; } cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
   // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
   for (var i = 0u; i <= cv.y; i++) { let end = i == cv.y; var k = 0u; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }
@@ -50,9 +56,10 @@ fn map(p: vec3f) -> Hit {
       if (!end) { if (first || !old) { laid = true; macR_ = m; } if (old) { more = false; }
       //CAST if (first || !old) { macR_ = covR_; } if (old) { covL_ = covN_; }
       } if (old) { based = true; } } if (end || up >= 4u) { grown = true; }
+    if (!strew && (end || up >= 6u)) { strew = true; if (h.d > -0.6 && flr_.y < 2.0) { let e = strewnOn(p, h.d); if (e < h.d) { h.d = e; win = i32(flk_); based = false; } else { stwS_ = 0u; } } }
     lay_ = max(lay_, up); if (end) { break; } let op = prims[k].op; let bd = length(max(max(prims[k].lo - p, p - prims[k].hi), vec3f(0.0))); // its box is this far away: can it still matter?
     if (bd > 1.5) { continue; } if (bd > 0.0 && ((op == 0u && bd > h.d + 0.35) || (op == 1u && 0.35 - bd < h.d) || op == 2u)) { continue; }
-    soFar_ = max(select(-h.d, h.d, op == 0u), 0.0) + prims[k].blend + 0.01; var e = sdPrim(prims[k], p); if (op < 2u && prims[k].layer < 4u) { mixOn(k, p, h.d, e); } else { lap_ = 0.0; }
+    soFar_ = max(select(-h.d, h.d, op == 0u), 0.0) + prims[k].blend + 0.01; var e = sdPrim(prims[k], p); if (op < 2u && prims[k].layer < 4u) { mixOn(k, p, h.d, e); } else { lap_ = 0.0; if (op < 2u && prims[k].layer < 6u && (flr_.y < 1e2 || prims[k].par.w <= -9.5)) { floorOn(k, h.d, e); } }
     // rock and ice that lie on the shaped wall, or are cut into it, bear the same broad shape: so the two meet without a step
     var keep = false; if (laid && op < 2u && prims[k].layer < 6u) { if (scene_rock(prims[k].mat, prims[k].par.y)) { keep = true; e += select(macR_, -macR_, op == 1u); /* what covers the old wall does not end along the rim of a cut but in tongues and bays */ if (op == 1u && prims[k].layer == 5u && abs(e + h.d) < 0.32 && abs(h.d) < 0.32) { lap_ = 0.30 * gn(p * 2.9 + 31.0) + 0.12 * gn(p * 8.3 + 5.0); } } }
     //CAST if (op == 2u && prims[k].mat == 9u && prims[k].par.y >= 10.0) { if (e < 0.0) { /* mud cracks only in mud; what grows on rock or was eaten out of it not on mud, gravel or fallen stones. Flowstone runs over anything */ let ck = u32(prims[k].par.y); if (win >= 0 && coatOn(ck, prims[max(win, 0)].mat)) { /* and it thins out towards where the other begins */ let far = covO_ >= 0 && !coatOn(ck, prims[max(covO_, 0)].mat); coverCoat(k, p, select(1.0, 1.0 - 2.0 * covB_, far)); } } more = covN_ > covL_; continue; } coverOn(k, h.d, e); more = covN_ > covL_;
@@ -62,7 +69,7 @@ fn map(p: vec3f) -> Hit {
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); winL_ = prims[win].layer; }
   return h;
 }
-fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); if (prims[k].kind == 0u && prims[k].par.z < 0.0) { /* the board that is here */ if (boardD(prims[k], h.lp) < 0.1) { h.lp = brdL_; h.dim = brdZ_; h.tag.x = brdI_; } } if (prims[k].kind == 1u && prims[k].par.z < -9.0) { /* a pile of blocks: the look goes by the one that is here */ let d = stackD(prims[k], p, h.lp); if (stkS_ != 0u) { h.lp = stkL_; h.dim = stkZ_; h.seed = stkS_; h.tag.y = stkZ_.x; } } } } return h; }
+fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < fld.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); if (prims[k].kind == 0u && prims[k].par.z < 0.0) { /* the board that is here */ if (boardD(prims[k], h.lp) < 0.1) { h.lp = brdL_; h.dim = brdZ_; h.tag.x = brdI_; } } if (prims[k].kind == 1u && prims[k].par.z < -9.0) { /* a pile of blocks: the look goes by the one that is here */ let d = stackD(prims[k], p, h.lp); if (stkS_ != 0u) { h.lp = stkL_; h.dim = stkZ_; h.seed = stkS_; h.tag.y = stkZ_.x; } } if (prims[k].kind == 1u && prims[k].par.z < 0.0 && prims[k].par.z > -9.0 && prims[k].round > 0.0) { /* how much of a pile lies under mud here */ h.dim.x = -1.0 - pileSilt(prims[k], h.lp.xz, pileH(prims[k], h.lp.xz), lump(p)).x; } } if (stwS_ != 0u && prims[k].par.w <= -9.5) { /* one of the stones on the floor */ h.lp = stwL_ + p - stwP_; h.dim = stwZ_; h.seed = stwS_; h.tag = vec2f(1.0, -20.0); } } return h; }
 fn dist(p: vec3f) -> f32 { return map(p).d; }
 fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); return h.d - scene_micro(p, n, local(h, p)); }
 // one call in a loop, not four: the driver copies the whole scene to every place it is called from

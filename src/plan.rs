@@ -76,7 +76,7 @@ impl Prim {
         let (mut c, mut h) = (Vec3::ZERO, self.size);
         if self.kind == Kind::Box as u32 && self.par.z < 0.0 { h += vec3(0.02, 0.014, 0.022); }
         if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }
-        if self.kind == Kind::Ellipsoid as u32 && self.par.z < 0.0 { let up = if self.par.z < -9.0 { (-self.par.z - 10.0) * 0.85 } else { -self.par.z * 1.4 }; h = vec3(h.x * 1.6, h.y * 1.15 + up, h.z * 1.6); }
+        if self.kind == Kind::Ellipsoid as u32 && self.par.z < 0.0 { let up = if self.par.z < -9.0 { (-self.par.z - 10.0) * 0.85 } else { -self.par.z * 1.4 + 0.5 * self.round * (h.y - self.par.x) }; h = vec3(h.x * 1.6, h.y * 1.15 + up, h.z * 1.6); }
         if self.kind == Kind::Cylinder as u32 { h += vec3(1.0, 0.0, 1.0) * self.par.z * 2.4; }
         if self.kind == Kind::Vault as u32 { c = vec3(0.0, self.size.y * 0.5, 0.0); h = vec3(self.size.x, self.size.y * 0.5, self.size.z); }
         if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }
