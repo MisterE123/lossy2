@@ -120,7 +120,7 @@ static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 impl Scene for Caverns {
     fn ground(&self, m: u32, p: Vec3) -> Ground { match m { MUD => Ground::Silt, COBBLE => Ground::Gravel, SAND => Ground::WetSand, BLOCK | RUBBLE => Ground::Rubble, DRIP | CURTAIN | FLOW | FALL | BOOTS => Ground::WetRock, IRON | LENS | PIPE | ENAM => Ground::Plate, CONC => { let s = LAST.load(std::sync::atomic::Ordering::Relaxed); match section(s, p).map_or(0, deck_of) { 1 => Ground::Wood, 2 => Ground::Grating, 3 => Ground::Gravel, _ => Ground::Concrete } } WOOD => Ground::Wood, ROPE => Ground::Cloth, _ => Ground::WetRock } }
     fn id(&self) -> &'static str { "caverns" } fn title(&self) -> &'static str { "The Caverns" } fn shader(&self) -> &'static str { "caverns.wgsl" }
-    fn env(&self) -> Env { Env { ambient: 0.0006, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.0025, torch: vec3(1.0, 0.94, 0.85), torch_power: 16.0, ..Env::default() } }
+    fn env(&self) -> Env { Env { ambient: 0.0006, fog: vec3(0.95, 0.97, 1.0), fog_density: 0.0025, torch: vec3(1.0, 0.94, 0.85), torch_power: 16.0, mist: true, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let v = start(seed); (v.1, v.2) }
     fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { find_spots(seed) }
     fn called(&self, m: u32) -> String { stuff(m).into() }

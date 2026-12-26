@@ -1,4 +1,4 @@
-struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f, haze: vec4f, /* the last picture: its eye (w: it can be used), right, up, forward (w: the solids have new numbers since) */ le: vec4f, lr: vec4f, lu: vec4f, lf: vec4f, /* forward without the small shift of this picture; w: for looking at, what was remembered */ f0: vec4f, /* whose turn it is to be traced anew (-1: all), the shift in pixels, of how many turns */ turn: vec4f }
+struct View { vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f, misc: vec4f, fog: vec4f, haze: vec4f, /* the last picture: its eye (w: it can be used), right, up, forward (w: the solids have new numbers since) */ le: vec4f, lr: vec4f, lu: vec4f, lf: vec4f, /* forward without the small shift of this picture; w: for looking at, what was remembered */ f0: vec4f, /* whose turn it is to be traced anew (-1: all), the shift in pixels, of how many turns */ turn: vec4f, /* the map of the mist: where it begins in idx + 1 (0: there is none), cells along x and z, how far the flood has risen; its corner, how many layers it has */ mist: vec4f, mist2: vec4f }
 struct Bounce { p: vec4f, n: vec4f, c: vec4f }
 @group(1) @binding(0) var<uniform> vw: View;
 @group(1) @binding(1) var ga: texture_2d<f32>;
@@ -200,6 +200,39 @@ fn thrown(s: Px, v: vec3f, j: vec3f) -> vec3f { if (wu.org.w == 0 || wu.net.w < 
   let near = max(s.metal, 0.0); return ggx(s.n, v, l, s.alb, s.rough, near, 0.004) * vw.torch.rgb * E * on * netOf(w, s.p.y - y, 0, 4, vec4f(0.25, 0.8, 2.0, 5.0)) * lit(W, vec3f(0.0, 1.0, 0.0), 0.03, j.xy, 4) * sees; }
 // how far behind what the picture shows a place in space lies (x; -2: not in the picture, -1: nothing known there), and where in the picture it is
 fn mirrored(q: vec3f) -> vec3f { let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) { return vec3f(-2.0, 0.0, 0.0); } let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { return vec3f(-2.0, 0.0, 0.0); } let zw = textureLoad(ga, vec2i(uv), 0).w; if (zw <= 0.004) { return vec3f(-1.0, uv); } return vec3f(distance(q, vw.eye.xyz) - textureLoad(gc, vec2i(uv), 0).w / zw, uv); }
+// ---- mist (src/mist.rs says where, and why there)
+// one cell of its map, layer l
+fn mistCell(c: vec2i, l: i32) -> u32 { let n = vec2i(vw.mist.yz); if (any(c < vec2i(0)) || any(c >= n)) { return 0u; } return idx[u32(vw.mist.x) - 1u + u32(c.x + n.x * (c.y + n.y * l))]; }
+var<private> airs_: vec2f; // how the air goes there (m/s)
+// how much hangs at p, before it is torn into wisps
+fn mistAt(p: vec3f) -> f32 { let q = p.xz - vw.mist2.xz - 0.5; let c = vec2i(floor(q)); let f = q - floor(q); var a = 0.0; var g = vec2f(0.0);
+  let m8 = i32(vw.mist2.w) * 4; for (var i = 0; i < m8; i++) { let o = vec2i(i & 1, (i >> 1u) & 1); let e = mistCell(c + o, i >> 2u); if (e == 0u) { continue; } let h = p.y - vw.mist2.y - vw.mist.w - f32(e & 0x3fffu) * 0.005; let H = (f32((e >> 20u) & 15u) * 0.2 + 0.2) * (1.0 + 0.35 * vw.mist.w); let w = mix(1.0 - f, f, vec2f(o)); let u = max(h, 0.0) / H; let m = w.x * w.y * f32((e >> 14u) & 63u) / 63.0 * exp(-u * u) * smoothstep(2.1, 1.3, u) * smoothstep(-0.9, -0.3, h); a += m; g += m * (vec2f(f32((e >> 24u) & 15u), f32(e >> 28u)) * 0.04 - 0.28); }
+  airs_ = g / max(a, 1e-4); return a * (1.0 + 0.2 * vw.mist.w); }
+// does the lamp see this place in the air? One look at its shadow picture
+fn airlit(p: vec3f) -> f32 { let k = vw.tvp * vec4f(p, 1.0); if (k.w <= 0.02) { return 1.0; } let q = k.xy / k.w; if (any(abs(q) > vec2f(0.995))) { return 1.0; } let t = vec2i((q * vec2f(0.5, -0.5) + 0.5) * vec2f(textureDimensions(shad))); return smoothstep(-0.10, 0.02, 0.05 / max(textureLoad(shad, t, 0), 1e-5) - k.w); }
+// drops throw light mostly onward, and a little of it right back
+fn onward(c: f32) -> f32 { return 0.045 + 0.55 * exp(9.0 * (c - 1.0)); }
+// what the standing lamps would give a place if nothing stood between; d: way of looking (0: from all sides alike)
+fn lampAir(p: vec3f, d: vec3f) -> vec3f { var L = vec3f(0.0); let near = lampsAt(p); let any_ = dot(d, d) > 0.5; for (var i = 0u; i < min(near.y, 10u); i++) { let q = lights[idx[near.x + i]]; if (q.kind == 3u) { continue; } let w = q.pos - p; let r = length(w); if (r > q.reach) { continue; } let l = w / r; var s = smoothstep(q.reach, q.reach * 0.7, r) / (4.0 * PI * (r * r + q.radius * q.radius + 0.02)); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } L += q.color * s * select(1.0, onward(dot(l, d)), any_); } return L; }
+// The mist between the eye and what it sees at `far`: the light it throws this way, and (w) how much of what lies behind still comes through
+fn misty(c: vec2i, d: vec3f, far: f32, s: Px, j0: vec3f) -> vec4f {
+  let none = vec4f(0.0, 0.0, 0.0, 1.0); if (vw.mist.x < 0.5 || vw.haze.w > 0.0) { return none; } let T = min(far, 26.0);
+  // is there any along this way, and between which heights?
+  var lo = 1e9; var hi = -1e9; let y0 = min(vw.eye.y, vw.eye.y + d.y * T); let y1 = max(vw.eye.y, vw.eye.y + d.y * T); for (var i = 0; i < 9; i++) { let u = f32(i) / 8.0; let q = vec2i(floor(vw.eye.xz + d.xz * T * u * mix(u, 1.0, 0.5) - vw.mist2.xz)); for (var l = 0; l < i32(vw.mist2.w); l++) { let e = mistCell(q, l); if (e == 0u) { continue; } let y = vw.mist2.y + vw.mist.w + f32(e & 0x3fffu) * 0.005; let H = (f32((e >> 20u) & 15u) * 0.2 + 0.2) * (1.0 + 0.35 * vw.mist.w) * 2.1; if (y - 0.9 > y1 || y + H < y0) { continue; } lo = min(lo, y - 0.9); hi = max(hi, y + H); } } if (hi < lo) { return none; }
+  var t0 = 0.0; var t1 = T; if (abs(d.y) > 1e-4) { let a = (lo - vw.eye.y) / d.y; let b = (hi - vw.eye.y) / d.y; t0 = max(t0, min(a, b)); t1 = min(t1, max(a, b)); } if (t1 <= t0) { return none; }
+  // more steps where the lamp is near. Neighbouring pixels take theirs at places that complete each other: that leaves far less grain than plain chance
+  var j = j0; j.z = fract(52.9829189 * fract(dot(vec2f(c), vec2f(0.06711056, 0.00583715))) + vw.misc.x * 0.618034);
+  let w = vw.tpos.xyz - vw.eye.xyz; let tc = dot(w, d); let D = max(length(w - d * tc), 2.2); let a0 = atan((t0 - tc) / D); let a1 = atan((t1 - tc) / D); let N = 6; var A = vec3f(0.0); var B = vec3f(0.0); var tau = 0.0; let T0 = vw.misc.w; let lamps = vw.misc.y > 0.5;
+  for (var i = 0; i < N; i++) { let th = mix(a0, a1, (f32(i) + j.z) / f32(N)); let x = tan(th); let t = tc + D * x; let dt = D * (1.0 + x * x) * (a1 - a0) / f32(N); let p = vw.eye.xyz + d * t;
+    let a = mistAt(p); if (a < 0.004) { continue; }
+    /* wisps go with the air; two drifts take turns, so that none is drawn out for ever */ let h0 = fract(T0 / 14.0); let h1 = fract(T0 / 14.0 + 0.5); let v = vec3f(airs_.x, 0.012, airs_.y) * 14.0; let q = vec3f(1.0, 1.9, 1.0); let e = T0 * 0.05; let qa = (p - v * (h0 - 0.5)) * q; let qb = (p - v * (h1 - 0.5)) * q + 5.7; let n = mix(gn(qa + vec3f(0.0, e, 0.0)), gn(qb + vec3f(0.0, e, 0.0)), abs(h0 * 2.0 - 1.0)) * 1.15 + 0.45 * gn(p * vec3f(2.6, 4.7, 2.6) - vec3f(0.07, 0.10, 0.05) * T0);
+    let k = 0.13 * a * smoothstep(-0.25, 0.75, n); let through = exp(-tau - 0.5 * k * dt); tau += k * dt; let g = k * dt * through;
+    if (vw.torch.w > 0.0) { let l = torchAt(p); if (l.w > 1e-4) { A += vw.torch.rgb * (g * l.w * onward(dot(l.xyz, d)) * airlit(p)); } } if (lamps) { B += g * lampAir(p, d); } }
+  if (tau <= 0.0) { return none; }
+  // Lamps shine through no rock: how much of their light comes to what lies round this pixel says how much comes to the air before it. What the rock throws back lights the air as well
+  var E = vec3f(0.0); var m = 0.0; let sz = vec2i(textureDimensions(ga)) - 1; for (var i = 0; i < 4; i++) { let a = (f32(i) + j.x) * 2.399963; let o = clamp(c + vec2i(vec2f(cos(a), sin(a)) * sqrt((f32(i) + j.y) / 4.0) * 0.045 * f32(sz.y)), vec2i(0), sz); let z = textureLoad(ga, o, 0).w; if (z > 0.004) { E += textureLoad(gc, o, 0).rgb / z; m += 1.0; } } E /= max(m, 1.0);
+  if (B.x + B.y + B.z > 0.0) { let full = lum(lampAir(s.p, vec3f(0.0))); A += B * select(1.0, sat(lum(E) * 2.5 / max(full, 1e-5)), s.ok && full > 1e-4); }
+  return vec4f(A + E / (4.0 * PI) * (1.0 - exp(-tau)), exp(-tau)); }
 @fragment fn fs(@builtin(position) fp: vec4f) -> @location(0) vec4f {
   EYE = vw.eye.xyz; let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
   var none = !s.ok; let T0 = vw.misc.w; 
@@ -253,6 +286,7 @@ fn mirrored(q: vec3f) -> vec3f { let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) 
   if ((!none || wi >= 0) && max(vw.haze.x, max(vw.haze.y, vw.haze.z)) > 0.0) { let k = exp(-vw.fog.w * select(wt, far, wi < 0)); L = L * k + scene_haze(d) * (1.0 - k); }
   // the eye is under water: colour goes with the way the light has come, there and back; silt shines in the beam
   if (vw.haze.w > 0.0) { let way = min(far, 40.0); L *= exp(-((1.0 - vw.fog.rgb) * 1.6 + 0.25) * vw.haze.w * way * 1.6); }
+  { let m = misty(c, d, select(far, 60.0, none && wi < 0), s, j); L = L * m.w + m.rgb; }
   // dust hanging in the beam
   let fd = vw.fog.w; if (fd > 0.0) { let T = min(far, 22.0); var A = vec3f(0.0); let N = 14; for (var i = 0; i < N; i++) { let u0 = (f32(i) + j.z) / f32(N); let t = T * u0 * u0; let dt = T * (2.0 * u0 / f32(N) + 0.004); let p = vw.eye.xyz + d * t; let k = torchAt(p); A += vw.torch.rgb * min(k.w, 5.0) * lit(p, vec3f(0.0), 0.05, j.xy, 1) * dt * 0.016; } L = L * select(exp(-fd * far), 1.0, none || vw.haze.x + vw.haze.y + vw.haze.z > 0.0) + A * vw.fog.rgb * fd; }
   // for looking at (MEMO=2): green what was remembered, red what was traced, bluish where no surface was met

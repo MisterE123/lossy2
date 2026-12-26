@@ -5,8 +5,9 @@ use crate::plan::*; pub use crate::sound::Ground;
     pub sky: Vec3, pub ambient: f32, /// dust: colour, density per metre
     pub fog: Vec3, pub fog_density: f32, /// hand torch: colour, strength (12 is a good LED torch)
     pub torch: Vec3, pub torch_power: f32, /// light the air itself holds (fog by day): what distance fades into. 0 = dark air. scene_haze(d) may vary it with direction
-    pub haze: Vec3 }
-impl Default for Env { fn default() -> Self { Env { solid: true, sky: Vec3::ZERO, ambient: 0.002, fog: vec3(0.9, 0.93, 1.0), fog_density: 0.008, torch: vec3(1.0, 0.93, 0.82), torch_power: 14.0, haze: Vec3::ZERO } } }
+    pub haze: Vec3, /// does mist hang over its water (mist.rs)?
+    pub mist: bool }
+impl Default for Env { fn default() -> Self { Env { solid: true, sky: Vec3::ZERO, ambient: 0.002, fog: vec3(0.9, 0.93, 1.0), fog_density: 0.008, torch: vec3(1.0, 0.93, 0.82), torch_power: 14.0, haze: Vec3::ZERO, mist: false } } }
 pub type Seek = Box<dyn FnMut(&dyn Fn() -> bool) -> Option<(String, Vec3, f32, f32)> + Send>;
 /// a flood is on its way: from now on the plan says where it will reach. Working that out takes longer than all other water, so it is not done before
 pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
