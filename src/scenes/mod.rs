@@ -8,6 +8,8 @@ use crate::plan::*; pub use crate::sound::Ground;
     pub haze: Vec3 }
 impl Default for Env { fn default() -> Self { Env { solid: true, sky: Vec3::ZERO, ambient: 0.002, fog: vec3(0.9, 0.93, 1.0), fog_density: 0.008, torch: vec3(1.0, 0.93, 0.82), torch_power: 14.0, haze: Vec3::ZERO } } }
 pub type Seek = Box<dyn FnMut(&dyn Fn() -> bool) -> Option<(String, Vec3, f32, f32)> + Send>;
+/// a flood is on its way: from now on the plan says where it will reach. Working that out takes longer than all other water, so it is not done before
+pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// surveys run beside the game: with few hands, so that the game keeps its pace
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {

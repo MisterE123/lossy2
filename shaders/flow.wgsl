@@ -1,0 +1,52 @@
+// Water that really flows: shallow water in a square of cells round the walker. What the plan knows (how high the water stands or runs) is its rest; from there slope, ground, stones and legs move it.
+@group(1) @binding(0) var<uniform> wu: Wu;
+@group(1) @binding(1) var<storage, read_write> wsa: array<vec4f>;
+@group(1) @binding(2) var<storage, read_write> wsb: array<vec4f>;
+@group(1) @binding(3) var<storage, read_write> wbd: array<vec4f>;
+@group(1) @binding(4) var<storage, read_write> wcs: array<atomic<u32>>;
+@group(1) @binding(5) var<storage, read_write> wtell: array<vec4f, 2>;
+fn cellOf(g: vec3u) -> vec2i { return wu.org.xy + ((vec2i(g.xy) - wu.org.xy) & vec2i(WN - 1)); }
+// which water is meant over a place: the one nearest to the walker's height. y: 1 if there is one
+fn restAt(q: vec2f) -> vec2f { var best = 1e9; var o = vec2f(0.0); for (var i = 0u; i < fld.cnt.z; i++) { let w = waters[i]; if (w.flow > 1.0) { continue; } let c = wetCell(w, q); if ((c & 0xffffu) == 0u) { continue; } var l = w.level; if ((w.mask.w & 0xffffu) > 0u) { l += wetUp(w, q); } let s = abs(l - wu.at.x) + select(0.3, 0.0, wetIn(c)); if (s < best) { best = s; o = vec2f(l, 1.0); } } if (best > 14.0) { return vec2f(0.0); } return o; }
+// the ground under the water: new cells at once, the others in turn, for the world round them may have changed
+@compute @workgroup_size(8, 8) fn ground(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let old = wbd[k]; let same = bitcast<u32>(old.z) == wvKey(c); if (same && ((g.y + g.x * 7u + u32(wu.org.z)) & 15u) != 0u) { return; }
+  let q = (vec2f(c) + 0.5) * WD; let r = restAt(q); if (!same || r.y != old.w || abs(r.x - old.y) > 0.05) { wsa[k] = vec4f(0.0); } else { /* it rises or falls: the water itself has to follow */ wsa[k].x -= r.x - old.y; } var b = vec4f(0.0, r.x, bitcast<f32>(wvKey(c)), r.y);
+  if (r.y > 0.5) { var p = vec3f(q.x, r.x, q.y); nn = -1; let d = dist(p); var y = r.x; if (d < 0.0) { b.x = r.x + 9.0; for (var i = 0; i < 8; i++) { y += 0.05; if (dist(vec3f(q.x, y, q.y)) > 0.0) { b.x = y; break; } } } else { var s = d; for (var i = 0; i < 22; i++) { if (s < 0.004 || r.x - y > 3.0) { break; } y -= max(s, 0.006); s = dist(vec3f(q.x, y, q.y)); } b.x = y; } } wbd[k] = b; }
+struct Pot { s: f32, b: f32, r: f32, ok: bool }
+fn flowA(c: vec2i) -> Pot { let b = wvBed(c); if (b.w < 0.5) { return Pot(0.0, 0.0, 0.0, false); } return Pot(b.y + wsa[wvAt(c)].x, b.x, b.y, true); }
+fn flowB(c: vec2i) -> Pot { let b = wvBed(c); if (b.w < 0.5) { return Pot(0.0, 0.0, 0.0, false); } return Pot(b.y + wsb[wvAt(c)].x, b.x, b.y, true); }
+fn flowOld(c: vec2i) -> vec4f { let b = wvBed(c); if (b.w < 0.5) { return vec4f(0.0); } return wsa[wvAt(c)]; }
+// what the water carried here a moment ago (p in cells, counted from the place where that value sits)
+fn flowBack(p: vec2f) -> vec4f { let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(flowOld(c), flowOld(c + vec2i(1, 0)), f.x), mix(flowOld(c + vec2i(0, 1)), flowOld(c + vec2i(1, 1)), f.x), f.y); }
+fn flowDrag(v: vec2f, h: f32) -> f32 { return 1.0 / (1.0 + wu.at.y * 9.8 * 0.0016 * length(v) / pow(max(h, 0.02), 1.333)); }
+fn flowLegs(q: vec2f) -> f32 { if (wu.bvel.w < 0.5) { return 0.0; } return 1.0 - smoothstep(wu.body.w * 0.55, wu.body.w * 1.35, distance(q, wu.body.xz)); }
+// how fast it goes: carried on, pulled down the slope, held back by the ground, pushed by legs
+@compute @workgroup_size(8, 8) fn shove(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let me = flowA(c); if (!me.ok) { wsb[k] = vec4f(0.0); return; } let o = wsa[k]; let dt = wu.at.y; let G = 9.8 * dt / WD; let ex = vec2i(1, 0); let ez = vec2i(0, 1); let e = flowA(c + ex); let s = flowA(c + ez); let p = vec2f(c); var u = 0.0; var v = 0.0; let w = o; let vW = flowOld(c - ez); let uN = flowOld(c - ex);
+  if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > 0.004) { let a = flowOld(c + ex); let vv = vec2f(o.y, 0.25 * (o.z + a.z + vW.z + flowOld(c + ex - ez).z)); u = flowBack(p - vv * dt / WD).y - G * clamp(e.s - me.s, -0.05, 0.05); let q = (p + vec2f(1.0, 0.5)) * WD; u = mix(u * flowDrag(vv, h), wu.bvel.x, flowLegs(q)); } }
+  if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > 0.004) { let a = flowOld(c + ez); let vv = vec2f(0.25 * (o.y + a.y + uN.y + flowOld(c + ez - ex).y), o.z); v = flowBack(p - vv * dt / WD).z - G * clamp(s.s - me.s, -0.05, 0.05); let q = (p + vec2f(0.5, 1.0)) * WD; v = mix(v * flowDrag(vv, h), wu.bvel.z, flowLegs(q)); } }
+  // froth: where it falls over itself, faster than its own waves can run, or is thrown together
+  let mv = vec2f(o.y + uN.y, o.z + vW.z) * 0.5; let deep = max(me.s - me.b, 0.0); let sp = length(mv); let F = sp / sqrt(9.8 * max(deep, 0.01)); let into = max(uN.y - o.y + vW.z - o.z, 0.0); var f = flowBack(p - mv * dt / WD).w; f *= exp(-dt * 1.1); f += dt * (smoothstep(1.2, 2.2, F) * smoothstep(0.8, 1.8, sp) * 1.6 + smoothstep(0.10, 0.45, into) * smoothstep(0.7, 1.6, sp) * 2.5) * smoothstep(0.01, 0.04, deep);
+  wsb[k] = vec4f(o.x, clamp(u, -3.2, 3.2), clamp(v, -3.2, 3.2), clamp(f, 0.0, 1.0)); }
+// how high it stands then: what came in less what went out
+fn flowOver(a: Pot, b: Pot, v: f32) -> f32 { let l = max(a.b, b.b); return clamp(select(b.s, a.s, v > 0.0) - l, 0.0, 2.5) * v; }
+@compute @workgroup_size(8, 8) fn heave(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let me = flowB(c); if (!me.ok) { wsa[k] = vec4f(0.0); return; } var o = wsb[k]; let ex = vec2i(1, 0); let ez = vec2i(0, 1); let n = array<Pot, 4>(flowB(c + ex), flowB(c - ex), flowB(c + ez), flowB(c - ez)); var sum = 0.0; var high = 0.0; var many = 0.0; var fall = 0.0;
+  for (var i = 0; i < 4; i++) { if (n[i].ok) { fall += abs(n[i].r - me.r); if (n[i].s > n[i].b + 0.003) { sum += n[i].s - n[i].r; high += n[i].s; many += 1.0; } } }
+  if (me.s <= me.b + 0.002) { /* the water beside it has risen over this ground */ if (many > 0.0 && high / many > me.b + 0.008) { o.x = high / many - me.r; o.y *= 0.9; o.z *= 0.9; wsa[k] = o; return; } /* dry: it takes the height of the water beside it, so that the surface runs into the rock without a step */ if (many > 0.0) { o.x = mix(o.x, sum / many, 0.5); } else { o.x *= 0.98; } o.x = min(o.x, me.b - me.r - 0.003); o.y *= 0.9; o.z *= 0.9; wsa[k] = o; return; }
+  var d = 0.0; if (n[0].ok) { d += flowOver(me, n[0], o.y); } if (n[1].ok) { d -= flowOver(n[1], me, wsb[wvAt(c - ex)].y); } if (n[2].ok) { d += flowOver(me, n[2], o.z); } if (n[3].ok) { d -= flowOver(n[3], me, wsb[wvAt(c - ez)].z); }
+  // springs and seeps keep a stream at its height; a pool only comes slowly to rest
+  let back = max(mix(0.10, 1.4, smoothstep(0.0004, 0.004, fall)), 0.8 * smoothstep(0.8, 3.0, me.s - me.b)); /* a deep lake has more behind it than this square knows of */ let edge = vec2f(min(c - wu.org.xy, wu.org.xy + WN - 1 - c)); let rim = 1.0 - smoothstep(2.0, 14.0, min(edge.x, edge.y)); o.x = (o.x - wu.at.y / WD * d) * exp(-wu.at.y * (back + rim * 10.0)); o.y *= 1.0 - rim * 0.05 * step(fall, 0.0004); o.z *= 1.0 - rim * 0.05 * step(fall, 0.0004);
+  // a body that comes down into it pushes it aside
+  o.x -= flowLegs((vec2f(c) + 0.5) * WD) * min(wu.bvel.y, 0.0) * wu.at.y * 0.35; o.x = clamp(o.x, -0.4, 0.4); if (many < 1.0) { o.x *= 0.9; } wsa[k] = o; }
+// what the walker feels of it: height, speed, depth
+// The water beside the walker. How high: close by. How it moves: from a ring further out and never from behind them, for what follows a wader is their own wake, and that carries nobody.
+@compute @workgroup_size(1) fn report() { var o = vec4f(0.0); var w = 0.0; var m = vec2f(0.0); var n = 0.0; let c0 = vec2i(floor(wu.body.xz / WD)); let go = wu.bvel.xz; let run = length(go);
+  for (var j = -14; j <= 14; j++) { for (var i = -14; i <= 14; i++) { let r = vec2f(f32(i), f32(j)); let l = length(r); if (l < 2.0 || l > 14.3 || (l > 4.3 && l < 8.5)) { continue; } let c = c0 + vec2i(i, j); let a = flowA(c); if (!a.ok || a.s < a.b + 0.01) { continue; } let s = wsa[wvAt(c)]; if (l < 4.4) { o += vec4f(a.s, 0.0, 0.0, a.s - a.b); w += 1.0; } else if (run < 0.15 || dot(r / l, go / run) > -0.3) { m += s.yz; n += 1.0; } } }
+  o = o / max(w, 1.0); m = m / max(n, 1.0) * smoothstep(8.0, 40.0, n); wtell[0] = vec4f(o.x, m, o.w); wtell[1] = vec4f(w, wu.body.xyz); }
+// ---- light gathered by the waves
+// For each place of the surface: where does the lamp's light go that is mirrored there, and where the light that goes down into the water? Each kind is caught at some heights over the surface, or depths under it, and put down at that place of the surface through which it would have come there had the water been smooth. So one looks it up by a simple mirror, and what lies there says how much brighter or darker it is than under smooth water.
+const HIGH = array<f32, 7>(0.25, 0.8, 2.0, 5.0, 0.12, 0.45, 1.5);
+@compute @workgroup_size(8, 8) fn netwipe(@builtin(global_invocation_id) g: vec3u) { for (var l = 0u; l < u32(CL); l++) { atomicStore(&wcs[g.x + u32(CN) * (g.y + u32(CN) * l)], 0u); } }
+fn netput(l: i32, q: vec2f, w: f32) { let p = (q - wu.net.xy) / wu.net.z - 0.5; let c = vec2i(floor(p)); if (any(c < vec2i(0)) || any(c >= vec2i(CN - 1))) { return; } let f = p - floor(p); let k = u32(c.x) + u32(CN) * (u32(c.y) + u32(CN) * u32(l)); atomicAdd(&wcs[k], u32(w * (1.0 - f.x) * (1.0 - f.y))); atomicAdd(&wcs[k + 1u], u32(w * f.x * (1.0 - f.y))); atomicAdd(&wcs[k + u32(CN)], u32(w * (1.0 - f.x) * f.y)); atomicAdd(&wcs[k + u32(CN) + 1u], u32(w * f.x * f.y)); }
+@compute @workgroup_size(8, 8) fn netcast(@builtin(global_invocation_id) g: vec3u) { let q = wu.net.xy + (vec2f(g.xy) + 0.5) * wu.net.z; let w = waveAt(q); if (!w.ok || w.deep < 0.003) { return; } let t = wu.torch.xyz; var high = HIGH; let y = w.rest + w.e; let a = t.y - y; if (a < 0.05) { return; }
+  let s = w.g + rippled(q, w.v, w.deep, wu.at.z, 1.0, 1.0) + shimmer(q, wu.at.z, 1.0, 1.0); let n = normalize(vec3f(-s.x, 1.0, -s.y)); let d = normalize(vec3f(q.x, y, q.y) - t); let R = reflect(d, n); if (R.y > 0.03) { for (var l = 0; l < 4; l++) { let H = high[l]; let X = q + R.xz / R.y * H; netput(l, t.xz + (X - t.xz) * a / (a + H), 256.0); } }
+  let D = refract(d, n, 0.75); let E = refract(d, vec3f(0.0, 1.0, 0.0), 0.75); if (D.y < -0.05) { for (var l = 4; l < CL; l++) { let H = high[l]; netput(l, q + (D.xz / -D.y - E.xz / -E.y) * H * a / (a + H * 0.75), 256.0); } } }

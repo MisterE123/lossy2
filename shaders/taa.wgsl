@@ -23,5 +23,7 @@ fn before(uv: vec2f, sz: vec2f) -> vec3f { let q = uv * sz; let c = floor(q - 0.
   let q = fp.xy / full * 2.0 - 1.0; let d = normalize(wu.fwd.xyz + wu.right.xyz * q.x * wu.right.w - wu.up.xyz * q.y * wu.up.w); let k = wu.pvp * vec4f(wu.eye.xyz + d * near, 1.0); if (k.w < 0.02) { return plain; } let uv = k.xy / k.w * vec2f(0.5, -0.5) + 0.5; if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return plain; }
   var h = before(uv, full); let o = h - m1; let u = max(max(abs(o.x) / sd.x, abs(o.y) / sd.y), abs(o.z) / sd.z); if (u > 1.0) { h = m1 + o / u; } let moved = length((uv - fp.xy / full) * full); 
   // a remembered surface shows the same point several times running: while the eye stands still it must not count for as much each time, or the picture would swim
-  let ow = textureLoad(now, c, 0).w; let held = ow > 0.0 && any(abs(spot(c, ow) - wu.j.xy) > vec2f(0.001)); return vec4f(sane(wild(mix(h, mine, mix(0.09, 0.16, clamp(moved * 0.25, 0.0, 1.0)) * select(1.0, mix(0.45, 1.0, clamp(moved * 2.0, 0.0, 1.0)), held) * clamp(best * 1.5, 0.12, 1.0)))), abs(own));
+  let ow = textureLoad(now, c, 0).w; let held = ow > 0.0 && any(abs(spot(c, ow) - wu.j.xy) > vec2f(0.001)); let much = mix(0.09, 0.16, clamp(moved * 0.25, 0.0, 1.0)) * select(1.0, mix(0.45, 1.0, clamp(moved * 2.0, 0.0, 1.0)), held) * clamp(best * 1.5, 0.12, 1.0);
+  // ripples are somewhere else in every picture: gathered for long they would become a fog
+  return vec4f(sane(wild(mix(h, mine, min(much * select(1.0, 3.2, ow < 0.0), 1.0)))), abs(own));
 }

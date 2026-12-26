@@ -1,0 +1,49 @@
+//! Water that moves (shaders/flow.wgsl): a square of cells round the walker, the walker's legs in it, and the light that its waves gather.
+use crate::gpu::Gpu;
+use glam::*;
+use std::sync::mpsc;
+use wgpu::BufferUsages as Bu;
+/// cells along a side, side of a cell (m), and the same for the net of light. shaders/wave.wgsl says the same
+const N: i32 = 256; const D: f32 = 0.08; const CN: u32 = 384; const CL: u32 = 7;
+/// side of a cell of the net of light (m)
+const NET: f32 = 0.026;
+#[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)] struct Wu { org: [i32; 4], at: [f32; 4], body: [f32; 4], bvel: [f32; 4], torch: [f32; 4], net: [f32; 4], mir: [f32; 16] }
+/// who stands in it: feet, how they move
+#[derive(Clone, Copy, Default)] pub struct Legs { pub feet: Vec3, pub vel: Vec3, pub wet: bool }
+/// what they feel: height of the surface, speed of the water, depth
+#[derive(Clone, Copy, Debug)] pub struct Feel { pub level: f32, pub vel: Vec2, pub deep: f32, pub at: Vec3 }
+const STEPS: [&str; 6] = ["ground", "shove", "heave", "report", "netwipe", "netcast"];
+pub struct Flow { l: wgpu::BindGroupLayout, p: Vec<wgpu::ComputePipeline>, pub ub: wgpu::Buffer, pub a: wgpu::Buffer, b: wgpu::Buffer, pub bed: wgpu::Buffer, pub net: wgpu::Buffer, told: wgpu::Buffer, back: Option<(wgpu::Buffer, mpsc::Receiver<()>)>, turn: i32, rest: f32, look: f32, pub legs: Legs, pub felt: Option<Feel>, on: bool }
+impl Flow {
+    pub fn layout(g: &Gpu) -> wgpu::BindGroupLayout { let v: Vec<_> = (0..6).map(|i| wgpu::BindGroupLayoutEntry { binding: i, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: if i == 0 { wgpu::BufferBindingType::Uniform } else { wgpu::BufferBindingType::Storage { read_only: false } }, has_dynamic_offset: false, min_binding_size: None }, count: None }).collect(); g.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("flow"), entries: &v }) }
+    /// `live`: this place has water that moves; otherwise only what the light pass wants to see is there, and it stays empty
+    pub fn new(g: &Gpu, m: &wgpu::ShaderModule, fields: &wgpu::BindGroupLayout, live: bool) -> Flow {
+        let l = Self::layout(g); let st = Bu::STORAGE; let p = if live { let pl = g.dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(fields), Some(&l)], immediate_size: 0 }); std::thread::scope(|s| { let h: Vec<_> = STEPS.iter().map(|e| { let pl = &pl; s.spawn(move || g.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(pl), module: m, entry_point: Some(e), compilation_options: Default::default(), cache: g.cache() })) }).collect(); h.into_iter().map(|h| h.join().unwrap()).collect() }) } else { vec![] };
+        let (n, c) = if live { ((N * N) as u64 * 16, (CN * CN * CL) as u64 * 4) } else { (256, 256) }; Flow { l, p, ub: g.zeros(160, Bu::UNIFORM), a: g.zeros(n, st), b: g.zeros(n, st), bed: g.zeros(n, st), net: g.zeros(c, st), told: g.zeros(32, st), back: None, turn: 0, rest: 0.0, look: 1e9, legs: Default::default(), felt: None, on: false }
+    }
+    /// is there anything to do here? `near`: some water of the plan reaches into the square
+    pub fn runs(&self) -> bool { self.on }
+    /// lets the water go on by `dt`. `lamp`: where it is, whether it burns, where it looks; `more`: so many steps besides (for pictures: until it runs as it always does)
+    pub fn go(&mut self, g: &Gpu, field: &wgpu::BindGroup, near: bool, eye: Vec3, lamp: (Vec3, f32, Vec3), mirror: Option<Mat4>, dt: f32, time: f32, more: u32) {
+        if self.p.is_empty() { return; } let feet = self.legs.feet; if !near { if self.on { self.on = false; self.felt = None; g.queue.write_buffer(&self.ub, 0, &[0u8; 160]); } return; } self.on = true; self.turn += 1;
+        if let Some((b, r)) = &self.back { if r.try_recv().is_ok() { let v = bytemuck::cast_slice::<u8, f32>(&b.slice(..).get_mapped_range().unwrap()).to_vec(); /* gusts and ripples pass, the stream stays */ let was = self.felt.map_or(vec2(v[1], v[2]), |f| f.vel); self.felt = (v[4] >= 3.0).then(|| Feel { level: v[0], vel: was.lerp(vec2(v[1], v[2]), 0.12), deep: v[3], at: vec3(v[5], v[6], v[7]) }); self.back = None; } }
+        /* the water that is meant is the one at the walker's own height; a step up or down does not change it */ if (feet.y - self.look).abs() > 0.8 { self.look = feet.y; }
+        self.rest += dt; let h = 1.0 / 120.0f32; let steps = ((self.rest / h) as u32).min(4); self.rest = (self.rest - steps as f32 * h).clamp(0.0, h); let org = ((vec2(eye.x, eye.z) / D).floor().as_ivec2()) - N / 2; let far = vec2(lamp.2.x, lamp.2.z).normalize_or(Vec2::ZERO) * (1.2 + 3.0 * (1.0 + lamp.2.y).clamp(0.0, 1.0)); let corner = ((vec2(eye.x, eye.z) + far) / NET).floor() * NET - CN as f32 * NET * 0.5;
+        let u = Wu { org: [org.x, org.y, self.turn, 1], at: [self.look, h, time, 0.0], body: [feet.x, feet.y, feet.z, 0.24], bvel: [self.legs.vel.x, self.legs.vel.y, self.legs.vel.z, self.legs.wet as u32 as f32], torch: [lamp.0.x, lamp.0.y, lamp.0.z, lamp.1], net: [corner.x, corner.y, NET, (lamp.1 > 0.0 && mirror.is_some()) as u32 as f32], mir: mirror.unwrap_or_default().to_cols_array() }; g.queue.write_buffer(&self.ub, 0, bytemuck::bytes_of(&u));
+        let e: Vec<_> = [&self.ub, &self.a, &self.b, &self.bed, &self.net, &self.told].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect(); let bg = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.l, entries: &e }); let n = N as u32 / 8;
+        let mut left = steps + more; let mut first = true; while left > 0 || first { let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); c.set_bind_group(0, field, &[]); c.set_bind_group(1, &bg, &[]); if first { c.set_pipeline(&self.p[0]); c.dispatch_workgroups(n, n, 1); first = false; } for _ in 0..left.min(60) { for i in [1, 2] { c.set_pipeline(&self.p[i]); c.dispatch_workgroups(n, n, 1); } left -= 1; } if left == 0 { c.set_pipeline(&self.p[3]); c.dispatch_workgroups(1, 1, 1); if lamp.1 > 0.0 { for i in [4, 5] { c.set_pipeline(&self.p[i]); c.dispatch_workgroups(CN / 8, CN / 8, 1); } } } }
+            let ask = left == 0 && self.back.is_none(); if ask { let b = g.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: 32, usage: Bu::MAP_READ | Bu::COPY_DST, mapped_at_creation: false }); e.copy_buffer_to_buffer(&self.told, 0, &b, 0, 32); g.queue.submit([e.finish()]); let (tx, rx) = mpsc::channel(); b.slice(..).map_async(wgpu::MapMode::Read, move |_| { let _ = tx.send(()); }); self.back = Some((b, rx)); } else { g.queue.submit([e.finish()]); } }
+    }
+    /// a development tool: what the water does now, in numbers and as a map (red: speed to 1 m/s, green: height over its rest, 128 = 0, 1 mm a step, blue: depth to 1 m)
+    pub fn tale(&self, g: &Gpu, file: &str) { let (a, b) = (g.read(&self.a), g.read(&self.bed)); let (a, b): (&[[f32; 4]], &[[f32; 4]]) = (bytemuck::cast_slice(&a), bytemuck::cast_slice(&b)); let (mut n, mut v, mut e, mut d, mut f) = (0, vec![], vec![], vec![], vec![]); let mut px = vec![0u8; (N * N * 3) as usize]; for k in 0..(N * N) as usize { if b[k][3] < 0.5 { continue; } let deep = b[k][1] + a[k][0] - b[k][0]; if deep < 0.005 { px[k * 3 + 2] = 40; continue; } n += 1; let s = a[k][1].hypot(a[k][2]); v.push(s); e.push(a[k][0]); d.push(deep); f.push(a[k][3]); px[k * 3] = (s * 255.0).min(255.0) as u8; px[k * 3 + 1] = (128.0 + a[k][0] * 1000.0).clamp(0.0, 255.0) as u8; px[k * 3 + 2] = (60.0 + deep * 195.0).min(255.0) as u8; }
+        let q = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); let p = |x: f32| v.get(((v.len().max(1) - 1) as f32 * x) as usize).copied().unwrap_or(0.0); format!("{:.3} {:.3} {:.3} {:.3} {:.3}", p(0.0), p(0.1), p(0.5), p(0.9), p(1.0)) }; println!("  water: {n} cells, speed {}, height {}, depth {}, froth {}, felt {:?}", q(&mut v), q(&mut e), q(&mut d), q(&mut f), self.felt); let mut o = format!("P6 {N} {N} 255\n").into_bytes(); o.extend(px); let _ = std::fs::write(file, o); }
+}
+/// a flood of the streams at one moment: how far they have risen (m), how cloudy they are before they rise (per m), how loud it is from afar (0..1)
+#[derive(Clone, Copy, Default, PartialEq, Debug)] pub struct Flood { pub rise: f32, pub cloud: f32, pub roar: f32 }
+/// Rain that fell on the hills comes through the cave as a wave: first the water turns cloudy and it begins to rumble far off, then it rises faster than it will fall again. When: by the seed and the seconds that have gone by, once in some forty minutes. FLOOD=metres holds it at one height, FLOODT=seconds lets the first one begin then
+pub fn flood(seed: u32, t: f32) -> Flood {
+    static F: std::sync::OnceLock<(Option<f32>, f32)> = std::sync::OnceLock::new(); let e = |n: &str| std::env::var(n).ok().and_then(|v| v.parse::<f32>().ok()); let (hold, first) = *F.get_or_init(|| (e("FLOOD"), e("FLOODT").unwrap_or(1100.0))); if let Some(h) = hold { return Flood { rise: h, cloud: 0.3, roar: 0.0 }; }
+    const EVERY: f32 = 2500.0; let n = ((t - first) / EVERY).floor(); if n < 0.0 { return Flood::default(); } let r = |k: u32| (crate::plan::hash(&[seed, n as u32, k]) % 4096) as f32 / 4095.0; let t = t - first - n * EVERY - if n > 0.0 { r(1) * 500.0 } else { 0.0 }; if t < 0.0 { return Flood::default(); }
+    let s = |a: f32, b: f32| { let x = ((t - a) / (b - a)).clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) }; let top = (0.55 + 0.95 * r(2)).min(1.45); let fall = (-((t - 420.0).max(0.0)) / 240.0).exp(); let up = s(75.0, 250.0) * (0.85 + 0.15 * s(260.0, 400.0));
+    let rise = (top * up * fall - 0.012).max(0.0) * (1.0 - s(1500.0, 1600.0)); let cloud = 0.5 * s(5.0, 75.0) * (1.0 - s(1200.0, 1700.0)); Flood { rise, cloud, roar: s(0.0, 100.0) * (0.15 + 0.85 * fall) * (1.0 - s(1200.0, 1500.0)) }
+}
