@@ -31,21 +31,32 @@ var<workgroup> heldN_: atomic<u32>;
   for (var z = a4.z; z <= b4.z; z++) { for (var y = a4.y; y <= b4.y; y++) { for (var x = a4.x; x <= b4.x; x++) { let bit = u32(x + 4 * (y + 4 * z)); if (bit < 32u) { if ((atomicLoad(&ctr.a) & (1u << bit)) == 0u) { atomicOr(&ctr.a, 1u << bit); } } else if ((atomicLoad(&ctr.b) & (1u << (bit - 32u))) == 0u) { atomicOr(&ctr.b, 1u << (bit - 32u)); } } } }
   let at = atomicAdd(&ctr.splats, 1u); if (at < ch.cap) { outs[at] = Splat(p, octE(n), 0u, 0u, 0u, 0u); }
 }
+// how much wider than its spacing a splat on even rock is: the fine relief tilts and lifts them, and through a gap a line of sight would find what lies deeper in the rock
+const WIDE = 0.45;
 // then: what is it like there?
 @compute @workgroup_size(64) fn dress(@builtin(global_invocation_id) g: vec3u) {
   let at = g.x + ch.first; if (at >= min(atomicLoad(&ctr.splats), ch.cap)) { return; } let D = ch.delta; let c = outs[at].p; FOOT_ = D; gather(c, 0.85 + REACH_ + D * 2.0);
   // everything there is to learn round this point, in one loop with one question in it
   var n = vec3f(1e-9); var fnn = vec3f(1e-9); var p = c; var m = mat3x3f(); var h0 = Hit(0.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); var lap = 0.0; /* how far the air reaches in under the rim of the splat */ var hang = 0.0; var off = 0.0; var lift = 0.0; var sky = 0.0; var ao = 1.0; var ak = 1.0; let e1 = max(D, 0.02); let e2 = max(D * 0.5, 0.0009); let b = max(0.045, D);
-  for (var i = 0; i < 20; i++) { var q = c; var o = 0.0; var fineq = false;
-    if (i < 4) { q = c + tet(i) * e1; } else if (i == 4) { n = normalize(n); m = tb(n); fineq = true; } else if (i < 9) { q = p + tet(i - 5) * e2; fineq = true; } else if (i < 14) { if (i == 9 && D > 0.02) { /* far off the rim is felt in the plane of the splat itself */ let own = normalize(fnn); m = tb(select(n, own, dot(own, n) > 0.05)); } if (i > 9) { q = p + select(m[0], m[1], i > 11) * select(b, -b, (i & 1) == 0); } else { q = p; } } else if (i == 14) { q = p + n * 0.05 + vec3f(0.0, 0.35, 0.0); } else { o = 0.03 * f32((i - 14) * (i - 14)); q = p + n * o; }
+  var o1 = 0.03; var o2 = 0.42; var o3 = 0.62;
+  // in the caves each pixel looks for its surface itself (shade.wgsl), as far as the lamp shines: a splat says roughly where it is. Which way it faces was found with it (voxels), its fine relief is not asked for
+  //CAST n = octD(outs[at].n); fnn = n; o1 = 0.06; o2 = 0.54; o3 = 0.55;
+  for (var i = 0; i < 20; i++) {
+    //CAST if (i < 4 || (i > 4 && i < 9) || i > 17) { continue; }
+    var q = c; var o = 0.0; var fineq = false;
+    if (i < 4) { q = c + tet(i) * e1; } else if (i == 4) { n = normalize(n); m = tb(n); fineq = true; } else if (i < 9) { q = p + tet(i - 5) * e2; fineq = true; } else if (i < 14) { if (i == 9 && D > 0.02) { /* far off the rim is felt in the plane of the splat itself */ let own = normalize(fnn); m = tb(select(n, own, dot(own, n) > 0.05)); } if (i > 9) { q = p + select(m[0], m[1], i > 11) * select(b, -b, (i & 1) == 0); } else { q = p; } } else if (i == 14) { q = p + n * 0.05 + vec3f(0.0, 0.35, 0.0); } else { o = o1 * f32((i - 14) * (i - 14)); q = p + n * o; }
     let H = map(q); var v = H.d; var mic = 0.0; if (fineq) { let L = local(H, q); mic = scene_micro(q, n, L); if (i == 4) { h0 = L; } v -= mic; }
-    if (i < 4) { n += tet(i) * v; } else if (i == 4) { p = c + n * mic; lift = mic; } else if (i < 9) { fnn += tet(i - 5) * v; } else if (i < 14) { lap += select(1.0, -4.0, i == 9) * v; if (i > 9) { hang = max(hang, v); } else { /* the middle of the splat may still stand off the rock: it is set down on it, and where that is too far it is left out below */ off = v - lift; if (D > 0.02) { p -= n * clamp(off, -0.5 * D, 0.5 * D); } } } else if (i == 14) { sky = sat(v / 0.35); } else { ao -= ak * max(0.0, o - v) / o * 0.42; ak *= 0.62; } }
+    if (i < 4) { n += tet(i) * v; } else if (i == 4) { p = c + n * mic; lift = mic; } else if (i < 9) { fnn += tet(i - 5) * v; } else if (i < 14) { lap += select(1.0, -4.0, i == 9) * v; if (i > 9) { hang = max(hang, v); } else { /* the middle of the splat may still stand off the rock: it is set down on it, and where that is too far it is left out below */ off = v - lift; if (D > 0.02) { p -= n * clamp(off, -0.5 * D, 0.5 * D); } } } else if (i == 14) { sky = sat(v / 0.35); } else { ao -= ak * max(0.0, o - v) / o * o2; ak *= o3; } }
   fnn = normalize(fnn); lap = lap / (b * 2.0); ao = clamp(ao, 0.04, 1.0); /* a wide splat stands for more than the crack its middle fell into */ let wide = smoothstep(0.012, 0.05, D); ao = mix(ao, max(ao, 0.45), wide); lap *= 1.0 - 0.6 * wide; let ctx = Ctx(sat(lap), sat(-lap), sky, 0.0);
   // how near the grown body is here: the last question asked far off
   //CAST let again = map(p); castD_ += h0.d - again.d;
-  var mt = Mat(vec3f(0.0), 0.0, 0.0, 0.0, vec3f(0.0), 0.0); let N = select(1, 4, D > 0.007); for (var i = 0; i < N; i++) { var o = h33(c * 313.0 / D + f32(i) * 17.0) - 0.5; if (i == 0) { o = vec3f(0.0); } let k = scene_material(p + (m[0] * o.x + m[1] * o.y) * D * 1.3, fnn, n, h0, ctx); mt.albedo += k.albedo; mt.rough += k.rough; mt.metal += k.metal; mt.wet += k.wet; mt.glow += k.glow; mt.sss += k.sss; } let iN = 1.0 / f32(N); mt.albedo *= iN; mt.rough *= iN; mt.metal *= iN; mt.wet *= iN; mt.glow *= iN; mt.sss *= iN;
+  var mt = Mat(vec3f(0.0), 0.0, 0.0, 0.0, vec3f(0.0), 0.0); var N = select(1, 4, D > 0.007);
+  //CAST N = select(1, 4, D > 0.09);
+  var spread = clamp(1.0 / max(abs(dot(fnn, n)), 0.01), 1.0, mix(2.2, 1.25, smoothstep(0.012, 0.024, D)));
+  //CAST spread = 1.0 + WIDE * smoothstep(0.013, 0.022, D) * (1.0 - smoothstep(0.2, 0.7, lap));
+  for (var i = 0; i < N; i++) { var o = h33(c * 313.0 / D + f32(i) * 17.0) - 0.5; if (i == 0) { o = vec3f(0.0); } let k = scene_material(p + (m[0] * o.x + m[1] * o.y) * D * 1.3, fnn, n, h0, ctx); mt.albedo += k.albedo; mt.rough += k.rough; mt.metal += k.metal; mt.wet += k.wet; mt.glow += k.glow; mt.sss += k.sss; } let iN = 1.0 / f32(N); mt.albedo *= iN; mt.rough *= iN; mt.metal *= iN; mt.wet *= iN; mt.glow *= iN; mt.sss *= iN;
   let gl = max(mt.glow.x, max(mt.glow.y, mt.glow.z)); if (gl > 0.02) { mt.albedo = mix(mt.albedo, mt.glow / gl, sat(gl * 4.0)); mt.glow = vec3f(gl); }
-  let a = sqrt(clamp(mt.albedo, vec3f(0.0), vec3f(1.0))); outs[at] = Splat(p, octE(fnn), pack4x8unorm(vec4f(a, clamp(mt.rough, 0.03, 1.0))), 0u, pack4x8unorm(vec4f(sat(mt.metal), sat(lap * 0.5 + 0.5), ao, sat(ctx.sky))), pack2x16float(vec2f(gl, clamp(1.0 / max(abs(dot(fnn, n)), 0.01), 1.0, mix(2.2, 1.25, smoothstep(0.012, 0.024, D))) * (1.0 - 0.6 * smoothstep(0.012, 0.024, D) * smoothstep(0.25, 0.8, hang / b)) * (1.0 - smoothstep(0.02, 0.05, D) * smoothstep(0.2, 0.55, abs(off) / D))))); // a splat on a steep face of the fine relief must reach further to meet its neighbours
+  let a = sqrt(clamp(mt.albedo, vec3f(0.0), vec3f(1.0))); outs[at] = Splat(p, octE(fnn), pack4x8unorm(vec4f(a, clamp(mt.rough, 0.03, 1.0))), 0u, pack4x8unorm(vec4f(sat(mt.metal), sat(lap * 0.5 + 0.5), ao, sat(ctx.sky))), pack2x16float(vec2f(gl, spread * (1.0 - 0.6 * smoothstep(0.012, 0.024, D) * smoothstep(0.25, 0.8, hang / b)) * (1.0 - smoothstep(0.02, 0.05, D) * smoothstep(0.2, 0.55, abs(off) / D))))); // a splat on a steep face of the fine relief must reach further to meet its neighbours
 }
 // ---- standing lights: what reaches each splat directly and after one bounce
 // is the sky open that way?
