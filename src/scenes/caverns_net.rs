@@ -40,7 +40,8 @@ impl Pt { /// width left between the points of rock, and height over the fallen 
     mouth: f32, stage: u32, why: Why, prov: Prov }
 struct Net { runs: Vec<Run>, halls: Vec<Hall>, /// the causes at every point (caverns_grow.rs); only kept for the game
     whys: Vec<Vec<[f32; NC]>>, /// the standing water at every point, and in every hall
-    stand: Vec<Vec<Option<Tarn>>>, pond: Vec<Option<Tarn>>, /* the same when all streams are in flood */ surge: Vec<Vec<Option<Tarn>>>, swell: Vec<Option<Tarn>> }
+    stand: Vec<Vec<Option<Tarn>>>, pond: Vec<Option<Tarn>>, /* the same when all streams are in flood */ surge: Vec<Vec<Option<Tarn>>>, swell: Vec<Option<Tarn>>, /// how high running water stands at every point where there is some, and where another way or a room lies so close under it that its bed would break through (caverns_brook.rs)
+    line: Vec<Vec<Option<f32>>>, thin: Vec<Vec<bool>>, bowls: Vec<Bowl> }
 
 fn wide(p: Vec3, len: f32, seed: u32) -> f32 { gn(vec3(p.x / len, (seed % 977) as f32 * 1.37 + 0.31, p.z / len)) }
 /// the borders of the regions are wavy, or one would see squares
@@ -83,7 +84,7 @@ fn gate(seed: u32, s: u32, i: i32, j: i32, side: usize) -> (Vec3, f32) { static 
 
 fn net(seed: u32, i: i32, j: i32) -> Arc<Net> { static C: Kept<(u32, i32, i32), Arc<Net>> = OnceLock::new(); once(&C, (seed, i, j), 160, || Arc::new(make_net(seed, i, j))) }
 fn make_net(seed: u32, i: i32, j: i32) -> Net {
-    let mut o = Net { runs: vec![], halls: vec![], whys: vec![], stand: vec![], pond: vec![], surge: vec![], swell: vec![] }; let mut above: Vec<Pt> = vec![]; let mut holes: Vec<(Vec3, f32, u32)> = vec![]; let mut roots: std::collections::HashSet<u32> = Default::default(); let lands = Lands::near(seed, vec3((i as f32 + 0.5) * REG, 0.0, (j as f32 + 0.5) * REG), REG * 0.5 + 230.0);
+    let mut o = Net { runs: vec![], halls: vec![], whys: vec![], stand: vec![], pond: vec![], surge: vec![], swell: vec![], line: vec![], thin: vec![], bowls: vec![] }; let mut above: Vec<Pt> = vec![]; let mut holes: Vec<(Vec3, f32, u32)> = vec![]; let mut roots: std::collections::HashSet<u32> = Default::default(); let lands = Lands::near(seed, vec3((i as f32 + 0.5) * REG, 0.0, (j as f32 + 0.5) * REG), REG * 0.5 + 230.0);
     for s in (0..STAGES).rev() {
         let g = Grid2::new(seed, s, i, j); let mut r = Rng::new(&[seed, 0x360, s, i as u32, j as u32]); let at_side = |k: usize, t: f32| { let n = ((t * RC as f32) as usize).min(RC - 1); match k { 0 => RC - 1 + n * RC, 1 => n + (RC - 1) * RC, 2 => n * RC, _ => n } };
         // the network: `down` leads from every open cell towards the outlet
@@ -209,11 +210,12 @@ fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &
     // the sea stands where it stands
     for (a, (_, r, _)) in all.iter().enumerate() { if o.runs[*r].prov == Prov::Sea { s[a] = bed[a]; q.push((key(s[a]), a)); } }
     while let Some((c, a)) = q.pop() { if c != key(s[a]) { continue; } turn.push(a); for &b in &nb[a] { let v = s[a].max(bed[b]); if v < s[b] { s[b] = v; par[b] = a; q.push((key(v), b)); } } }
+    let brook = goes_on(o, &all, runs, &s, &bed, &par, &turn, roots);
     // pools: stretches of one height. A full one stands a hand under its sill: the floor is not as even as the map
     let deep = |a: usize| s[a].is_finite() && s[a] > bed[a] + 0.03; let mut of = vec![usize::MAX; n]; o.stand = o.runs.iter().map(|r| vec![None; r.pts.len()]).collect(); o.pond = vec![None; o.halls.len()];
     for (a, (p, r, k)) in all.iter().enumerate() { if o.runs[*r].prov == Prov::Sea && p.lake > 0.03 { o.stand[*r][*k] = Some(Tarn { level: p.p.y + p.lake, murk: 0.2, flow: 0.05, ice: false }); of[a] = a; } }
     for a in 0..n { if of[a] != usize::MAX || !deep(a) { continue; } let mut v = vec![a]; of[a] = a; let mut k = 0; while k < v.len() { for &b in &nb[v[k]] { if of[b] == usize::MAX && deep(b) && (s[b] - s[a]).abs() < 1e-3 { of[b] = a; v.push(b); } } k += 1; }
-        let here = |b: usize| if b < runs { all[b].0.p } else { o.halls[b - runs].p }; let fed = v.iter().any(|b| *b < runs && all[*b].0.water > 0.0); let ks: Vec<Spot> = v.iter().map(|b| lands.at(here(*b))).collect(); let sea = ks.iter().any(|k| k.a.lay.sunk > 0.0); let ice = ks.iter().filter(|k| k.a.kind == Prov::Ice).count() * 2 > ks.len(); let wet = ks.iter().map(|k| k.wet()).sum::<f32>() / v.len() as f32; let age = if a < runs { o.runs[all[a].1].stage } else { o.halls[a - runs].stage } as f32; let stands = if fed || sea && age == 0.0 { s[a] - BANK } else { s[a] - BANK - (0.8 - wet).max(0.0) * 3.0 - age * 0.9 };
+        let here = |b: usize| if b < runs { all[b].0.p } else { o.halls[b - runs].p }; let fed = v.iter().any(|b| *b < runs && all[*b].0.water > 0.0 || brook[*b]); let ks: Vec<Spot> = v.iter().map(|b| lands.at(here(*b))).collect(); let sea = ks.iter().any(|k| k.a.lay.sunk > 0.0); let ice = ks.iter().filter(|k| k.a.kind == Prov::Ice).count() * 2 > ks.len(); let wet = ks.iter().map(|k| k.wet()).sum::<f32>() / v.len() as f32; let age = if a < runs { o.runs[all[a].1].stage } else { o.halls[a - runs].stage } as f32; let stands = if fed || sea && age == 0.0 { s[a] - BANK } else { s[a] - BANK - (0.8 - wet).max(0.0) * 3.0 - age * 0.9 };
         let flow = v.iter().filter(|b| **b < runs).map(|b| all[*b].0.q).fold(0.0, f32::max); let st = Tarn { level: stands, murk: if sea || ice { 0.10 } else { (0.16 + 0.10 * flow.min(5.0)).min(0.6) }, flow: if flow > 2.0 { 0.2 } else { 0.05 }, ice };
         for b in v { let d = stands - foot[b]; if b >= runs { if d > 0.02 { o.pond[b - runs] = Some(st); } continue; } let (_, r, k) = all[b]; let p = &mut o.runs[r].pts[k]; p.old = (s[a] - foot[b]).max(0.0); if d > 0.02 { p.lake = d; p.water = p.water.max(p.w * 2.0 * (0.55 + d).min(1.0)); o.stand[r][k] = Some(st); } } }
     // where a lower way lies open beside or under a stream, the water takes it: it ran on in the old bed as far as there was a floor, and was gone after that
@@ -221,10 +223,11 @@ fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &
         // the stream that passes its mouth
         let c = g(e.p); let mut src: Option<Pt> = None; for x in -1..=1 { for z in -1..=1 { for &a in near.get(&(c.0 + x, c.1 + z)).into_iter().flatten() { let (_, q, k) = all[a]; if q == r { continue; } let p = &o.runs[q].pts[k]; if p.water > 0.0 && o.stand[q][k].is_none() && p.p.distance(e.p) < 0.6 && src.is_none_or(|s| p.water > s.water) { src = Some(*p); } } } } let Some(me) = src else { continue };
         let mut was = e.p.y; for i in 0..m { let k = idx(i); if o.stand[r][k].is_some() { break; } let p = &mut o.runs[r].pts[k]; if p.water > 0.0 || p.p.y > was + 0.02 { break; } was = p.p.y; p.water = me.water.min(p.w * 1.7); p.lake = me.lake.clamp(0.08, 0.32); more = true; } } } if !more { break; } }
+    lines(o, &all, runs, &s, &near, g); bowls(seed, o, &all, &near, g);
     // in flood every stream rises, and pools with it that a stream runs through. From there the water stands back into every way that drains to it
     o.surge = o.runs.iter().map(|r| vec![None; r.pts.len()]).collect(); o.swell = vec![None; o.halls.len()]; let mut top = vec![f32::NEG_INFINITY; n];
     for a in turn { let (own, ice) = if a < runs { let (_, r, k) = all[a]; let v = &o.runs[r]; let p = &v.pts[k]; let ice = matches!(v.prov, Prov::Ice | Prov::Sea); let falls = (k > 0 && steep(v.pts[k - 1].p, p.p).abs() > RAPID) || (k + 1 < v.pts.len() && steep(p.p, v.pts[k + 1].p).abs() > RAPID);
-            (match o.stand[r][k] { Some(t) => (all[a].0.water > 0.0).then_some(t.level), None => (p.lake > 0.03 && p.water > 0.0 && !falls).then_some(p.p.y - BANK) }, ice) } else { (None, false) };
+            (match o.stand[r][k] { Some(t) => (all[a].0.water > 0.0).then_some(t.level), None => (!falls).then_some(o.line[r][k]).flatten() }, ice) } else { (None, false) };
         if ice { continue; } let mut t = own.map_or(f32::NEG_INFINITY, |l| l + SURGE); if par[a] != usize::MAX { t = t.max(top[par[a]]); } if t < foot[a] + 0.03 { continue; } top[a] = t; let st = Some(Tarn { level: t, murk: 0.6, flow: 0.25, ice: false }); if a >= runs { o.swell[a - runs] = st; } else { let (_, r, k) = all[a]; o.surge[r][k] = st; } }
 }
 /// the trial map as text, for tools/cave_map.py. R key stage country name name, then for each point x y z half-width height flow width-of-water dripstone stone depth-of-water kind-of-cave height-of-fallen-rock sharpness how-one-goes (walk stoop crawl sideways scramble shut) share-grown-over | H why stage country x y z radius height
