@@ -234,6 +234,8 @@ fn new_start(seed: u32) -> (Vec3, f32) { new_spots(seed).first().map(|q| (q.1, q
 /// The new cave. Same rock, same light, same shader as the Caverns; another map
 pub struct Caves;
 impl Scene for Caves {
+    /// what is remembered of the rock costs little to keep (shade.wgsl, known): so in the halls too every pixel finds its own place on it, as far as the lamp shows anything
+    fn near(&self) -> f32 { 30.0 }
     fn ground(&self, m: u32, p: Vec3) -> Ground { Caverns.ground(m, p) } fn id(&self) -> &'static str { "caves" } fn bodies(&self) -> bool { std::env::var("NOBODY").is_err() } fn title(&self) -> &'static str { "The Caves" } fn shader(&self) -> &'static str { "caverns.wgsl" } fn env(&self) -> Env { Caverns.env() }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { new_start(seed | GAME) } fn called(&self, m: u32) -> String { Caverns.called(m) } fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { new_spots(seed | GAME) }
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { Caverns.plan(seed | GAME, a, out) }
