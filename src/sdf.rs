@@ -10,21 +10,23 @@ pub fn gn(p: Vec3) -> f32 {
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t; let x = |y: usize, z: usize| l(c(0, y, z), c(1, y, z), u.x); 1.35 * l(l(x(0, 0), x(1, 0), u.y), l(x(0, 1), x(1, 1), u.y), u.z)
 }
 fn hash3(a: u32, b: u32) -> Vec3 { let mut v = [a, b, 77].map(|x: u32| x.wrapping_mul(1664525).wrapping_add(1013904223)); let mut turn = |v: &mut [u32; 3]| { v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2])); v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0])); v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1])); }; turn(&mut v); v = v.map(|x| x ^ (x >> 16)); turn(&mut v); vec3((v[0] >> 8) as f32, (v[1] >> 8) as f32, (v[2] >> 8) as f32) / 16777216.0 }
+/// a bed seen from the one beside it: see shaders/prim.wgsl
+fn bed_next(d: f32, h: f32, f: f32) -> f32 { if d < 0.0 { d.max(-h.hypot((-f).max(0.0))) } else { d.min(h.max(f)) } }
 /// a block that broke out of a bed: see shaders/prim.wgsl
+fn whole(p: &Prim, l: Vec3) -> (f32, f32, f32, f32) { let s = p.size; let e0 = l.abs() - s; let (mut a, mut b, c) = (e0.x.max(e0.z), e0.x.min(e0.z), e0.y);
+    for i in 0..p.par.x as u32 { let q = hash3(p.seed, i); let t = q.x * 6.2831853; let z = q.y * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let nn = vec3(r * t.cos(), z, r * t.sin()); let e = nn.dot(l) - nn.abs().dot(s) * (0.42 + 0.3 * q.z); if e > a { b = a; a = e; } else if e > b { b = e; } } (a, b, c, a.max(c)) }
 fn broken(p: &Prim, l: Vec3) -> f32 {
-    let s = p.size; let k = p.par.z; let h = |i: u32| hash3(p.seed, i); let e0 = l.abs() - s; let (mut a, mut b, c) = (e0.x.max(e0.z), e0.x.min(e0.z), e0.y);
-    for i in 0..p.par.x as u32 { let q = h(i); let t = q.x * 6.2831853; let z = q.y * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let nn = vec3(r * t.cos(), z, r * t.sin()); let e = nn.dot(l) - nn.abs().dot(s) * (0.42 + 0.3 * q.z); if e > a { b = a; a = e; } else if e > b { b = e; } }
-    let whole = a.max(c); if whole > 0.07 || whole < -3.0 * k { return whole - p.round; }
+    let s = p.size; let k = p.par.z; let h = |i: u32| hash3(p.seed, i); let (a, b, c, whole) = whole(p, l); if whole > if p.op == 1 { 0.30 } else { 0.07 } || whole < -3.0 * k { return whole - p.round; }
     let o = h(91) * 60.0 + vec3(p.pos.x, p.pos.z, p.pos.y) * 0.37; let f = 0.16 / k; let flat = vec3(l.x, 0.0, l.z);
     let n1 = gn(flat * f * 1.5 + o); let n2 = gn(l * f * 3.1 + vec3(o.z, o.x, o.y)); let n3 = gn(l * f + vec3(o.y, o.z, o.x)); let n4 = n2.abs() * 1.1;
-    let dice = h(92); let m = 2.0 + (dice.x * 4.99).floor(); let th = 2.0 * s.y / m; let j0 = ((l.y + s.y) / th).floor().clamp(0.0, m - 1.0); let face = |q: Vec3| { let w = q.y * 6.2831853; a + k * (0.55 * q.z + 0.9 * (n1 * w.cos() + n2 * w.sin()).abs()) };
-    let g = j0 as u32; let (q0, q1) = (h(100 + g), h(101 + g)); let lo = if j0 < 0.5 { -1e3 } else { (j0 + 0.6 * (q0.x - 0.5)) * th - s.y }; let hi = if j0 > m - 1.5 { 1e3 } else { (j0 + 1.0 + 0.6 * (q1.x - 0.5)) * th - s.y };
-    let mut side = (lo - l.y).max(l.y - hi).max(face(q0)); if hi - l.y < side { side = side.min((hi - l.y).max(face(q1))); } if l.y - lo < side { side = side.min((l.y - lo).max(face(h(99 + g)))); }
+    let dice = h(92); let m = 2.0 + (dice.x * 4.99).floor(); let th = 2.0 * s.y / m; let mut j = ((l.y + s.y) / th).floor().clamp(0.0, m - 1.0); let face = |q: Vec3| { let w = q.y * 6.2831853; a + k * (0.55 * q.z + 0.9 * (n1 * w.cos() + n2 * w.sin()).abs()) };
+    let edge = |i: f32| if i < 0.5 { -1e3 } else if i > m - 0.5 { 1e3 } else { (i + 0.6 * (h(100 + i as u32).x - 0.5)) * th - s.y }; let (mut lo, mut hi) = (edge(j), edge(j + 1.0)); if l.y < lo { j -= 1.0; hi = lo; lo = edge(j); } else if l.y > hi { j += 1.0; lo = hi; hi = edge(j + 1.0); }
+    let g = j as u32; let mut side = face(h(100 + g)); if hi - l.y < side.abs() { side = bed_next(side, hi - l.y, face(h(101 + g))); } if l.y - lo < side.abs() { side = bed_next(side, l.y - lo, face(h(99 + g))); }
     let mut d = (c + k * (0.10 + 0.22 * n1 + 0.14 * n2)).max(side);
     d = d.max(0.5 * (a + c) + k * (0.06 + 1.30 * (n3 + 0.02).max(0.0) + 0.55 * n4));
     d = d.max(0.5 * (a + b) + k * (0.10 + 1.50 * (0.02 - n3).max(0.0) + 0.45 * n4));
     d = d.max((a + b + c) / 3.0 + k * (0.15 + 2.4 * (n1 + n3).max(0.0) + 0.4 * n4));
-    if dice.y < 0.45 && k > 0.03 { let t = dice.z * 6.2831853; let u = l.x * t.cos() + l.z * t.sin() - ((dice.z * 57.0).fract() - 0.5) * s.x.min(s.z) + 0.06 * n1 + 0.03 * n2 + 0.10 * l.y; d = d.max((0.05 + 0.10 * n1) * k - u.abs() * 0.9); }
+    if p.op != 1 && dice.y < 0.45 && k > 0.03 { let t = dice.z * 6.2831853; let u = l.x * t.cos() + l.z * t.sin() - ((dice.z * 57.0).fract() - 0.5) * s.x.min(s.z) + 0.06 * n1 + 0.03 * n2 + 0.10 * l.y; d = d.max((0.05 + 0.10 * n1) * k - u.abs() * 0.9); }
     d - p.round
 }
 /// the ragged rim of a hollow's ground: prim.wgsl says it in words

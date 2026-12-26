@@ -28,25 +28,29 @@ var<private> soFar_: f32 = 1e9;
 var<private> care_: f32 = 1e9;
 // how far the edge of one bed stands back, in chips
 fn bedFace(q: vec3f, n1: f32, n2: f32) -> f32 { let w = q.y * 6.2831853; return 0.55 * q.z + 0.9 * abs(n1 * cos(w) + n2 * sin(w)); }
+// where bed i of a block begins
+fn bedEdge(p: Prim, i: f32, m: f32, th: f32) -> f32 { if (i < 0.5) { return -1e3; } if (i > m - 0.5) { return 1e3; } return (i + 0.6 * (hash3(p.seed, 100u + u32(i)).x - 0.5)) * th - p.size.y; }
+// Inside, the border between two beds is no surface: what counts is how far it is to where the next bed ends. (Once it was taken for one: a skin of distance 0 through the middle of every hollow, which the relief of the rock blew up into slabs floating in the air, and slits that ran into the blocks)
+fn bedNext(d: f32, h: f32, f: f32) -> f32 { if (d < 0.0) { let g = max(-f, 0.0); return max(d, -sqrt(h * h + g * g)); } return min(d, max(h, f)); }
 fn broken(p: Prim, l: vec3f) -> f32 {
   let s = p.size; let k = p.par.z; let e0 = abs(l) - s; var a = max(e0.x, e0.z); var b = min(e0.x, e0.z); let c = e0.y; let n = u32(p.par.x);
   for (var i = 0u; i < n; i++) { let q = hash3(p.seed, i); let t = q.x * 6.2831853; let z = q.y * 2.0 - 1.0; let r = sqrt(1.0 - z * z); let nn = vec3f(r * cos(t), z, r * sin(t)); let e = dot(nn, l) - dot(abs(nn), s) * (0.42 + 0.3 * q.z); if (e > a) { b = a; a = e; } else if (e > b) { b = e; } }
-  let whole = max(a, c); /* chips only ever take away: outside and deep inside the plain shape is enough */ if (whole > min(0.07, min(soFar_, care_)) || whole < -3.0 * k) { return whole - p.round; }
+  let whole = max(a, c); /* chips only ever take away: outside and deep inside the plain shape is enough. But not close by: there the true face may lie half a metre deeper, and where a hollow says that it begins just here, the relief of the rock (up to some 20 cm) breaks through and opens a slit along the plain shape. And whoever asks with little care must hear the same: else a square is passed over that holds surface */ if (whole > min(select(0.07, 0.30, p.op == 1u), min(soFar_, care_ + select(0.0, 0.25, p.op == 1u))) || whole < -3.0 * k) { return whole - p.round; }
   let o = hash3(p.seed, 91u) * 60.0 + p.pos.xzy * 0.37; let dice = hash3(p.seed, 92u); let f = 0.16 / k;
   let n1 = gn(vec3f(l.x, 0.0, l.z) * f * 1.5 + o); let n2 = gn(l * f * 3.1 + o.zxy);
   // the beds: 2 to 6 in a block
-  let m = 2.0 + floor(dice.x * 4.99); let th = 2.0 * s.y / m; let y = (l.y + s.y) / th; let j0 = clamp(floor(y), 0.0, m - 1.0); var side = 1e9;
+  let m = 2.0 + floor(dice.x * 4.99); let th = 2.0 * s.y / m; var side = 1e9;
   // a face is worked out only where it could be the outer one: gn stays within 0.9
-  let least = whole - 0.33 * k; if (a + 1.70 * k < least) { side = least; } else { let g = u32(j0); let q0 = hash3(p.seed, 100u + g); let q1 = hash3(p.seed, 101u + g); let lo = select((j0 + 0.6 * (q0.x - 0.5)) * th - s.y, -1e3, j0 < 0.5); let hi = select((j0 + 1.0 + 0.6 * (q1.x - 0.5)) * th - s.y, 1e3, j0 > m - 1.5);
-    side = max(max(lo - l.y, l.y - hi), a + k * bedFace(q0, n1, n2)); if (hi - l.y < side) { side = min(side, max(hi - l.y, a + k * bedFace(q1, n1, n2))); } if (l.y - lo < side) { side = min(side, max(l.y - lo, a + k * bedFace(hash3(p.seed, 99u + g), n1, n2))); } }
+  let least = whole - 0.33 * k; if (a + 1.70 * k < least) { side = least; } else { var j = clamp(floor((l.y + s.y) / th), 0.0, m - 1.0); var lo = bedEdge(p, j, m, th); var hi = bedEdge(p, j + 1.0, m, th); if (l.y < lo) { j -= 1.0; hi = lo; lo = bedEdge(p, j, m, th); } else if (l.y > hi) { j += 1.0; lo = hi; hi = bedEdge(p, j + 1.0, m, th); }
+    let g = u32(j); side = a + k * bedFace(hash3(p.seed, 100u + g), n1, n2); if (hi - l.y < abs(side)) { side = bedNext(side, hi - l.y, a + k * bedFace(hash3(p.seed, 101u + g), n1, n2)); } if (l.y - lo < abs(side)) { side = bedNext(side, l.y - lo, a + k * bedFace(hash3(p.seed, 99u + g), n1, n2)); } }
   var d = max(c + k * (0.10 + 0.22 * n1 + 0.14 * n2), side);
   // edges and corners: far from them there is nothing to chip
   let ac = 0.5 * (a + c); let ab = 0.5 * (a + b); let abc = (a + b + c) / 3.0; if (ac + 1.80 * k > least || ab + 1.95 * k > least || abc + 4.9 * k > least) { let n3 = gn(l * f + o.yzx); let n4 = abs(n2) * 1.1;
   d = max(d, ac + k * (0.06 + 1.30 * max(n3 + 0.02, 0.0) + 0.55 * n4));
   d = max(d, ab + k * (0.10 + 1.50 * max(0.02 - n3, 0.0) + 0.45 * n4));
   d = max(d, abc + k * (0.15 + 2.4 * max(n1 + n3, 0.0) + 0.4 * n4)); }
-  // a joint that opened when it came down
-  if (dice.y < 0.45 && k > 0.03) { let t = dice.z * 6.2831853; let u = l.x * cos(t) + l.z * sin(t) - (fract(dice.z * 57.0) - 0.5) * min(s.x, s.z) + 0.06 * n1 + 0.03 * n2 + 0.10 * l.y; d = max(d, (0.05 + 0.10 * n1) * k - abs(u) * 0.9); }
+  // a joint that opened when it came down: not in the hollow it left, there it would be a wall standing in the air
+  if (p.op != 1u && dice.y < 0.45 && k > 0.03) { let t = dice.z * 6.2831853; let u = l.x * cos(t) + l.z * sin(t) - (fract(dice.z * 57.0) - 0.5) * min(s.x, s.z) + 0.06 * n1 + 0.03 * n2 + 0.10 * l.y; d = max(d, (0.05 + 0.10 * n1) * k - abs(u) * 0.9); }
   return d - p.round;
 }
 // the ground of a hollow where it stands out into another way: a ledge of rock, never a drum. Its rim runs in and out (outwards only, so that it still reaches the walls of its own hollow), bed by bed, and it draws in below. par.z: how much

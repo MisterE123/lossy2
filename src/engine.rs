@@ -65,6 +65,7 @@ impl Feel { pub fn at(&self, p: Vec3) -> f32 { let q = ((p - self.lo) / self.ste
 
 /// is more of a piece known now than when it was made? Any strip counts, however thin: what was left out stays a hole for ever (once half a metre was let pass here, and floors had black strips along the borders of pieces)
 fn more(known: &Aabb, now: &Aabb) -> bool { now.lo.cmplt(known.lo - 1e-3).any() || now.hi.cmpgt(known.hi + 1e-3).any() }
+#[path = "isles.rs"] mod isles;
 #[cfg(test)] mod tests { use super::*;
     #[test] fn no_ground_outside_the_known_world() { let a = Aabb { lo: Vec3::splat(-10.0), hi: Vec3::splat(10.0) }; assert!(grounded(&a, Vec3::ZERO) && !grounded(&a, vec3(50.0, 0.0, 0.0)) && !grounded(&a, vec3(9.0, 0.0, 0.0)) && !grounded(&a, vec3(0.0, -8.0, 0.0))); }
     #[test] fn a_thin_strip_is_made_too() { let a = |x: f32| Aabb { lo: vec3(15.36, 9.216, 9.216), hi: vec3(18.432, 12.288, x) }; let whole = a(12.288); assert!(more(&a(11.98), &whole)); assert!(more(&a(12.2), &whole)); assert!(!more(&whole, &whole)); assert!(!more(&whole, &a(11.98))); }
