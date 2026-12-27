@@ -28,16 +28,27 @@ var<workgroup> part_: array<u32, 32>;
 var<workgroup> partN_: atomic<u32>;
 var<workgroup> told_: array<f32, 256>; // what each cube was told; 0: not asked
 fn toldAt(q: vec3i) -> f32 { if (any(q < vec3i(0)) || any(q > vec3i(7, 7, 3))) { return 0.0; } return told_[q.x + 8 * (q.y + 8 * q.z)]; }
+// The solids near a whole block, looked up once by all its cubes together. Each cube used to read the list of its cell for itself, 133 solids in a hall and three times over, and that took longer than all it asked them afterwards. The order stays: later solids go before earlier ones
+var<workgroup> bits_: array<atomic<u32>, 16>;
+var<workgroup> all_: array<u32, 128>;
+var<workgroup> allN_: atomic<u32>; // 0: not known (too many, or the block too large)
+fn cellList(p: vec3f) -> vec2u { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return vec2u(0u); } return cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
+fn among(p: vec3f, r: f32) { let m = atomicLoad(&allN_); if (m == 0u) { gather(p, r); return; } var n = 0; nn = -1; for (var i = 0u; i < m; i++) { let k = all_[i]; if (all(p > prims[k].lo - r) && all(p < prims[k].hi + r)) { if (n >= NEARMAX) { return; } nl[n] = k; n++; } } nn = n; }
 @compute @workgroup_size(8, 8, 4) fn voxels(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_index) li: u32) {
   let at0 = w.x * PARTS + ch.first; let on = at0 < min(atomicLoad(&ctr.bricks), BMAX); let b = blist[select(0u, at0, on)]; let v0 = vec3u((b & 255u) * 8u, ((b >> 8u) & 255u) * 8u, ((b >> 16u) & 255u) * 8u + w.y * 4u); let D = ch.delta; let near = 0.05 + REACH_ + D * 3.5;
-  if (on && li < 32u) { let q = vec3u(li & 3u, (li >> 2u) & 3u, li >> 4u) * 2u; let c = ch.lo + (vec3f(v0 + q) + 1.0) * D; gather(c, near); care_ = D * 3.2; if (abs(dist(c)) <= D * 2.5) { part_[atomicAdd(&partN_, 1u)] = q.x | (q.y << 3u) | (q.z << 6u); } }
+  let mid = ch.lo + (vec3f(v0) + vec3f(4.0, 4.0, 2.0)) * D; let wide = near + D * 6.0; let cv = cellList(mid); let shared_ = on && wide < 1.45 && cv.y > 0u && cv.y <= 512u;
+  if (shared_) { for (var i = li; i < cv.y; i += 256u) { let k = idx[cv.x + i]; if (all(mid > prims[k].lo - wide) && all(mid < prims[k].hi + wide)) { /* here each can be asked for its true distance: once for 256 cubes that costs nothing. A grown body is taken by its box, a cut (op 3) counts everywhere */ var on_ = true; if (prims[k].op != 3u && prims[k].kind != 19u) { on_ = sdPrim(prims[k], mid) <= (wide + select(prims[k].blend, 0.0, prims[k].op == 2u)) * 1.35; } if (on_) { atomicOr(&bits_[i >> 5u], 1u << (i & 31u)); } } } }
+  workgroupBarrier();
+  if (li == 0u && shared_) { var n = 0u; for (var w = 0u; w < 16u; w++) { var b = atomicLoad(&bits_[w]); while (b != 0u) { let i = firstTrailingBit(b); b &= b - 1u; if (n < 128u) { all_[n] = idx[cv.x + w * 32u + i]; } n++; } } if (n <= 128u) { atomicStore(&allN_, n); } }
+  workgroupBarrier();
+  if (on && li < 32u) { let q = vec3u(li & 3u, (li >> 2u) & 3u, li >> 4u) * 2u; let c = ch.lo + (vec3f(v0 + q) + 1.0) * D; among(c, near); care_ = D * 3.2; if (abs(dist(c)) <= D * 2.5) { part_[atomicAdd(&partN_, 1u)] = q.x | (q.y << 3u) | (q.z << 6u); } }
   workgroupBarrier(); let mine = li < atomicLoad(&partN_) * 8u; let e0 = part_[li >> 3u] + ((li & 1u) | ((li & 2u) << 2u) | ((li & 4u) << 4u)); let v1 = vec3u(e0 & 7u, (e0 >> 3u) & 7u, e0 >> 6u);
-  if (mine) { let c = ch.lo + (vec3f(v0 + v1) + 0.5) * D; gather(c, near); care_ = D * 2.6; let d = dist(c); told_[e0] = select(d, 1e-9, d == 0.0); }
+  if (mine) { let c = ch.lo + (vec3f(v0 + v1) + 0.5) * D; among(c, near); care_ = D * 2.6; let d = dist(c); told_[e0] = select(d, 1e-9, d == 0.0); }
   workgroupBarrier();
   /* which way the rock lies is known from the neighbours, and with it roughly where: most cubes see at once that it is not in them */
   if (mine) { let d = told_[e0]; if (abs(d) <= D * 1.2) { var gr = vec3f(0.0); let v = vec3i(v1); for (var i = 0; i < 3; i++) { var u = vec3i(0); u[i] = 1; let a = toldAt(v - u); let z = toldAt(v + u); gr[i] = select(select(z - d, 0.0, z == 0.0), select((z - a) * 0.5, d - a, z == 0.0), a != 0.0); } let L = length(gr); let n = gr / max(L, 1e-9); let o = abs(n * d / clamp(L / D, 0.45, 2.0)) / D; if (max(o.x, max(o.y, o.z)) < 0.85) { held_[atomicAdd(&heldN_, 1u)] = vec2u(e0, octE(n)); } } }
   workgroupBarrier();
-  if (li >= atomicLoad(&heldN_)) { return; } let h = held_[li]; let v = vec3f(v0 + vec3u(h.x & 7u, (h.x >> 3u) & 7u, h.x >> 6u)); let d = told_[h.x]; let c = ch.lo + (v + 0.5) * D; care_ = 1e9; gather(c, near);
+  if (li >= atomicLoad(&heldN_)) { return; } let h = held_[li]; let v = vec3f(v0 + vec3u(h.x & 7u, (h.x >> 3u) & 7u, h.x >> 6u)); let d = told_[h.x]; let c = ch.lo + (v + 0.5) * D; care_ = 1e9; among(c, near);
   /* the first step was in the direction the neighbours gave; what is found on the way says how fast the field really climbs there */ let n = octD(h.y); var p = c - n * d; let r = h33(c * 977.0 / max(D, 0.001) + vec3f(3.0)); var gk = 1.0;
   for (var i = 0; i < 2; i++) { let e = dist(p); if (i == 0 && abs(d) > D * 0.1) { gk = clamp(d / select(d - e, 1e-9, d == e), 0.5, 2.2); } p -= n * e * gk; if (i == 0) { let o = (p - ch.lo) / D - v; if (any(o < vec3f(0.0)) || any(o >= vec3f(1.0))) { return; } let m = tb(n); p += (m[0] * (r.x - 0.5) + m[1] * (r.y - 0.5)) * D * 0.6; } }
   /* in which of the 4 x 4 x 4 parts of the piece there is any surface, with some room: the finer pieces of the others need not be made */
@@ -61,7 +72,10 @@ var<private> lastD_: f32;
     //CAST if (i_ < 4 || (i_ > 4 && i_ < 10) || i_ > 18) { continue; } if (i_ == 18) { i = 9; }
     var q = c; var o = 0.0; var fineq = false;
     if (i < 4) { q = c + tet(i) * e1; } else if (i == 4) { n = normalize(n); m = tb(n); fineq = true; } else if (i < 9) { q = p + tet(i - 5) * e2; fineq = true; } else if (i < 14) { if (i == 9 && D > 0.02) { /* far off the rim is felt in the plane of the splat itself */ let own = normalize(fnn); m = tb(select(n, own, dot(own, n) > 0.05)); } if (i > 9) { q = p + select(m[0], m[1], i > 11) * select(b, -b, (i & 1) == 0); } else { q = p; } } else if (i == 14) { q = p + n * 0.05 + vec3f(0.0, 0.35, 0.0); } else { o = o1 * f32((i - 14) * (i - 14)); q = p + n * o; }
+    //CAST plain_ = i > 13; liftT_ = 0.0; liftM_ = 0.0;
     let H = map(q); var v = H.d; lastD_ = v; var mic = 0.0; if (fineq) { let L = local(H, q); mic = scene_micro(q, n, L); if (i == 4) { h0 = L; } v -= mic; }
+   
+    //CAST if (i == 4) { plainT_ = liftT_; plainM_ = liftM_; plainN_ = covN_; }
     if (i < 4) { n += tet(i) * v; } else if (i == 4) { p = c + n * mic; lift = mic; } else if (i < 9) { fnn += tet(i - 5) * v; } else if (i < 14) { lap += select(1.0, -4.0, i == 9) * v; if (i > 9) { hang = max(hang, v); } else { /* the middle of the splat may still stand off the rock: it is set down on it, and where that is too far it is left out below */ off = v - lift; if (D > 0.02) { p -= n * clamp(off, -0.5 * D, 0.5 * D); } } } else if (i == 14) { sky = sat(v / 0.35); } else { ao -= ak * max(0.0, o - v) / o * o2; ak *= o3; } }
   fnn = normalize(fnn); lap = lap / (b * 2.0); ao = clamp(ao, 0.04, 1.0); /* a wide splat stands for more than the crack its middle fell into */ let wide = smoothstep(0.012, 0.05, D); ao = mix(ao, max(ao, 0.45), wide); lap *= 1.0 - 0.6 * wide; let ctx = Ctx(sat(lap), sat(-lap), sky, 0.0);
   // how near the grown body is here: the last question asked far off

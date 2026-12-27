@@ -27,8 +27,13 @@ fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat
 const NEARMAX = 64;
 var<private> nl: array<u32, 64>; var<private> nn: i32 = -1;
 fn noted(i: u32) -> u32 { return nl[i]; }
+// Is it certain that this solid lies further than r from here, though its box does not? A box surrounds a slanted or bent solid with much that it never touches: of 54 solids noted at a place in a hall 13 were near, and where more than 64 were noted all 133 of the cell were asked. (plan.rs, `apart`, is the same and is tested)
+fn apart(k: u32, p: vec3f, r: f32) -> bool { let kind = prims[k].kind; let op = prims[k].op; if (op == 3u) { return false; } let m = prims[k].blend + 0.02 + r;
+  if (kind == 9u) { let c = prims[k].size; let b = prims[k].rot; let P = prims[k].par; let sq = select(1.0, P.x, P.x > 0.0); let iv = vec3f(1.0, 1.0 / sq, 1.0); let a = prims[k].pos; let h = (c - a) * iv; let q = (p - a) * iv; let bow = length((a - 2.0 * b.xyz + c) * iv) * 0.25; let d = length(q - h * clamp(dot(q, h) / max(dot(h, h), 1e-6), 0.0, 1.0)); return (d - bow - max(b.w, prims[k].round) - max(P.z * 2.4, P.z * -1.4)) * min(sq, 1.0) > m; }
+  if (kind == 1u && prims[k].par.z >= 0.0) { let z = prims[k].size; let e = m + min(prims[k].blend * 0.6, 1.3); let l = abs(unrot(p - prims[k].pos, prims[k].rot)); if (any(l > z + e)) { return true; } return (length(l / z) - 1.0) * min(z.x, min(z.y, z.z)) > e; }
+  return false; }
 fn gather(p: vec3f, r: f32) { nn = -1; let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return; } let cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; var n = 0;
-  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; if (all(p > prims[k].lo - r) && all(p < prims[k].hi + r)) { if (n >= NEARMAX) { return; } nl[n] = k; n++; } } nn = n; }
+  for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; if (all(p > prims[k].lo - r) && all(p < prims[k].hi + r)) { if (apart(k, p, r)) { continue; } if (n >= NEARMAX) { return; } nl[n] = k; n++; } } nn = n; }
 // of two coats of stone over the same rock (material 9) the one whose middle is nearer shows; a white crust (tag.y) only where no flowstone came
 fn coat(k: u32, p: vec3f) -> f32 { return length(unrot(p - prims[k].pos, prims[k].rot) / prims[k].size) + select(0.0, 0.45, prims[k].par.w > 0.5); }
 // what the walls round here are made of, mixed where two hollows meet so that nothing jumps from one to the next: how much of them is ice, how strong their broad shape is. macR_: that shape here; laid: it is known. more: a covering of the floor still waits for its thickness. winL_: the layer of the solid one meets
@@ -74,7 +79,7 @@ fn map(p: vec3f) -> Hit {
     //CAST if (op == 2u && prims[k].mat == 9u && prims[k].par.y >= 10.0) { if (e < 0.0) { /* mud cracks only in mud; what grows on rock or was eaten out of it not on mud, gravel or fallen stones. Flowstone runs over anything */ let ck = u32(prims[k].par.y); if (win >= 0 && coatOn(ck, prims[max(win, 0)].mat)) { /* and it thins out towards where the other begins */ let far = covO_ >= 0 && !coatOn(ck, prims[max(covO_, 0)].mat); coverCoat(k, p, select(1.0, 1.0 - 2.0 * covB_, far)); } } more = covN_ > covL_; continue; } coverOn(k, h.d, e); more = covN_ > covL_;
     //CAST if (prims[k].kind == 19u && op == 0u) { castR_ = min(castR_, h.d); if (e < castD_) { castD_ = e; castK_ = k; } }
     if (op == 0u) { if (e < h.d + ragged(k, win, p, h.d, e)) { win = i32(k); based = keep; } /* beside a grown body no wide fillet: it would swallow whatever sits on its skin */ var bl = prims[k].blend; if (win >= 0) { if (prims[win].kind == 19u) { bl = min(bl, 0.012); } } h.d = smin(h.d, e, bl); } else if (op == 1u) { if (-e > h.d) { win = i32(k); based = keep; } h.d = -smin(-h.d, e, prims[k].blend); } else if (op == 3u) { h.d = max(h.d, e); } else if (e < 0.0) { if (prims[k].mat == 9u && win >= 0) { if (prims[win].mat == 9u && coat(k, p) > coat(u32(win), p)) { continue; } } win = i32(k); } }
-  //CAST if (h.d >= 0.5 && win >= 0) { if (covN_ > 0 || (prims[win].par.y >= 10.0 && prims[win].layer < 6u)) { h.d -= COVMOST; } }
+  //CAST if (h.d >= 0.5 && win >= 0) { if (covN_ > 0 || (plain_ && plainN_ > 0) || (prims[win].par.y >= 10.0 && prims[win].layer < 6u)) { h.d -= COVMOST; } }
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); winL_ = prims[win].layer; }
   return h;
 }

@@ -71,8 +71,14 @@ impl Prim {
     pub fn fit(mut self) -> Self {
         let m = self.blend + 0.02;
         if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round) + (self.par.z * 2.4).max(-self.par.z * 1.4); let q = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let m = (self.blend / q.min(1.0)).min(self.blend + 1.3) + 0.02; let e = vec3(r + m, r * q.max(1.0) + m * q.max(1.0), r + m); self.lo = a.min(b).min(c) - e; self.hi = a.max(b).max(c) + e; return self; } // a flattened solid's distance is given short, so its melting reaches further
+        let (c, h, q, m) = self.own(m); let k = Mat3::from_quat(q);
+        let e = vec3(k.x_axis.x.abs() * h.x + k.y_axis.x.abs() * h.y + k.z_axis.x.abs() * h.z, k.x_axis.y.abs() * h.x + k.y_axis.y.abs() * h.y + k.z_axis.y.abs() * h.z, k.x_axis.z.abs() * h.x + k.y_axis.z.abs() * h.y + k.z_axis.z.abs() * h.z);
+        let w = self.pos + q * c; self.lo = w - e - m; self.hi = w + e + m; self
+    }
+    /// the box that turns with it: its middle and half sizes in its own frame, the way it is turned, and the room for blending round it
+    fn own(&self, m: f32) -> (Vec3, Vec3, Quat, f32) {
         let m = if self.kind == Kind::Ellipsoid as u32 { m + (self.blend * 0.6).min(1.3) } else { m };
-        let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w); let k = Mat3::from_quat(q);
+        let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w);
         let (mut c, mut h) = (Vec3::ZERO, self.size);
         /* a bent sheet of ice, with its lumps */ if self.kind == Kind::Block as u32 && self.par.z < 0.0 { h += vec3(1.0, 1.0, 1.0) * -self.par.z * 0.6 + Vec3::Y * self.par.w.abs() * 1.35; }
         if self.kind == Kind::Box as u32 && self.par.z < 0.0 { h += vec3(0.02, 0.014, 0.022); }
@@ -83,8 +89,19 @@ impl Prim {
         if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }
         if self.kind == Kind::Cast as u32 { c = self.par.truncate(); }
         if self.kind == Kind::Slab as u32 { c = vec3(0.0, -self.size.y, 0.0); }
-        let e = vec3(k.x_axis.x.abs() * h.x + k.y_axis.x.abs() * h.y + k.z_axis.x.abs() * h.z, k.x_axis.y.abs() * h.x + k.y_axis.y.abs() * h.y + k.z_axis.y.abs() * h.z, k.x_axis.z.abs() * h.x + k.y_axis.z.abs() * h.y + k.z_axis.z.abs() * h.z);
-        let w = self.pos + q * c; self.lo = w - e - m; self.hi = w + e + m; self
+        (c, h, q, m)
+    }
+    /// field.wgsl, `apart`: certainly further than r from here, though its box is not
+    #[cfg(test)] pub fn apart(&self, p: Vec3, r: f32) -> bool { if self.op == 3 { return false; } let m = self.blend + 0.02 + r;
+        if self.kind == 9 { let (a, b, c) = (self.pos, self.rot.truncate(), self.size); let sq = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let iv = vec3(1.0, 1.0 / sq, 1.0); let h = (c - a) * iv; let q = (p - a) * iv; let bow = ((a - b * 2.0 + c) * iv).length() * 0.25; let d = (q - h * (q.dot(h) / h.dot(h).max(1e-6)).clamp(0.0, 1.0)).length(); return (d - bow - self.rot.w.max(self.round) - (self.par.z * 2.4).max(self.par.z * -1.4)) * sq.min(1.0) > m; }
+        if self.kind == 1 && self.par.z >= 0.0 { let z = self.size; let e = m + (self.blend * 0.6).min(1.3); let l = (Quat::from_vec4(self.rot).inverse() * (p - self.pos)).abs(); if l.cmpgt(z + e).any() { return true; } return ((l / z).length() - 1.0) * z.min_element() > e; } false }
+    /// does it truly reach into this box? `lo` and `hi` surround a slanted or bent solid with much that it never touches: in a hall full of streams' beds and rubble every place asked 133 solids and 13 were near. The room for blending is the same as in `fit`. Never says no where the solid is; may say yes where it is not
+    pub fn reaches(&self, lo: Vec3, hi: Vec3) -> bool {
+        if self.lo.cmpgt(hi).any() || self.hi.cmplt(lo).any() { return false; } if self.op == 3 { return true; } let m = self.blend + 0.02;
+        if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round) + (self.par.z * 2.4).max(-self.par.z * 1.4); let q = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let m = (self.blend / q.min(1.0)).min(self.blend + 1.3) + 0.02; let e = vec3(r + m, r * q.max(1.0) + m * q.max(1.0), r + m);
+            let d = a - b * 2.0 + c; let n = 8; let e = e + d.abs() / (4 * n * n) as f32 + 0.001; let at = |i: i32| { let t = i as f32 / n as f32; a + (b - a) * 2.0 * t + d * t * t }; let mut u = at(0); for i in 1..=n { let v = at(i); if (u.min(v) - e).cmple(hi).all() && (u.max(v) + e).cmpge(lo).all() { return true; } u = v; } return false; }
+        let (c, h, q, m) = self.own(m); if q.w.abs() > 0.99999 { return true; } let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5); let w = mid - (self.pos + q * c); let k = Mat3::from_quat(q);
+        [(k.x_axis, h.x), (k.y_axis, h.y), (k.z_axis, h.z)].into_iter().all(|(x, h)| x.dot(w).abs() <= h + m + x.abs().dot(half) + 0.001)
     }
 }
 
