@@ -16,9 +16,11 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
   let t = torchAt(s.p); let E = vw.torch.rgb * t.w;
   if (g > 0.0) {
     if (vw.torch.w > 0.0 && t.w > 1e-5) { let a = castThick(k, q, t.xyz); let free = max(shE, smoothstep(a.y + 0.10, a.y, gap)); L += bodyA_ / PI * E * 0.30 * (1.0 - 0.6 * max(dot(n, t.xyz), 0.0)) * castThru(a.x, g) * free; }
-    // standing lamps: only the few nearest, and only if the way beyond the body is free
+    // standing lamps: only the few nearest, and only as far as their light comes here at all
     for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q0 = lights[i]; if (q0.kind == 3u) { continue; } let w = q0.pos - s.p; let r = length(w); if (r > q0.reach) { continue; } let l = w / r; var e = 1.0 / (4.0 * PI * (r * r + q0.radius * q0.radius)); if (q0.kind == 1u) { e *= 6.0 * smoothstep(q0.cone, mix(q0.cone, 1.0, 0.35), dot(-l, q0.dir)); }
-      let a = castThick(k, q, l); let v = bodyA_ / PI * q0.color * e * 0.30 * (1.0 - 0.6 * max(dot(n, l), 0.0)) * castThru(a.x, g); if (lum(v) < 1e-5) { continue; } L += v * vis(q + l * (a.y + 0.02), q0.pos - l * q0.radius * 1.05, 24); } }
+      /* what cannot be seen beside the light that lies on the stone already is not asked for: first by what the lamp could give at most, then by what the stone lets through. */
+      let v0 = bodyA_ / PI * q0.color * e * 0.30 * (1.0 - 0.6 * max(dot(n, l), 0.0)); let least = max(2.5e-4, 0.03 * lum(bodyA_ * (s.irr + E)) / PI); if (lum(v0) < least) { continue; }
+      let a = castThick(k, q, l); let v = v0 * castThru(a.x, g); if (lum(v) < least) { continue; } /* does the lamp shine as far as here? The way to it was walked once, for every pixel and four lamps: 157 of 170 ms in a lit hall. But the light laid on this place knows it: where a lamp reaches, what stands round throws some of it back, also into the shade */ L += v * smoothstep(0.015, 0.10, lum(s.irr) / max(lum(q0.color) * e, 1e-6)); } }
   if (bodyC_ < 0.03) { return L * (1.0 - bodyC_); }
   // into the clear stone, until something milky or out at the far side
   let b = bent(d, n, 1.0 / 1.5); var st = c * 0.8; var x = s.p - n * c * 1.2; var len = 0.0; var milk = 0.0; var tint = vec3f(0.0); var m = 0.0; var inside = vec3f(0.0); var ended = false; let lone = s.irr / PI + E * 0.02;
