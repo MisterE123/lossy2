@@ -174,6 +174,10 @@ impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + 
     pub named: Vec<(String, Vec3, f32)>, /// where mist lies (mist.rs)
     /// some grown bodies far off are still shown by their plain shapes: the plan is asked for once more
     pub rest: bool,
+    /// asked for somebody who stands in the middle of the place and has seen nothing of it yet: what he cannot see from there may come later (rest)
+    pub arrive: bool,
+    /// how much of what he sees from there goes on beyond the end of this plan (0 to 1)
+    pub open: f32,
     pub mist: Option<crate::mist::Mist> }
 /// one grown body in its place, and the plain solids that stand there until it is made
 #[derive(Clone)] pub struct Set { pub r: crate::casts::Recipe, pub pos: Vec3, pub rot: Quat, pub scale: f32, pub mat: u32, pub until: Vec<Prim> }
