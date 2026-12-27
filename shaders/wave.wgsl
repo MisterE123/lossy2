@@ -2,12 +2,16 @@
 struct Wu { org: vec4i, /* cell at the corner; pictures so far; 1: it runs */ at: vec4f, /* height the water is looked for at, length of a step, time, how strongly it goes back to rest */ body: vec4f, /* the walker's feet, how wide they are */ bvel: vec4f, /* how they move; 1: in the water */ torch: vec4f, /* where the lamp is; its power */ net: vec4f, /* the lamp's mirror image in the water looks up out of it: what it sees gets the light that the water throws */ splash: vec4f, /* where someone jumped in (x, z), seconds since, how hard */ mir: mat4x4f } // corner and side of a cell of the net of light, how high the water stands there, 1: there is one
 const WN = 256;
 const WD = 0.08;
+// where in wsa what is stirred up in the water begins
+const SILT = 65536u;
 const CN = 384;
 const CL = 7;
 struct Wave { ok: bool, rest: f32, e: f32, g: vec2f, v: vec2f, froth: f32, deep: f32 }
 fn wvAt(c: vec2i) -> u32 { return u32(c.x & (WN - 1)) + u32(WN) * u32(c.y & (WN - 1)); }
 fn wvKey(c: vec2i) -> u32 { return (u32(c.x) & 0xffffu) | (u32(c.y) << 16u); }
 fn wvBed(c: vec2i) -> vec4f { let b = wbd[wvAt(c)]; if (bitcast<u32>(b.z) != wvKey(c)) { return vec4f(0.0); } return b; }
+// what is stirred up in the water over a place
+fn siltAt(q: vec2f) -> f32 { let p = q / WD - 0.5; let c = vec2i(floor(p)); if (wu.org.w == 0 || any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 2)) { return 0.0; } let f = p - floor(p); var o = 0.0; for (var i = 0; i < 4; i++) { let e = vec2i(i & 1, i >> 1); let k = c + e; if (wvBed(k).w > 0.5) { let w = mix(1.0 - f, f, vec2f(e)); o += wsa[wvAt(k) + SILT].x * w.x * w.y; } } return o; }
 // the water over a place, smooth from cell to cell; g: how its whole surface slopes
 fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { return o; } let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return o; } let f = p - vec2f(c); let mid = wvBed(c); if (mid.w < 0.5) { return o; } let m = wsa[wvAt(c)];
   let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); let dx = vec3f(f.x - 0.5, -2.0 * f.x, f.x + 0.5); let dz = vec3f(f.y - 0.5, -2.0 * f.y, f.y + 0.5);

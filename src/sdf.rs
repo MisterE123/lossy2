@@ -34,6 +34,12 @@ fn broken(p: &Prim, l: Vec3) -> f32 {
 thread_local! { static RIM: std::cell::Cell<(Vec3, [f32; 4])> = const { std::cell::Cell::new((Vec3::MAX, [0.0; 4])) }; }
 thread_local! { static LUM: std::cell::Cell<(Vec3, f32)> = const { std::cell::Cell::new((Vec3::MAX, 0.0)) }; }
 /// loose stone, and a pile of it (shaders/prim.wgsl)
+/// a sheet that came off a roof of ice, as in shaders/prim.wgsl
+fn melted(p: &Prim, l0: Vec3) -> f32 {
+    let s = p.size; let k = -p.par.z; let t = h1(p.seed, 91) * 6.2831853; let u = ((l0.x * t.cos() + l0.z * t.sin()) / s.x.max(s.z)).clamp(-1.3, 1.3); let l = vec3(l0.x, l0.y + p.par.w * (u * u - 0.35), l0.z); let e = l.abs() - s; let sm = |a: f32, b: f32| { let g = (k - (a - b).abs()).max(0.0); a.max(b) + g * g * 0.25 / k }; let mut d = sm(sm(e.x, e.y), e.z);
+    for i in 0..p.par.x as u32 { let a = h1(p.seed, i * 3) * 6.2831853; let z = h1(p.seed, i * 3 + 1) * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let nn = vec3(r * a.cos(), z, r * a.sin()); d = sm(d, nn.dot(l) - nn.abs().dot(s) * (0.42 + 0.3 * h1(p.seed, i * 3 + 2))); }
+    if d > 1.5 * k + 0.1 { return (d - 0.5 * k) * 0.85; } let o = Vec3::splat((p.seed & 255) as f32) * 0.37; let w = 0.42 / k.max(0.20 * s.x.max(s.z)); (d + k * (0.36 * gn(l * w + o) + 0.16 * gn(l * w * 2.3 + o + 7.0))) * 0.85
+}
 fn lump(w: Vec3) -> f32 { let c = LUM.get(); if c.0 == w { return c.1; } let v = (1.1 * gn(w * 0.40 + 17.0) + 0.75 * gn(w * vec3(0.95, 0.6, 0.95) + 3.0) + 0.40 * gn(w * 2.3 + 31.0)).clamp(-1.4, 1.4); LUM.set((w, v)); v }
 fn pile_h(p: &Prim, x: f32, z: f32) -> f32 { let s = p.size; let m = s.x.min(s.z); let (ux, uy) = (x / m, z / m); let fr = |v: f32| (v * 0.173 - (v * 0.173).floor()) * 6.2831853; let (fx, fy) = (fr(p.pos.x), fr(p.pos.z)); let a = (ux * 2.6 + 1.1 * (uy * 2.1 + fy).sin() + fx).sin(); let b = (uy * 3.7 + 1.3 * (ux * 1.7 + fx).sin() + 1.3 * fy).sin();
     let v = 1.75 * (1.0 - len2(x / s.x, z / s.z) * (1.0 + 0.19 * a + 0.13 * b)); let c = 0.86 - 0.24 * (ux * 4.3 - uy * 2.9 + 2.0 * fx).sin(); let g = (0.5 - (v - c).abs()).max(0.0); let mut h = v.min(c) - 0.5 * g * g; if h < 0.0 { h *= 2.0; } 1.15 * (1.0 - 0.28 * p.round.fract()) * (s.y - p.par.x) * h }
@@ -84,7 +90,7 @@ pub fn prim(p: &Prim, w: Vec3) -> f32 {
         5 => { let mut a = l.z.atan2(l.x).abs(); if a > p.par.z { a = p.par.z; let c = vec3(p.par.x * a.cos(), 0.0, p.par.x * a.sin()); return (vec3(l.x, l.y, l.z.abs()) - c).length() - p.par.y; } len2(len2(l.x, l.z) - p.par.x, l.y) - p.par.y }
         6 => { let (sp, ri) = (p.par.x, p.par.y); let e = if l.y > sp { let k0 = len2(l.x / s.x, (l.y - sp) / ri); let k1 = len2(l.x / (s.x * s.x), (l.y - sp) / (ri * ri)); if k1 < 1e-6 { -s.x.min(ri) } else { k0 * (k0 - 1.0) / k1 } } else { (l.x.abs() - s.x).max(-l.y) }; let z = l.z.abs() - s.z; if e > 0.0 && z > 0.0 { len2(e, z) } else { e.max(z) } }
         7 if p.par.z > 0.0 => broken(p, l),
-        7 => { let mut d = bx(l, s, 0.0); let n = p.par.x as u32; for i in 0..n { let a = h1(p.seed, i * 3) * 6.2831853; let z = h1(p.seed, i * 3 + 1) * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let nn = vec3(r * a.cos(), z, r * a.sin()); let e = (nn.abs() * s).dot(Vec3::ONE); d = d.max(nn.dot(l) - e * (0.42 + 0.3 * h1(p.seed, i * 3 + 2))); } d - p.round }
+        7 => { if p.par.z < 0.0 { return melted(p, l); } let mut d = bx(l, s, 0.0); let n = p.par.x as u32; for i in 0..n { let a = h1(p.seed, i * 3) * 6.2831853; let z = h1(p.seed, i * 3 + 1) * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let nn = vec3(r * a.cos(), z, r * a.sin()); let e = (nn.abs() * s).dot(Vec3::ONE); d = d.max(nn.dot(l) - e * (0.42 + 0.3 * h1(p.seed, i * 3 + 2))); } d - p.round }
         8 => { let n = vec3(s.y, s.x, 0.0).normalize(); bx(l, s, 0.0).max(n.dot(l)) - p.round }
         10 => { let (n, g, r) = (p.par.x, p.par.y, p.par.z); let i = (l.z / g).floor().clamp(0.0, n - 1.0); let mut d = f32::MAX; for k in -1..=1 { let c = (i + k as f32).clamp(0.0, n - 1.0); let top = (c + 1.0) * r; let h = top * 0.5 + 0.3; d = d.min(bx(l - vec3(0.0, top - h, (c + 0.5) * g), vec3(s.x, h, g * 0.5 + 0.004), 0.0)); } d - p.round }
         11 => bx(l + vec3(0.0, s.y, 0.0), s, p.round),
