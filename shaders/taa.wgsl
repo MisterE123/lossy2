@@ -23,9 +23,12 @@ fn spot(q: vec2i, far: f32) -> vec2f { if (far < 0.0) { return wu.j.xy; } return
 fn sane(c: vec3f) -> vec3f { let b = bitcast<vec3u>(c) & vec3u(0x7f800000u); return select(c, vec3f(0.0), b == vec3u(0x7f800000u)); }
 fn tame(c0: vec3f) -> vec3f { let c = min(max(sane(c0), vec3f(0.0)), vec3f(6.0e4)); let q = c * max(ex[0], 0.01); let v = q / (1.0 + dot(q, vec3f(0.25, 0.5, 0.25))); return vec3f(dot(v, vec3f(0.25, 0.5, 0.25)), 0.5 * (v.x - v.z), dot(v, vec3f(-0.25, 0.5, -0.25))); }
 fn wild(y: vec3f) -> vec3f { let v = max(vec3f(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z), vec3f(0.0)); return v / max(1.0 - y.x, 0.02) / max(ex[0], 0.01); }
+var<private> pastRange: vec2f;
 fn before(uv: vec2f, sz: vec2f) -> vec3f { let q = uv * sz; let c = floor(q - 0.5) + 0.5; let f = q - c; let w0 = f * (-0.5 + f * (1.0 - 0.5 * f)); let w1 = 1.0 + f * f * (-2.5 + 1.5 * f); let w2 = f * (0.5 + f * (2.0 - 1.5 * f)); let w3 = f * f * (-0.5 + 0.5 * f); let w = w1 + w2; let a = (c - 1.0) / sz; let b = (c + w2 / w) / sz; let e = (c + 2.0) / sz;
   let k0 = w.x * w0.y; let k1 = w0.x * w.y; let k2 = w.x * w.y; let k3 = w3.x * w.y; let k4 = w.x * w3.y; let t0 = tame(textureSampleLevel(old, smp, vec2f(b.x, a.y), 0.0).rgb); let t1 = tame(textureSampleLevel(old, smp, vec2f(a.x, b.y), 0.0).rgb); let t2 = tame(textureSampleLevel(old, smp, b, 0.0).rgb); let t3 = tame(textureSampleLevel(old, smp, vec2f(e.x, b.y), 0.0).rgb); let t4 = tame(textureSampleLevel(old, smp, vec2f(b.x, e.y), 0.0).rgb);
   // never lighter or darker than what lies there, or dark cracks get a light hem that grows from picture to picture
+  pastRange = vec2f(min(min(min(t0.x, t1.x), min(t3.x, t4.x)), t2.x),
+                    max(max(max(t0.x, t1.x), max(t3.x, t4.x)), t2.x));
   return clamp((t0 * k0 + t1 * k1 + t2 * k2 + t3 * k3 + t4 * k4) / (k0 + k1 + k2 + k3 + k4), min(min(min(t0, t1), min(t3, t4)), t2), max(max(max(t0, t1), max(t3, t4)), t2)); }
 // the picture that comes in may be coarser than the one that goes out: every look is laid down where it was really taken, and what one look does not say the next ones do
 @fragment fn taa(@builtin(position) fp: vec4f) -> @location(0) vec4f {
@@ -35,9 +38,22 @@ fn before(uv: vec2f, sz: vec2f) -> vec3f { let q = uv * sz; let c = floor(q - 0.
   let ow0 = textureLoad(now, c, 0).w; let q = fp.xy / full * 2.0 - 1.0; let d = normalize(wu.fwd.xyz + wu.right.xyz * q.x * wu.right.w - wu.up.xyz * q.y * wu.up.w); var at = wu.eye.xyz + d * near; var goes = 0.0; if (textureLoad(now, c, 0).w < 0.0) { let v = drift(wu.eye.xyz + d * own); goes = length(v); at -= vec3f(v.x, 0.0, v.y) * wu.eye.w; } let k = wu.pvp * vec4f(at, 1.0); if (k.w < 0.02) { return plain; } let uv = k.xy / k.w * vec2f(0.5, -0.5) + 0.5; if (any(uv < vec2f(0.0)) || any(uv > vec2f(1.0))) { return plain; }
   // something nearer stood there a picture ago: what was seen then belongs to it, and has nothing to say about what has come out from behind it
   let e2 = (uv * 2.0 - 1.0) * vec2f(wu.right.w, wu.up.w); let should = k.w * sqrt(1.0 + dot(e2, e2)); let was = abs(textureLoad(old, vec2i(uv * full), 0).w); if (ow0 > 0.0 && was < should * 0.94 - 0.03) { return plain; }
-  var h = before(uv, full); let o = h - m1; let u = max(max(abs(o.x) / sd.x, abs(o.y) / sd.y), abs(o.z) / sd.z); if (u > 1.0) { h = m1 + o / u; } /* the less the past agrees, the less may single looks stand alone: then the soft mean of those around has the say, until there are enough of them again */ let lost = smoothstep(1.0, 2.5, u); let mine = mix(sharp, soft.rgb / soft.w, lost); let moved = length((uv - fp.xy / full) * full); 
+  let previous = before(uv, full); var h = previous; let o = h - m1; let u = max(max(abs(o.x) / sd.x, abs(o.y) / sd.y), abs(o.z) / sd.z); if (u > 1.0) { h = m1 + o / u; } /* the less the past agrees, the less may single looks stand alone: then the soft mean of those around has the say, until there are enough of them again */ let lost = smoothstep(1.0, 2.5, u); let mine = mix(sharp, soft.rgb / soft.w, lost); let moved = length((uv - fp.xy / full) * full);
   // a remembered surface shows the same point several times running: while the eye stands still it must not count for as much each time, or the picture would swim
   let ow = textureLoad(now, c, 0).w; let known = mix(0.05, 1.0, smoothstep(0.10, 0.5, news)); let held = ow > 0.0 && any(abs(spot(c, ow) - wu.j.xy) > vec2f(0.001)); let much = mix(0.09, 0.16, clamp(moved * 0.25, 0.0, 1.0)) * select(1.0, mix(0.45, known, clamp(moved * 2.0, 0.0, 1.0)), held) * clamp(best * 1.5, 0.12, 1.0) * /* and if none is found yet, what was seen here before still holds */ mix(0.4, 1.0, smoothstep(0.004, 0.10, sure)) * mix(1.0, 2.2, lost);
   // ripples are somewhere else in every picture: gathered for long they would become a fog
-  return vec4f(sane(wild(mix(h, mine, min(much * select(1.0, mix(3.2, 2.2, smoothstep(0.1, 0.4, goes)), ow < 0.0), 1.0)))), abs(own));
+  var result = mix(h, mine, min(much * select(1.0, mix(3.2, 2.2, smoothstep(0.1, 0.4, goes)), ow < 0.0), 1.0));
+  // On the same rock, keep all the contrast already present around the
+  // reprojected point. A broad change, e.g. the torch passing over a ledge,
+  // has support in the present neighbourhood. Only isolated new extremes
+  // need more than one look to establish.
+  if (ow > 0.0 && abs(was - should) < 0.025 + 0.035 * should) {
+    let margin = 0.001 + 0.08 * previous.x * (1.0 - previous.x);
+    let lo = min(pastRange.x, m1.x) - margin;
+    let hi = max(pastRange.y, m1.x) + margin;
+    let excess = abs(result.x - clamp(result.x, lo, hi));
+    let change = max(abs(result.x - previous.x), 1e-5);
+    result = mix(result, previous, 0.84 * clamp(excess / change, 0.0, 1.0));
+  }
+  return vec4f(sane(wild(result)), own);
 }

@@ -16,5 +16,12 @@ fn filmc(x: vec3f) -> vec3f { let m = mat3x3f(vec3f(0.8424, 0.0423, 0.0424), vec
 @fragment fn blury(@builtin(position) p: vec4f) -> @location(0) vec4f { let sz = vec2i(textureDimensions(hdr)); var s = vec3f(0.0); var w = 0.0; for (var i = -9; i <= 9; i++) { let k = exp(-f32(i * i) / 32.0); s += textureLoad(hdr, clamp(vec2i(p.xy) + vec2i(0, i), vec2i(0), sz - 1), 0).rgb * k; w += k; } return vec4f(s / w, 1.0); }
 @fragment fn develop(@builtin(position) p: vec4f) -> @location(0) vec4f {
   let sz = vec2f(textureDimensions(hdr)); let uv = p.xy / sz; var c = textureLoad(hdr, vec2i(p.xy), 0).rgb; c = c * 0.93 + textureSampleLevel(glare, smp, uv, 0.0).rgb * 0.07; let q = (uv - 0.5) * vec2f(sz.x / sz.y, 1.0); c *= 1.0 - 0.32 * dot(q, q);
-  var o = filmc(c * ex[0]); let g = h33(vec3f(p.xy, fract(fu.x * 7.13) * 997.0)); let l = lum(o); o += (g.x + g.y - 1.0) * 0.022 * (0.35 + sqrt(l)) * (1.0 - l * 0.6); o = max(o, vec3f(0.0)); if (fu.w == 1.0 || fu.w == 3.0) { o = pow(o, vec3f(2.2)); } return vec4f(o, 1.0);
+  var o = filmc(c * ex[0]);
+  // In the dark, dither the last bit without making still rock crawl.
+  let seed = select(0.0, fract(fu.x * 7.13) * 997.0, day());
+  let g = h33(vec3f(p.xy, seed));
+  let l = lum(o);
+  let grain = select(1.0 / 255.0, 0.022 * (0.35 + sqrt(l)) * (1.0 - l * 0.6), day());
+  o += (g.x + g.y - 1.0) * grain;
+  o = max(o, vec3f(0.0)); if (fu.w == 1.0 || fu.w == 3.0) { o = pow(o, vec3f(2.2)); } return vec4f(o, 1.0);
 }
