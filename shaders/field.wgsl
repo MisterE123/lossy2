@@ -50,7 +50,10 @@ fn map(p: vec3f) -> Hit {
   var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1; var strew = false;
   var cv = vec2u(0u, u32(max(nn, 0))); if (nn < 0) { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; } cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
   // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
-  for (var i = 0u; i <= cv.y; i++) { let end = i == cv.y; var k = 0u; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }
+  for (var i = 0u; i <= cv.y; ) { let end = i == cv.y; var k = 0xffffffffu; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }
+    // The card asks for 32 points at once, each with a list of its own, and those are seldom quite alike: one solid more in one of them, and from there on every point was at another solid, and the ways of all kinds of solids were gone one after the other. So all take the lowest number any of them still has before it, and who has not got that one waits
+    //SUB if (k != subgroupMin(k)) { continue; }
+    i++; if (end) { k = 0u; }
     /* and what lies on the floors comes before all that fell on them or grew there: ice, mud or lava reaches round a foot, not in a ring about it. (Asked by the layer alone: that is the same in every cell of the grid) */ let first = !grown; let up = select(prims[k].layer, 0u, end); /* a way cut through a pile, or through a bank far from the old wall: the wall's broad shape is not known yet, and the cut wants it. Given to the cut alone at the end it made a step where cut and pile meet, and a step is a hole: rock on one side, air on the other, and no surface */ let late = !end && !laid && up >= 4u && up < 6u && prims[k].op < 2u && all(p > prims[k].lo - 0.6) && all(p < prims[k].hi + 0.6) && scene_rock(prims[k].mat, prims[k].par.y);
     let old = select((first && up >= 4u) || (more && up > lay_ && up > 4u), !based || more, end) && win >= 0 && abs(h.d) < 0.5; if (old || late) { let m = scene_macro(p, local(hitOf(h.d, select(i32(k), win, old)), p)); if (old) { h.d += m; }
       if (!end) { if (first || !old) { laid = true; macR_ = m; } if (old) { more = false; }

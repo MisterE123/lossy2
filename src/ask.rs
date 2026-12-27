@@ -1,0 +1,28 @@
+//! A development tool: what does one question to the rock cost the card, and does a change to the shaders change the answers? Points where lines of sight from a place meet the rock, square by square as in a picture, are asked eight times each.
+//! lossy2 ask --scene caves --seed 7 --pos x,y,z[;x,y,z..] [--with FOLDER[;FOLDER..]]: the shaders as they are, then with the files of each folder in place of the same ones.
+use super::*;
+const ASK: &str = "
+struct Ig { eye: vec4f }
+@group(1) @binding(0) var<uniform> ig: Ig;
+@group(1) @binding(1) var<storage, read_write> far: array<f32>;
+@group(1) @binding(2) var<storage, read_write> io: array<f32>;
+fn way(g: vec3u) -> vec3f { let i = g.x; let t = i / 64u; let c = vec2u(t % 64u, t / 64u) * 8u + vec2u(i & 7u, (i >> 3u) & 7u); let q = (vec2f(c) + 0.5) / vec2f(512.0, 256.0); let a = q.x * 6.2831853; let y = 0.95 - 1.9 * q.y; let r = sqrt(1.0 - y * y); return vec3f(r * cos(a), y, r * sin(a)); }
+@compute @workgroup_size(64) fn aim(@builtin(global_invocation_id) g: vec3u) { let d = way(g); var t = 0.05; for (var i = 0; i < 40; i++) { let h = map(ig.eye.xyz + d * t).d; if (h < 0.004) { break; } t += min(h * 0.9, 1.3); if (t > 30.0) { break; } } far[g.x] = t; }
+@compute @workgroup_size(64) fn near(@builtin(global_invocation_id) g: vec3u) { let d = way(g); let t = far[g.x]; gather(ig.eye.xyz + d * t, 0.11 + REACH_); for (var i = 0; i < 8; i++) { io[g.x * 8u + u32(i)] = map(ig.eye.xyz + d * (t - 0.05 + 0.0125 * f32(i))).d; } }
+@compute @workgroup_size(64) fn open(@builtin(global_invocation_id) g: vec3u) { let d = way(g); let t = far[g.x]; for (var i = 0; i < 8; i++) { io[g.x * 8u + u32(i)] = map(ig.eye.xyz + d * t * (0.3 + 0.08 * f32(i))).d; } }";
+const N: u32 = 512 * 256;
+impl Engine {
+    pub fn ask(&mut self, eye: Vec3, with: &[String]) {
+        self.field = None; self.plans = None; let t0 = std::time::Instant::now(); while self.field.is_none() || (!self.grown() && t0.elapsed().as_secs() < 40) { self.want_field(eye); self.receive(eye); let _ = self.g.dev.poll(wgpu::PollType::Poll); std::thread::sleep(std::time::Duration::from_millis(2)); }
+        let g = self.g.clone(); let c = wgpu::ShaderStages::COMPUTE; let ty = |t| wgpu::BindingType::Buffer { ty: t, has_dynamic_offset: false, min_binding_size: None }; let rw = wgpu::BufferBindingType::Storage { read_only: false }; let en = |b, t| wgpu::BindGroupLayoutEntry { binding: b, visibility: c, ty: ty(t), count: None };
+        let l = g.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[en(0, wgpu::BufferBindingType::Uniform), en(1, rw), en(2, rw)] }); let pl = g.dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&self.fields), Some(&l)], ..Default::default() });
+        let us = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC; let far = g.zeros(N as u64 * 4, us); let io = g.zeros(N as u64 * 32, us); let ub = g.buf(&[[eye.x, eye.y, eye.z, 0.0f32]], wgpu::BufferUsages::UNIFORM); let bg = g.bind(&l, &[&ub, &far, &io]); let mut first: Vec<Vec<f32>> = vec![];
+        println!("at {eye:?}, {:.1} s for the place", t0.elapsed().as_secs_f32());
+        for (n, w) in std::iter::once(String::new()).chain(with.iter().cloned()).enumerate() { *crate::gpu::INSTEAD.lock().unwrap() = w.clone(); let bodies = self.scene.bodies(); let own = if n == 0 { self.scene.source() } else { let f = std::path::Path::new(&w).join("caverns.wgsl"); std::fs::read_to_string(f).unwrap_or_else(|_| self.scene.source()) }; let src = crate::gpu::compose("ask", &own, &["@", "field.wgsl"], bodies) + ASK; crate::gpu::INSTEAD.lock().unwrap().clear();
+            let scope = g.dev.push_error_scope(wgpu::ErrorFilter::Validation); let m = g.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("ask"), source: wgpu::ShaderSource::Wgsl(src.into()) }); let t1 = std::time::Instant::now(); let pipe = |n: &str| g.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some("ask"), layout: Some(&pl), module: &m, entry_point: Some(n), compilation_options: Default::default(), cache: None });
+            let go = |p: &wgpu::ComputePipeline| { let t = std::time::Instant::now(); for part in 0..4u32 { let _ = part; } let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); c.set_pipeline(p); c.set_bind_group(0, &self.field.as_ref().unwrap().bg, &[]); c.set_bind_group(1, &bg, &[]); c.dispatch_workgroups(N / 64, 1, 1); } g.queue.submit([e.finish()]); let _ = g.dev.poll(wgpu::PollType::wait_indefinitely()); t.elapsed().as_secs_f32() * 1000.0 };
+            if n == 0 { go(&pipe("aim")); } let ps = [pipe("near"), pipe("open")]; if let Some(e) = pollster::block_on(scope.pop()) { println!("{w}: {}", e.to_string().chars().take(1500).collect::<String>()); continue; } let built = t1.elapsed().as_secs_f32(); let mut told = String::new();
+            for (q, p) in ps.iter().enumerate() { go(p); let mut v: Vec<f32> = (0..7).map(|_| go(p)).collect(); v.sort_by(f32::total_cmp); let a: Vec<f32> = bytemuck::cast_slice(&g.read(&io)).to_vec(); if n == 0 { first.push(a.clone()); } let b = &first[q]; let (mut most, mut other) = (0.0f32, 0); for (x, y) in a.iter().zip(b) { let d = (x - y).abs(); if d > 1e-4 { other += 1; } most = most.max(d); } told += &format!("  {} {:6.2} ms", ["near", "open"][q], v[1]); if n > 0 { told += &format!(" (other answers {other}, up to {most:.4} m)"); } }
+            println!("{:<12}{told}   built in {built:.1} s", if n == 0 { "as it is" } else { w.rsplit(['/', '\\']).next().unwrap_or(&w) }); }
+    }
+}
