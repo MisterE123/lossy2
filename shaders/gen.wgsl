@@ -116,6 +116,4 @@ fn cellAt(c: vec3i, face: u32) -> u32 { let q = vec3u(clamp(c, vec3i(0), vec3i(3
 }
 // ---- a small block of the field round the walker, for feet and shoulders
 @group(1) @binding(5) var<storage, read_write> probe: array<f32>;
-// the air round the eye (airAt in cast.wgsl): blist holds which bricks (three numbers) and how wide their cells are; eight groups for each
-@compute @workgroup_size(4, 4, 4) fn airmap(@builtin(workgroup_id) w: vec3u, @builtin(local_invocation_id) l: vec3u) { let a = w.x >> 3u; let o = vec3u(w.x & 1u, (w.x >> 1u) & 1u, (w.x >> 2u) & 1u) * 4u + l; let b = vec3i(bitcast<i32>(blist[a * 4u]), bitcast<i32>(blist[a * 4u + 1u]), bitcast<i32>(blist[a * 4u + 2u])); let c = (vec3f(b * 8 + vec3i(o)) + 0.5) * bitcast<f32>(blist[a * 4u + 3u]); probe[a * 512u + o.x + 8u * (o.y + 8u * o.z)] = map(c).d; }
 @compute @workgroup_size(4, 4, 4) fn feel(@builtin(global_invocation_id) g: vec3u) { probe[g.x + 32u * (g.y + 32u * g.z)] = dist(ch.lo + vec3f(g) * ch.delta); }
