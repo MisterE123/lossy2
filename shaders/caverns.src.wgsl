@@ -242,7 +242,7 @@ fn loose(m: u32, y: f32) -> bool { return y < 0.40 && (m == 2u || m == 3u || m =
 fn rolled(h: Hit) -> bool { return h.tag.y < -15.0 && h.mat >= 2u && h.mat <= 4u; }
 // how much of a pile lies under mud here (pileSilt in prim.wgsl), 0 to 1
 fn muddy(h: Hit) -> f32 { return select(0.0, -1.0 - h.dim.x, h.mat == 20u && h.dim.x < 0.0); }
-fn scene_micro(p: vec3f, n: vec3f, h1: Hit) -> f32 { var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; d = micro0(p, n, h); }
+fn scene_micro(p: vec3f, n: vec3f, h1: Hit) -> f32 { var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; /* one call only: written twice it doubles the longest function there is */ var k = vec2f(0.0); if (isTill(h1) && h.mat == 3u) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); k = planed(p); } d = micro0(p, n, h); d = mix(d, 0.024 + k.y, k.x); }
   if (netOn_) { netK_ = mudBreak(netQ_, netD_.x, netD_.y, netD_.z, FOOT_); if (!netOnly_) { CRK = netK_.dark; d += 0.75 * netK_.t; } } return d; }
 fn micro0(p: vec3f, n: vec3f, h: Hit) -> f32 {
   if (h.mat == 31u) { return 0.0; }
@@ -258,7 +258,7 @@ fn micro0(p: vec3f, n: vec3f, h: Hit) -> f32 {
 }
 fn lineSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let v = b - a; let t = clamp(dot(p - a, v) / dot(v, v), 0.0, 1.0); return length(p - a - v * t); }
 // ---- Ice is looked into, not at. Two numbers make all its colours: air (s: how strongly bubbles turn the light about, per metre) and dirt (c: what rock dust takes, per metre of green). Ice itself takes red fifty times as strongly as blue (Warren and Brandt 2008), so where air is missing the light goes far and comes back blue; where dust lies in it, green-grey, brown, black. docs/ICE.md 2.5
-fn iceTakes(c: f32) -> vec3f { return vec3f(0.212, 0.056, 0.016) + c * vec3f(0.77, 1.0, 1.5); }
+fn iceTakes(c: f32) -> vec3f { return vec3f(0.212, 0.056, 0.016) + c * vec3f(0.82, 1.0, 1.32); }
 // what a wall of it, thicker than the light goes, throws back
 fn iceTone(s: f32, c: f32) -> vec3f { let q = 2.67 * iceTakes(c) / s; let R = 1.0 + q - sqrt(q * q + 2.0 * q); return 0.49 * R / (1.0 - 0.5 * R); }
 // how the glacier lies: one number that is the same all over one leaf of it. One tilt for a region, folds of tens of metres, small ones in them
@@ -344,10 +344,15 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     default: { return mat0(vec3f(0.02), 0.9); }
   }
 }
+// The ground a glacier lies on (till() in caverns_new.rs marks it): it was ground from one grey rock, sharp grit and splinters, dark with wet; here and there a hump of the rock itself, planed, with scratches all one way for a whole country. x: how much of a hump is here, y: its scratches (m)
+fn isTill(h: Hit) -> bool { return h.mat == 3u && h.tag.x > 1.5 && h.tag.x < 2.5; }
+fn planed(p: vec3f) -> vec2f { let hump = smoothstep(0.20, 0.27, gn(vec3f(p.x, 0.0, p.z) * 0.42 + 3.0) + 0.30 * gn(p * 1.9) + 0.10 * gn(p * 9.0)); if (hump <= 0.0) { return vec2f(0.0); } let a = 2.4 * gn(vec3f(p.x, 0.0, p.z) / 700.0 + 31.0); let u = p.x * cos(a) + p.z * sin(a); let v = p.z * cos(a) - p.x * sin(a); let fine = 1.0 - smoothstep(0.002, 0.008, FOOT_); return vec2f(hump, hump * (0.0045 * gn(vec3f(u * 0.5, 7.0, v * 9.0)) - fine * 0.0016 * smoothstep(0.12, 0.42, gn(vec3f(u * 1.1, 3.0, v * 75.0))) + fine * 0.0006 * gn(vec3f(u * 2.0, 5.0, v * 210.0)))); }
+fn tillTone(m0: Mat, p: vec3f, h: Hit) -> Mat { var m = m0; let stone = h.tag.y < -15.0; let l = lum(m.albedo); var a = mix(m.albedo, vec3f(l), 0.92) * vec3f(0.84, 0.89, 0.92); if (stone) { let id = fract(f32(h.seed % 4001u) * 0.6180339); a = min(a, vec3f(0.30)) * (0.50 + 0.45 * id); if (fract(id * 17.0) > 0.95) { a = mix(a, vec3f(0.26, 0.27, 0.27), 0.6); } } else { let k = planed(p); a = mix(a * 1.25, vec3f(0.112, 0.120, 0.124) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(k.y, 0.0)), k.x); m.rough = mix(m.rough, 0.45, k.x); }
+  m.albedo = a; return wetten(m, 0.25 + 0.5 * smoothstep(-0.25, 0.30, gn(p * 0.8 + 13.0) + 0.3 * gn(p * 4.7))); }
 // Where the ice of a glacier ends against the rock its edge is thin, ragged and laps over it; the rock beside it is wet
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
   var h = h0; var damp = 0.0; if (winL_ < 4u && mixI_ > 0.01 && mixI_ < 0.99 && isRock(h0.mat) && h0.mat != 26u && h0.mat != 16u) { let t = mixI_; let k = t + 4.0 * t * (1.0 - t) * (1.5 * gn(p * 0.9 + 5.0) + 0.9 * gn(p * 3.1) + 0.40 * gn(p * 11.0) + 0.15 * gn(p * 45.0)); if (k > 0.5) { if (h.mat != 27u) { h.mat = 27u; h.tag = vec2f(0.0); } } else { if (h.mat == 27u) { h.mat = 1u; h.tag = vec2f(0.0); } damp = smoothstep(0.10, 0.48, k); } }
-  if (rolled(h)) { h.mat = 5u; } let m = stuff(p, n, ng, h, c); if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
+  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, h0); } if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
 }
 fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   if (h.mat == 29u) { var g = rockOf(5u, p, n, ng, h, c); let k = smoothstep(0.98, 0.55, length(h.lp / h.dim) + 0.22 * gn(p * 0.9) + 0.12 * gn(p * 4.0)); let gr = 0.5 + 0.6 * gn(p * 11.0) + 0.5 * gn(p * 60.0); let soil = k * smoothstep(0.45, 0.8, n.y + 0.3 * gn(p * 1.7)); g.albedo = mix(g.albedo, vec3f(0.085, 0.062, 0.042) * (1.0 + 0.6 * gn(p * 23.0) + 0.5 * gn(p * 90.0)), soil * 0.85); let on = k * smoothstep(0.15, 0.65, n.y + 0.35 * gn(p * 2.3) + 0.2 * gn(p * 9.0)); g.albedo = mix(g.albedo, mix(vec3f(0.030, 0.050, 0.014), vec3f(0.105, 0.140, 0.036), sat(gr)), on * 0.92); g.rough = mix(g.rough, 0.95, on); return g; }
