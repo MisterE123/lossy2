@@ -55,6 +55,8 @@ fn mixOn(k: u32, p: vec3f, d: f32, e: f32) { let o = select(d - e, -e - d, prims
   mixI_ = mix(mixI_, select(0.0, 1.0, ice), smoothstep(-0.30, 0.30, o + lap_)); if (o <= -0.30) { return; } let t = smoothstep(-0.30, 0.30, o); let i = ice || prims[k].mat == 26u; mixA_ = mix(mixA_, select(1.0, 1.0 - 0.7 * clamp(prims[k].par.w, 0.0, 1.0), i), t); }
 // where sand, mud or gravel lies up against rock no line is drawn: tongues of it lie on the rock, rock looks out of it, down to single grains. How much sooner (over 0) the loose ground owns a place where the two pass into one another; the shape stays as it is
 fn ragged(k: u32, win: i32, p: vec3f, d: f32, e: f32) -> f32 { if (prims[k].layer != 4u || win < 0 || abs(d) > 0.10 || abs(e - d) > 0.17) { return 0.0; } let m = prims[k].mat; if (!(m == 2u || m == 3u || m == 4u || m == 20u) || !scene_rock(prims[win].mat, prims[win].par.y)) { return 0.0; } return clamp(0.13 * gn(p * 2.1 + 17.0) + 0.09 * gn(p * 6.7 + 3.0) + 0.05 * gn(p * 23.0) + 0.03 * gn(p * 90.0), -0.16, 0.16); }
+// rays of light fan out over a whole hall: there 32 of them would wade through 32 different lists together
+var<private> alone_: bool = false;
 fn map(p: vec3f) -> Hit {
   based = false; flr_ = vec2f(1e3); flw_ = vec3f(0.0); flD_ = 1e3; stwS_ = 0u; var grown = false; var lay_ = 0u; mixI_ = 0.0; mixA_ = 1.0; laid = false; more = false;
   //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0; covL_ = 0;
@@ -63,7 +65,7 @@ fn map(p: vec3f) -> Hit {
   // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
   for (var i = 0u; i <= cv.y; ) { let end = i == cv.y; var k = 0xffffffffu; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }
     // The card asks for 32 points at once, each with a list of its own, and those are seldom quite alike: one solid more in one of them, and from there on every point was at another solid, and the ways of all kinds of solids were gone one after the other. So all take the lowest number any of them still has before it, and who has not got that one waits
-    //SUB if (k != subgroupMin(k)) { continue; }
+    //SUB if (!alone_ && k != subgroupMin(k)) { continue; }
     i++; if (end) { k = 0u; }
     /* and what lies on the floors comes before all that fell on them or grew there: ice, mud or lava reaches round a foot, not in a ring about it. (Asked by the layer alone: that is the same in every cell of the grid) */ let first = !grown; let up = select(prims[k].layer, 0u, end); /* a way cut through a pile, or through a bank far from the old wall: the wall's broad shape is not known yet, and the cut wants it. Given to the cut alone at the end it made a step where cut and pile meet, and a step is a hole: rock on one side, air on the other, and no surface */ let late = !end && !laid && up >= 4u && up < 6u && prims[k].op < 2u && all(p > prims[k].lo - 0.6) && all(p < prims[k].hi + 0.6) && scene_rock(prims[k].mat, prims[k].par.y);
     let old = select((first && up >= 4u) || (more && up > lay_ && up > 4u), !based || more, end) && win >= 0 && abs(h.d) < 0.5; if (old || late) { let m = scene_macro(p, local(hitOf(h.d, select(i32(k), win, old)), p)); if (old) { h.d += m; }

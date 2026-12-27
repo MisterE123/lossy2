@@ -3,13 +3,21 @@
 @group(0) @binding(13) var<storage, read> casts: array<u32>;
 // a hit on a body carries its number in place of a material
 const CASTS = 0x80000000u;
-// ---- The air round the eye (src/air.rs): how far it is to the rock, kept at places 25 and 50 cm apart in bricks of 8 x 8 x 8, at the end of this same store. A line of sight crosses open air with it at the price of a look into memory, instead of asking dozens of solids at every step. -1: not known here
-const AIR_N = 12; const AIR_W = 516u;
-fn airAt(p: vec3f) -> f32 { let n = arrayLength(&casts); let all_ = AIR_W * 3456u; if (n <= all_ + 64u) { return -1.0; }
-  for (var l = 0u; l < 2u; l++) { let s = select(0.25, 0.5, l == 1u); let v = vec3i(floor(p / s)); let b = v >> vec3u(3u); let m = ((b % AIR_N) + AIR_N) % AIR_N; let at = n - all_ + (l * 1728u + u32(m.x + AIR_N * (m.y + AIR_N * m.z))) * AIR_W;
-    if (casts[at + 3u] != 1u || casts[at] != bitcast<u32>(b.x) || casts[at + 1u] != bitcast<u32>(b.y) || casts[at + 2u] != bitcast<u32>(b.z)) { continue; }
-    let q = vec3u(v & vec3i(7)); let d = bitcast<f32>(casts[at + 4u + q.x + 8u * (q.y + 8u * q.z)]); /* what is known is the middle of the small cube; the relief of the rock and its flatter slopes are allowed for */ return d * 0.92 - distance(p, (vec3f(v) + 0.5) * s) - 0.03; }
+// ---- The air round the eye (src/air.rs): how far it is to the rock, kept at places 12, 25 and 50 cm apart in bricks of 8 x 8 x 8, at the end of this same store. A line of sight crosses open air with it at the price of a look into memory, instead of asking dozens of solids at every step. -1: not known here
+const AIR_N = 24; const AIR_W = 516u; const AIR_L = 3u; const AIR_B = 13824u;
+fn airBrick(b: vec3i, l: u32, base: u32) -> u32 { let m = ((b % AIR_N) + AIR_N) % AIR_N; let at = base + (l * AIR_B + u32(m.x + AIR_N * (m.y + AIR_N * m.z))) * AIR_W; return select(at + 4u, 0u, casts[at + 3u] != 1u || casts[at] != bitcast<u32>(b.x) || casts[at + 1u] != bitcast<u32>(b.y) || casts[at + 2u] != bitcast<u32>(b.z)); }
+fn airAt(p: vec3f) -> f32 { let n = arrayLength(&casts); let all_ = AIR_W * AIR_L * AIR_B; if (n <= all_ + 64u) { return -1.0; }
+  for (var l = 0u; l < AIR_L; l++) { let s = 0.125 * f32(1u << l); let v = vec3i(floor(p / s)); let at = airBrick(v >> vec3u(3u), l, n - all_); if (at == 0u) { continue; }
+    let q = vec3u(v & vec3i(7)); let d = bitcast<f32>(casts[at + q.x + 8u * (q.y + 8u * q.z)]); /* what is known is the middle of the small cube; the relief of the rock and its flatter slopes are allowed for */ return d * 0.92 - distance(p, (vec3f(v) + 0.5) * s) - 0.03; }
   return -1.0; }
+// The same, read smoothly between the places it is kept at: not on the safe side, but true to a few centimetres, and that is all that light needs which has come some way. -1e3: not known here
+fn airSoft(p: vec3f) -> f32 { let n = arrayLength(&casts); let all_ = AIR_W * AIR_L * AIR_B; if (n <= all_ + 64u) { return -1e3; }
+  for (var l = 0u; l < AIR_L; l++) { let q = p / (0.125 * f32(1u << l)) - 0.5; let v = vec3i(floor(q)); let f = q - floor(q); let b0 = v >> vec3u(3u); let one = all((v & vec3i(7)) < vec3i(7)); var at = airBrick(b0, l, n - all_); if (at == 0u) { continue; } var o = 0.0; var i = 0u;
+    for (; i < 8u; i++) { let c = v + vec3i(vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u)); if (!one) { at = airBrick(c >> vec3u(3u), l, n - all_); if (at == 0u) { break; } } let k = vec3u(c & vec3i(7)); let w = mix(1.0 - f, f, vec3f(c - v)); /* how deep the rock is does not matter, and would eat away what is thin */ o += max(bitcast<f32>(casts[at + k.x + 8u * (k.y + 8u * k.z)]), -0.06) * w.x * w.y * w.z; } if (i == 8u) { return o; } }
+  return -1e3; }
+// a ray of light through it, from o to e: 1 it arrives, 0 it meets rock (at metT_, counted from o), -1 it comes to where nothing is known
+var<private> metT_: f32;
+fn airWalk(o: vec3f, e: vec3f) -> f32 { let v = e - o; let L = length(v); let d = v / max(L, 1e-6); var t = 0.0; for (var k = 0; k < 96; k++) { if (t > L - 0.15) { return 1.0; } let a = airSoft(o + d * t); if (a < -900.0) { return -1.0; } if (a < 0.0) { metT_ = t; return 0.0; } t += clamp(a * 0.9, 0.05, 2.0); } metT_ = t; return 0.0; }
 // what the last map() saw: how far the nearest body was, which one, and how far everything before it
 var<private> castD_: f32 = 1e3; var<private> castK_: u32 = 0u; var<private> castR_: f32 = 1e3; var<private> castC_: f32 = 0.0;
 fn matOf(k: u32) -> u32 { if (prims[k].kind == 19u) { return CASTS | k; } return prims[k].mat; }
