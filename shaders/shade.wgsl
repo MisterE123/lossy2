@@ -249,8 +249,10 @@ fn mistAt(p: vec3f) -> f32 { let q = p.xz - vw.mist2.xz - 0.5; let c = vec2i(flo
   airs_ = g / max(a, 1e-4); return a * (1.0 + 0.2 * vw.mist.w); }
 // does the lamp see this place in the air? One look at its shadow picture
 fn airlit(p: vec3f) -> f32 { let k = vw.tvp * vec4f(p, 1.0); if (k.w <= 0.02) { return 1.0; } let q = k.xy / k.w; if (any(abs(q) > vec2f(0.995))) { return 1.0; } let t = vec2i((q * vec2f(0.5, -0.5) + 0.5) * vec2f(textureDimensions(shad))); return smoothstep(-0.10, 0.02, 0.05 / max(textureLoad(shad, t, 0), 1e-5) - k.w); }
-// melt water from under a glacier carries ground rock as fine as flour: grey milk, one sees a hand deep into it. Known by its pale tint (caverns_water.rs)
-fn milky(w: Water) -> f32 { return select(1.0, 14.0, min(w.tint.x, min(w.tint.y, w.tint.z)) > 0.62); }
+// melt water from under a glacier carries ground rock as fine as flour: grey milk, one sees a hand deep into it. How murky a cell of water is tells it (milks() in caverns_water.rs): over 0.62 it is milk, and fades with the way
+const MILK: vec3f = vec3f(0.80, 0.83, 0.81);
+fn milkOf(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); return f32(idx[w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y)] >> 26u) * 0.0125; }
+fn milky(w: Water, q: vec2f) -> f32 { if (w.mask.x == 0u || (w.mask.w >> 31u) == 1u) { return 0.0; } let p = (q - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p); return smoothstep(0.64, 0.77, mix(mix(milkOf(w, c), milkOf(w, c + vec2i(1, 0)), f.x), mix(milkOf(w, c + vec2i(0, 1)), milkOf(w, c + vec2i(1, 1)), f.x), f.y)); }
 // drops throw light mostly onward, and a little of it right back
 fn onward(c: f32) -> f32 { return 0.045 + 0.55 * exp(9.0 * (c - 1.0)); }
 // what the standing lamps would give a place if nothing stood between; d: way of looking (0: from all sides alike)
@@ -304,7 +306,7 @@ fn misty(c: vec2i, d: vec3f, far: f32, s: Px, j0: vec3f) -> vec4f {
   if (s.ok && wi < 0) { s = moist(s); shE = 1.0; if (vw.torch.w > 0.0) { let tq = torchAt(s.p); if (tq.w > 1e-5) { let e = unpack2x16unorm(todo[shadeAt(c)]); shE = e.x; gap = e.y * 16.0; } } shE *= footL; L = radiance(s, d, j, true); if (s.r < 16.0) { L += thrown(s, -d, j); } }
   //CAST if (s.ok && wi < 0 && bodyK_ > 0u) { L += castLight(s, d, j); }
   if (wi >= 0 || pi >= 0) { let p = vw.eye.xyz + d * wt;
-    if (wi >= 0) { let w = waters[wi]; let murk = wetMurk(w, p.xz) * milky(w);
+    if (wi >= 0) { var w = waters[wi]; let mk = milky(w, p.xz); let murk = wetMurk(w, p.xz) * mix(1.0, 14.0, mk); w.tint = mix(w.tint, MILK, mk);
       // below: bent a little, dimmed by the depth it was seen through
       let u = s; let up = scene_sky(vec3f(0.0, 1.0, 0.0)); if (u.ok) { let seg = max(u.r - wt, 0.0); /* rock under water is darker than dry: water fills its pores. Ice is not */ let soaked = select(1.0, mix(1.0, mix(0.42, 0.90, smoothstep(0.0, 0.06, u.alb.b - u.alb.r)), smoothstep(0.0, 0.025, seg)), w.mask.x > 0u); var ca = scene_caus(u.p, u.n, T0) * soaked;
         // the waves of running water gather the lamp's light into a net on its bed
@@ -321,7 +323,7 @@ fn misty(c: vec2i, d: vec3f, far: f32, s: Px, j0: vec3f) -> vec4f {
     L = L * (1.0 - F) + hit * F; let tl = torchAt(p); if (tl.w > 0.0) { let on = vw.torch.rgb * tl.w * lit(p, n, 0.02, j.xy, 4); let gl = ggx(n, -d, tl.xyz, vec3f(0.0), select(rough, 0.05, pi >= 0), 0.0, 0.001); L += select(gl, min(gl, vec3f(2.5)) * 0.5, pi >= 0) * on; /* light that has gone into the water spreads there: a ripple that leans away from the lamp does not leave a black hole in it */ wash += on * max(select(dot(n, tl.xyz), mix(tl.y, dot(n, tl.xyz), 0.50), wi >= 0), select(0.0, 0.35 * tl.y, wi >= 0)); }
     for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q = lights[i]; if (q.kind == 3u) { L += ggx(n, -d, -q.dir, vec3f(0.0), rough, 0.0, q.radius) * q.color; wash += q.color * max(-q.dir.y, 0.0); } }
     // silt that a flood carries throws the light back: such water is not dark but brown
-    if (wi >= 0 && vw.haze.w <= 0.0) { let m = wetMurk(waters[wi], p.xz) * milky(waters[wi]); let k = smoothstep(0.5, 3.0, m); if (k > 0.0) { let seg = select(9.0, max(s.r - wt, 0.0), s.ok); /* it goes in clouds that turn over and drift */ let h0 = fract(T0 * 0.11); let h1 = fract(T0 * 0.11 + 0.5); let a = p.xz - wv.v * (h0 - 0.5) * 6.0; let b = p.xz - wv.v * (h1 - 0.5) * 6.0 + 7.1; let e = T0 * 0.12; let c = mix(gn(vec3f(a * 1.1 + 0.5 * gn(vec3f(a * 1.9, e + 4.0)), e)) + 0.55 * gn(vec3f(a * 3.7 + 0.6 * gn(vec3f(a * 2.9, e + 8.0)), e * 1.7)), gn(vec3f(b * 1.1 + 0.5 * gn(vec3f(b * 1.9, e + 4.0)), e)) + 0.55 * gn(vec3f(b * 3.7 + 0.6 * gn(vec3f(b * 2.9, e + 8.0)), e * 1.7)), abs(h0 * 2.0 - 1.0)); L += (1.0 - F) * k * select(mix(vec3f(0.120, 0.074, 0.038), vec3f(0.175, 0.118, 0.066), sat(0.5 + 1.1 * c)), waters[wi].tint * waters[wi].tint * (0.33 + 0.10 * c), milky(waters[wi]) > 1.0) * wash / PI * (1.0 - exp(-1.4 * m * seg)); } }
+    if (wi >= 0 && vw.haze.w <= 0.0) { let mk = milky(waters[wi], p.xz); let m = wetMurk(waters[wi], p.xz) * mix(1.0, 14.0, mk); let k = smoothstep(0.5, 3.0, m); if (k > 0.0) { let seg = select(9.0, max(s.r - wt, 0.0), s.ok); /* it goes in clouds that turn over and drift */ let h0 = fract(T0 * 0.11); let h1 = fract(T0 * 0.11 + 0.5); let a = p.xz - wv.v * (h0 - 0.5) * 6.0; let b = p.xz - wv.v * (h1 - 0.5) * 6.0 + 7.1; let e = T0 * 0.12; let c = mix(gn(vec3f(a * 1.1 + 0.5 * gn(vec3f(a * 1.9, e + 4.0)), e)) + 0.55 * gn(vec3f(a * 3.7 + 0.6 * gn(vec3f(a * 2.9, e + 8.0)), e * 1.7)), gn(vec3f(b * 1.1 + 0.5 * gn(vec3f(b * 1.9, e + 4.0)), e)) + 0.55 * gn(vec3f(b * 3.7 + 0.6 * gn(vec3f(b * 2.9, e + 8.0)), e * 1.7)), abs(h0 * 2.0 - 1.0)); L += (1.0 - F) * k * mix(mix(vec3f(0.120, 0.074, 0.038), vec3f(0.175, 0.118, 0.066), sat(0.5 + 1.1 * c)), MILK * MILK * (0.33 + 0.10 * c), mk) * wash / PI * (1.0 - exp(-1.4 * m * seg)); } }
     if (cover > 0.0) { L = mix(L, scum * wash / PI * (0.7 + 0.3 * n.y) * froth, cover); } far = min(wt, 60.0);
   }
   if ((!none || wi >= 0) && max(vw.haze.x, max(vw.haze.y, vw.haze.z)) > 0.0) { let k = exp(-vw.fog.w * select(wt, far, wi < 0)); L = L * k + scene_haze(d) * (1.0 - k); }

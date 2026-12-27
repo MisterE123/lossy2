@@ -269,11 +269,14 @@ fn iceTone(s: f32, c: f32) -> vec3f { let q = 2.67 * iceTakes(c) / s; let R = 1.
 fn iceLie(p: vec3f) -> f32 { return dot(p, vec3f(0.46, 0.74, 0.27)) + 52.0 * gn(p / 190.0 + 9.0) + 2.4 * gn(p / 17.0 + 2.0) + 0.16 * gn(p / 2.9 + 5.0); }
 // healed crevasses: water froze in them, or they were pressed shut: clear bands, steep, running on for tens of metres, a few centimetres thick, one in some twenty a good deal more. x: metres from the middle of the nearest (over the wall's own measure: 1 at its edge), y: its half thickness
 fn iceScar(q: f32, gap: f32, key: f32, thin: f32) -> vec2f { let i = floor(q / gap); let h = h33(vec3f(i, key, 3.0)); let w = (0.007 + 0.030 * h.y * h.y + select(0.0, 0.05 + 0.22 * h.y, h.z > 0.94)) * thin; return vec2f(abs(q - (i + 0.2 + 0.6 * h.x) * gap), w); }
-// d goes on into the ice along the bent sight line where the eye is known, so what lies deep shifts against the face as one walks by
+// Straight into the wall, in the same three slices from everywhere. Along the bent line of sight it changed with every step, while the picture remembers what it found for some time and renews it square by square: a chequered mosaic of blue and white along every band. In ice full of bubbles the light has forgotten its way after a hand's breadth anyhow
 fn iceDeep(p: vec3f, n: vec3f) -> Mat {
-  var d = -n; var last = 2; if (any(EYE != vec3f(0.0))) { let r = refract(normalize(p - EYE), n, 0.763); if (dot(r, r) > 0.5) { d = r; } last = select(2, select(3, 5, distance(p, EYE) < 3.5), distance(p, EYE) < 9.0); }
+  // inwards from the wall as a whole: from each little hollow by its own slope the bands broke off at every crest, like feathers
+  var d = -n;
+  // (what map() found out just now; to call coverOut here once more made the driver work on the shaders for minutes)
+  //CAST if (DEEP == 3) { let c = select(0, 1, laid); let o = p - covQ_[c]; if (dot(o, o) < 0.04 && dot(covD_[c], n) > 0.3) { d = normalize(-covD_[c] - 0.15 * n); } }
   // the slices it is looked into: how deep the middle of each lies, and how thick it is
-  let at = array<vec2f, 10>(vec2f(0.03, 0.06), vec2f(0.32, 0.50), vec2f(0.012, 0.024), vec2f(0.09, 0.13), vec2f(0.50, 0.70), vec2f(0.004, 0.008), vec2f(0.022, 0.028), vec2f(0.080, 0.090), vec2f(0.24, 0.24), vec2f(0.72, 0.72)); let from_ = select(select(5, 2, last == 3), 0, last == 2);
+  let at = array<vec2f, 5>(vec2f(0.012, 0.024), vec2f(0.09, 0.13), vec2f(0.50, 0.70), vec2f(0.03, 0.06), vec2f(0.32, 0.50));
   // the leaves bend with the glacier: known at the face and at one place inside, between them a straight line
   let l0 = iceLie(p); let lk = (iceLie(p + d * 0.4) - l0) / 0.4; let zone = gn(p / 47.0 + 4.0) + 0.5 * gn(p / 13.0 + 11.0); let hand = gn(p * 0.55 + 21.0);
   let c0 = dot(p, vec3f(0.83, 0.20, -0.52)) + 3.0 * gn(p / 31.0 + 7.0) + 0.10 * gn(p * 0.9 + 1.0); let ck = dot(d, vec3f(0.83, 0.20, -0.52)); let e0 = dot(p, vec3f(0.35, 0.14, 0.93)) + 2.0 * gn(p / 23.0 + 17.0) + 0.06 * gn(p * 1.1 + 9.0); let ek = dot(d, vec3f(0.35, 0.14, 0.93)); let thin = clamp(0.9 + 2.0 * hand, 0.0, 1.7);
@@ -281,7 +284,7 @@ fn iceDeep(p: vec3f, n: vec3f) -> Mat {
   let high = p.y - table(p); let foot = exp(-max(high, 0.0) / (0.55 + 1.9 * smoothstep(-0.30, 0.45, zone + 0.4 * hand))); let bedl = high + 0.35 * gn(p * 0.7 + 3.0) + 0.05 * gn(p * 4.0);
   let veil = 0.45 * smoothstep(0.03, 0.40, gn(p / 29.0 + 33.0)); let w2 = 1.0 - smoothstep(0.03, 0.10, FOOT_); let w3 = 1.0 - smoothstep(0.008, 0.026, FOOT_);
   var T = vec3f(1.0); var L = vec3f(0.0); var face = 0.0;
-  for (var i = 0; i < last; i++) { let z = at[from_ + i]; let q = p + d * z.x; let l = l0 + lk * z.x; let far = 1.0 / (1.0 + 5.0 * z.y);
+  for (var i = 0; i < DEEP; i++) { let z = at[i + select(0, 3, DEEP == 2)]; let q = p + d * z.x; let l = l0 + lk * z.x; let far = 1.0 / (1.0 + 5.0 * z.y);
     // white ice full of air and blue leaves without it, each scale of leaf wedging out along its way
     let v = gn(vec3f(l * 2.9, 0.14 * q.x, 1.7 + 0.14 * q.z)) + 0.85 * far * w2 * gn(vec3f(l * 9.7, 0.31 * q.z, 8.1 + 0.2 * q.x)) + 0.55 * far * far * w3 * gn(vec3f(l * 34.0, 0.6 * q.x, 4.4 + 0.6 * q.z));
     var air = 0.70 + 0.45 * zone + 0.20 * v - 0.62 * smoothstep(-0.03, -0.20, v + 0.45 * zone + 0.05);

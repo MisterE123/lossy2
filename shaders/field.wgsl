@@ -32,6 +32,8 @@ fn gather(p: vec3f, r: f32) { nn = -1; let c = vec3i(floor(p / CS)) - fld.org.xy
 // of two coats of stone over the same rock (material 9) the one whose middle is nearer shows; a white crust (tag.y) only where no flowstone came
 fn coat(k: u32, p: vec3f) -> f32 { return length(unrot(p - prims[k].pos, prims[k].rot) / prims[k].size) + select(0.0, 0.45, prims[k].par.w > 0.5); }
 // what the walls round here are made of, mixed where two hollows meet so that nothing jumps from one to the next: how much of them is ice, how strong their broad shape is. macR_: that shape here; laid: it is known. more: a covering of the floor still waits for its thickness. winL_: the layer of the solid one meets
+// into how many slices of ice one looks (caverns.src.wgsl, iceDeep): two where splats are made. With a third one the driver made of the lamps' light (gen.wgsl, bake) a program ten times as slow, seen only where lamps hang
+const DEEP: i32 = 2;
 var<private> mixI_: f32 = 0.0; var<private> mixA_: f32 = 1.0; var<private> macR_: f32 = 0.0; var<private> laid: bool = false; var<private> more: bool = false; var<private> winL_: u32 = 0u;
 // the edge of ice against rock does not keep to where the two hollows meet: in warm years it drew back, in cold ones it lapped over
 var<private> lap_: f32 = 0.0;
