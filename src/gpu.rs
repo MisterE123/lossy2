@@ -47,7 +47,7 @@ fn with_bodies(t: &str) -> String { let mut t = t.replace("//CAST ", ""); for (a
 /// a folder whose files are taken in place of the same ones (ask.rs)
 pub static INSTEAD: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 fn shader0(name: &str) -> String {
-    { let i = INSTEAD.lock().unwrap(); if !i.is_empty() { if let Ok(t) = std::fs::read_to_string(std::path::Path::new(&*i).join(name)) { return t.replace('\r', ""); } } }
+    { let mut i = INSTEAD.lock().unwrap().clone(); /* for trying things out: SHADERS=folder */ if i.is_empty() { i = std::env::var("SHADERS").unwrap_or_default(); } if !i.is_empty() { if let Ok(t) = std::fs::read_to_string(std::path::Path::new(&*i).join(name)) { return t.replace('\r', ""); } } }
     // never from the folder it was built in: a finished game would then run with shaders that were changed after it
     if let Ok(s) = std::fs::read_to_string(format!("shaders/{name}")) { return s; }
     if let Ok(e) = std::env::current_exe() { if let Some(d) = e.parent() { if let Ok(s) = std::fs::read_to_string(d.join("shaders").join(name)) { return s; } } } if let Some(s) = built_in(name) { return s.into(); } panic!("shader {name} is missing")

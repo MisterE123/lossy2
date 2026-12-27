@@ -276,8 +276,8 @@ Hornito-style lava stalagmite | y<2 F>5 G>.96
 Lava column | h>2 F>3 G>.97
 Blue-green copper silicate coat | i>.5 q>-3 U<.8
 # Ice : @Ice
-Ice stalactite | q>-2.6 U<.8
-Ice stalagmite | q>-2.2 h>1.5 s<.3
+Ice stalactite | q>-2.6 l>.2 U<.8
+Ice stalagmite | q>-2.2 h>1.5 l>.2 s<.3
 Floor ice | y<4 u>.3 U<.8
 Ice layers of dust, lime and soot | V>.25 h>4
 Scalloped glacier wall | F>4 l<.1
