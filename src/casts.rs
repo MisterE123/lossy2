@@ -235,6 +235,8 @@ pub const FIRST: u32 = 2;
 /// these must be there now, each at least as fine as its level: made on several threads, waits until all are done. The same recipe may stand in the row more than once
 pub fn ensure(v: &[(Recipe, u32)]) -> usize { let mut had = HashSet::new(); let v: Vec<&(Recipe, u32)> = shelf(|s| v.iter().filter(|r| had.insert(r.0.key) && !s.settled(r.0.key, r.1)).collect()); if v.is_empty() { return 0; } let next = std::sync::atomic::AtomicUsize::new(0); let k = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(3).clamp(1, v.len()); let done = Mutex::new(vec![]);
     std::thread::scope(|t| for _ in 0..k { t.spawn(|| loop { let i = next.fetch_add(1, SeqCst); if i >= v.len() { return; } let b = make1(&v[i].0, v[i].1); done.lock().unwrap().push((v[i].0.key, v[i].1, b)); }); }); let n = v.len(); shelf(|s| for (k, l, b) in done.into_inner().unwrap() { s.put(k, l, b); }); n }
+/// is there anything of it yet, or known that there is nothing?
+pub fn there(key: u32) -> bool { seen(|s| s.none.contains(&key) || s.kept.contains_key(&key)) }
 /// a body that comes ready packed (from a job of the lab)
 pub fn lay(key: u32, words: Vec<u32>) { let f = |i: usize| f32::from_bits(words[i]); let lo = vec3(f(4), f(5), f(6)); let b = Body { key, level: 0, thin: 1.0, hold: Hold::Hang, lo, hi: lo + vec3(words[0] as f32, words[1] as f32, words[2] as f32) * 16.0 * f(3), cell: f(3), words, drops: vec![] }; shelf(|s| { s.wanted.insert(key, 0); s.put(key, 0, vec![b]); }); }
 type Last = (u32, u64, Option<Arc<Body>>);
