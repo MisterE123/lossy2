@@ -13,8 +13,23 @@ fn chance() -> u32 {
     crate::saves::sum(&format!("{n:x}")) & MASK
 }
 pub fn scripted(args: &[String], set: impl Fn(&str)->bool) -> bool {
-    args.iter().any(|s| matches!(s.as_str(), "--scene" | "--seed" | "--pos")) ||
+    args.iter().any(|s| matches!(s.as_str(), "--scene" | "--seed" | "--pos" | "--out")) ||
         ["LOSSY_KEYS", "START", "ROUTE", "END", "SHOTS"].iter().any(|s| set(s))
+}
+/// Only the first reading requires acknowledgement. A visit from the menu never times out.
+#[derive(Clone,Copy,PartialEq,Debug)]
+pub enum Caving { First, Again, Manual }
+impl Caving {
+    pub fn startup(direct:bool,seen:bool)->Option<Self> {
+        if direct { None } else if seen { Some(Self::Again) } else { Some(Self::First) }
+    }
+    pub fn done(self,seconds:f32,pressed:bool)->bool {
+        match self {
+            Self::First=>pressed && seconds>=1.0,
+            Self::Again=>pressed || seconds>=3.0,
+            Self::Manual=>pressed,
+        }
+    }
 }
 #[cfg(windows)]
 fn clipboard(write: Option<&str>) -> Option<String> {
@@ -59,19 +74,19 @@ fn clipboard(write: Option<&str>) -> Option<String> {
 pub enum Screen { Title, Pause, New, Places, Worlds, Picture, Keys }
 use Screen::*;
 #[derive(Clone,Copy,PartialEq)]
-enum Action { Open(Screen), Resume(usize), Begin, Copy, Draw, Seed, Mode, Place(usize), Adjust(usize), Volume, Do(Pick), Back }
+enum Action { Read, Open(Screen), Resume(usize), Begin, Copy, Draw, Seed, Mode, Place(usize), Adjust(usize), Volume, Do(Pick), Back }
 #[derive(Clone)] struct Line(Action,String,String);
 pub struct Deck {
-    pub page: Screen, pub at: usize, stack: Vec<(Screen,usize)>, pub worlds: Vec<Point>,
+    pub caving: Option<Caving>, pub page: Screen, pub at: usize, stack: Vec<(Screen,usize)>, pub worlds: Vec<Point>,
     pub place: usize, pub mode: Mode, pub input: String, pub editing: bool, random: u32, before: String,
     pub seed: u32, pub word: String, pub picture: crate::picture::Picture, pub bodies: bool, pub notice: String,
 }
 impl Deck {
     pub fn new() -> Self {
-        Self { page:Title, at:0, stack:vec![], worlds:vec![], place:0, mode:Mode::Survival, input:String::new(), editing:false, random:chance(), before:String::new(),
+        Self { caving:None, page:Title, at:0, stack:vec![], worlds:vec![], place:0, mode:Mode::Survival, input:String::new(), editing:false, random:chance(), before:String::new(),
             seed:0, word:String::new(), picture:crate::picture::Picture::new(crate::engine::Quality::HIGH), bodies:true, notice:String::new() }
     }
-    pub fn root(&mut self,page:Screen) { self.stack.clear(); self.page=page; self.at=0; self.editing=false; self.notice.clear(); }
+    pub fn root(&mut self,page:Screen) { self.caving=None; self.stack.clear(); self.page=page; self.at=0; self.editing=false; self.notice.clear(); }
     pub fn chosen(&self)->u32 { if self.input.is_empty() { self.random } else { number(&self.input) } }
     pub fn name(&self)->String { if self.input.bytes().all(|b| b.is_ascii_digit()) { String::new() } else { self.input.clone() } }
     fn offset(&self)->f32 { if self.page==Pause {740.0} else {340.0} }
@@ -104,6 +119,7 @@ impl Deck {
                 row(Open(Keys),"Keys",""); row(Do(Pick::Credits),"Credits","");
                 if self.page==Pause { row(Do(Pick::Title),"Back to title",""); }
                 row(Do(Pick::Quit),"Leave","");
+                if self.page==Title { row(Read,"Before you go caving",""); }
             }
             New => {
                 row(Open(Places),"Place",PLACES[self.place].1);
@@ -163,7 +179,7 @@ impl Deck {
         let Some(Line(a,_,_))=self.lines(0.0).into_iter().nth(self.at) else { return Pick::None };
         if side && !matches!(a,Volume|Adjust(_)|Mode) { return Pick::None; }
         match a {
-            Do(p)=>return p, Resume(k)=>return Pick::Resume(k), Back=>return self.back(),
+            Read=>self.caving=Some(Caving::Manual), Do(p)=>return p, Resume(k)=>return Pick::Resume(k), Back=>return self.back(),
             Open(p)=>{ self.stack.push((self.page,self.at)); self.at=0;
                 if p==New { self.input.clear(); self.random=chance(); self.place=0; self.mode=crate::mode::Mode::Survival; }
                 if p==Places && self.page==New { self.at=self.place; } self.page=p;
@@ -190,11 +206,29 @@ impl Deck {
         let (w,h)=(s.w as f32,s.h as f32);
         let x=(w-1120.0*u)*0.5;
         s.wash(0.0,0.0,w,h,[0.041,0.048,0.055],|_| if self.page==Pause {0.91} else {1.0});
+        if self.caving.is_some() {
+            let x=(w-1000.0*u)*0.5;
+            s.text(f,"Before you go into a real cave",x,222.0*u,56.0*u,INK,1.0);
+            s.wash(x,259.0*u,x+1000.0*u,260.5*u,WARM,|t|0.45*(1.0-t));
+            let mut y=340.0;
+            for paragraph in [
+                "This is a game. Real caving can be very dangerous: never attempt it alone or with amateurs.",
+                "With experienced cavers it is safe and a lot of fun. Find a grotto, a local caving club, and go with them."
+            ] {
+                for line in wrapped(f,paragraph,32.0*u,940.0*u) {
+                    s.text(f,&line,x,y*u,32.0*u,INK,1.0); y+=48.0;
+                }
+                y+=32.0;
+            }
+            s.text(f,"caves.org",x,y*u,29.0*u,WARM,1.0);
+            s.text(i,"Press any key to go on",x,826.0*u,26.0*u,DIM,1.0);
+            return;
+        }
         let head=match self.page {Title=>"Lossy 2",Pause=>"Pause",Worlds=>"Worlds",Places=>"Places",New=>"New world",Keys=>"Keys",Picture=>"Picture"};
         let lines=self.lines(volume);
         let per=if self.page==Places {18} else {12};
         let first=self.at/per*per;
-        let dy=match self.page { Places=>33.0, New|Title=>65.0, _=>49.0 };
+        let dy=match self.page { Places=>33.0, Title=>59.0, New=>65.0, _=>49.0 };
         let top=if matches!(self.page,New|Title) {155.0} else {105.0};
         s.text(f,head,x,top*u,if self.page==Title {72.0*u} else {54.0*u},INK,1.0);
         s.wash(x,(top+31.0)*u,x+1120.0*u,(top+32.5)*u,WARM,|t|0.45*(1.0-t));
@@ -207,7 +241,7 @@ impl Deck {
         if self.page==Worlds && self.worlds.is_empty() { s.text(i,"No checkpoints yet.",x,193.0*u,26.0*u,DIM,1.0); }
         for (k,Line(_,a,b)) in lines.iter().enumerate().skip(first).take(per) {
             let y=if self.page==Keys {795.0} else if self.page==Worlds && self.worlds.is_empty() {260.0} else {top+92.0+dy*(k-first) as f32};
-            let y=y*u; let on=k==self.at; let z=if self.page==Places {23.0} else {29.0};
+            let y=y*u; let on=k==self.at; let z=if self.page==Places || matches!(lines[k].0,Action::Read) {23.0} else {29.0};
             let (l,r)=(x-20.0*u,x+1120.0*u); let (t,bottom)=(y-(dy*0.5+8.0)*u,y+(dy*0.5-8.0)*u);
             rows.push((l,t,r,bottom,k));
             if on { s.wash(l,t,r,bottom,WARM,|v|0.135*(1.0-v)); s.wash(l,t,l+3.0*u,bottom,WARM,|_|0.8); }
@@ -232,7 +266,7 @@ impl Deck {
             else if self.page==New { "Choose Seed to type a word or number. Leave it empty for chance.".into() }
             else if self.page==Picture { "Left or right to change, or click either half.   Esc to return.".into() }
             else if lines.len()>per { format!("{} / {}    ·    Wheel or arrows for more    ·    Esc to return",self.at+1,lines.len()) }
-            else if self.page==Title { "Arrow keys and Enter, or click to choose.".into() } else { "Esc to return".into() };
+            else if self.page==Title { "Real caves: never alone, never with amateurs. Go with a grotto.".into() } else { "Esc to return".into() };
         s.text(i,&foot,x,856.0*u,21.0*u,DIM,1.0);
     }
 }
@@ -243,9 +277,18 @@ impl Deck {
             assert_eq!(number(s),n);
         }
     }
+    #[test] fn before_caving() {
+        let first=Caving::startup(false,false).unwrap();
+        assert!(!first.done(0.99,true) && !first.done(60.0,false) && first.done(1.0,true));
+        let again=Caving::startup(false,true).unwrap();
+        assert!(again.done(0.1,true) && !again.done(2.99,false) && again.done(3.0,false));
+        for seen in [false,true] { assert_eq!(Caving::startup(true,seen),None); }
+        let mut d=Deck::new(); d.key(K::ArrowUp,"",false); d.key(K::Enter,"",false);
+        let page=d.caving.unwrap(); assert!(!page.done(60.0,false) && page.done(0.1,true));
+    }
     #[test] fn direct() {
         assert!(!scripted(&["play".into()],|_|false));
-        for k in ["--scene","--seed","--pos"] { assert!(scripted(&[k.into()],|_|false)); }
+        for k in ["--scene","--seed","--pos","--out"] { assert!(scripted(&[k.into()],|_|false)); }
         for k in ["LOSSY_KEYS","START","END","SHOTS","ROUTE"] { assert!(scripted(&[],|s|s==k)); }
     }
     #[test] fn keys() {

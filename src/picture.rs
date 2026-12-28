@@ -55,7 +55,8 @@ impl Picture {
         }
     }
     fn path()->std::path::PathBuf { std::env::current_exe().unwrap().with_file_name("Lossy 2 settings.txt") }
-    pub fn read(q:Quality,script:bool)->(Self,f32,bool) {
+    pub fn read(q:Quality,script:bool)->(Self,f32,bool,bool) {
+        let mut seen=false;
         let mut p=Self::new(q); let (mut volume,mut mute)=(1.0,false);
         let file=Self::path();
         let mut set=|key:&str,t:&str| {
@@ -71,6 +72,7 @@ impl Picture {
                 "FULLSCREEN" if v<=1 => p.full=v==1, "VSYNC" if v<=1 => p.wait=v==1,
                 "BRIGHTNESS" if (50..=150).contains(&v) && v%10==0 => p.light=v,
                 "VOLUME" => if let Ok(x)=t.parse::<f32>() { if (0.03..=3.2).contains(&x) { volume=x; } },
+                "CAVING_SEEN" if v<=1 => seen=v==1,
                 "MUTE" if v<=1 => mute=v==1, _ => {}
             }
         };
@@ -84,13 +86,14 @@ impl Picture {
             }
         }
         for (k,_,_) in ITEMS { if let Ok(v)=std::env::var(format!("LOSSY_{k}")) { set(k,&v); } }
-        (p,volume,mute)
+        (p,volume,mute,seen)
     }
-    pub fn save(self,volume:f32,mute:bool) {
+    pub fn save(self,volume:f32,mute:bool,seen:bool) {
         let base=PRESETS.iter().find(|x| x.1.slots==self.q.slots).unwrap().0;
         let mut t=format!("PRESET={base}\nAIM={}\nSHARPNESS={:.0}\nSPLATS={}\nSHADOW={}\n",self.aim,self.floor*100.0,self.q.pool/1_000_000,self.q.shadow);
         if let Some(d)=self.detail { t+=&format!("DETAIL={d}\n"); }
         t+=&format!("ANGLE={}\nFULLSCREEN={}\nVSYNC={}\nBRIGHTNESS={}\nVOLUME={volume}\nMUTE={}\n",self.angle,self.full as u8,self.wait as u8,self.light,mute as u8);
+        if seen { t+="CAVING_SEEN=1\n"; }
         let _=std::fs::write(Self::path(),t);
     }
 }

@@ -161,6 +161,7 @@ impl Menu {
                 m.page=page; save(label,m.sheet(w,h));
             }
             m.deck.worlds.clear();
+            m.root(Title); m.deck.caving=Some(title::Caving::First); save("Caving",m.sheet(w,h));
             for (label,p) in [("First",Title),("Pause",Pause),("New",New),("Places",Places),("Keys",Keys),("Worlds",Worlds),("Title",Title),("Picture",Picture)] {
                 if p==Worlds {
                     for (k,id) in ["caverns","caves","forest","library"].into_iter().enumerate() {

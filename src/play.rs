@@ -3,6 +3,7 @@ use crate::{engine::*, ground::{Ground, Need}, gpu::Gpu, plan::*, scenes, sound}
 use crate::{way::{Recorder, Step}, menu::{Menu, Pick}, saves::{Point, Word}, stay::{safe, upright, worth, Act, Care, Found, Goal, Rock, Stand, Stay}};
 use std::{collections::HashSet, sync::Arc, time::Instant};
 use std::f32::consts::PI;
+use crate::menu::title::Caving;
 use winit::{application::ApplicationHandler, event::*, event_loop::*, keyboard::{KeyCode as K, PhysicalKey}, window::*};
 /// what the body feels, in its own upright world: there up is always y, however it is turned in the place itself
 pub struct Turned<'a> { pub f: &'a Feel, pub q: Quat }
@@ -218,7 +219,7 @@ impl Trail {
 }
 /// on the way into another world: which, where in it, where else if one cannot be there, and how many pictures of its name have been shown. One thing, so that whoever changes his mind changes all of it
 struct Journey { rebuild:bool, id: String, seed: u32, goal: Goal, then: Vec<Goal>, shown: u32 }
-struct App { direct:bool, ctrl:bool, ime:bool, mode: crate::mode::Mode, /// what the body has gathered here (stay.rs). Only `put` and `change` make a new one
+struct App { seen:bool, shown:Option<Instant>, direct:bool, ctrl:bool, ime:bool, mode: crate::mode::Mode, /// what the body has gathered here (stay.rs). Only `put` and `change` make a new one
     stay: Stay, saves: crate::saves::Saves, /// some of the old checkpoints could not be read, and he has not been told yet
     lost: bool, lists: Lists, menu: Option<Menu>, books: Option<crate::books::Reading>, going: Option<Journey>,
     /// the way gone while the notes are on: since when; `Step`. What writes it down (way.rs); was a switch pulled since the last step?
@@ -297,8 +298,19 @@ impl App {
         let m=self.menu.as_mut().unwrap(); m.faint=0.0; m.there(); m.root(crate::menu::title::Screen::Title);
         m.deck.worlds=self.saves.worlds(); m.deck.bodies=true; self.win.as_ref().unwrap().set_title("Lossy 2");
     }
+    /// Count from the first presented frame. A press belongs to this page alone.
+    fn reading_caving(&mut self,pressed:bool)->bool {
+        let Some(m)=self.menu.as_mut() else { return false };
+        let Some(page)=m.deck.caving else { return false };
+        let seconds=self.shown.map_or(0.0,|t|t.elapsed().as_secs_f32());
+        if page.done(seconds,pressed) {
+            self.shown=None; m.deck.caving=None; m.dirty();
+            if page==Caving::First { self.seen=true; self.keep(); }
+        }
+        true
+    }
     fn keep(&self) {
-        if !self.direct { let (v,m)=self.ears.setting(); self.menu.as_ref().unwrap().deck.picture.save(v,m); }
+        if !self.direct { let (v,m)=self.ears.setting(); self.menu.as_ref().unwrap().deck.picture.save(v,m,self.seen); }
     }
     fn tune(&mut self) {
         let p=self.menu.as_ref().unwrap().deck.picture;
@@ -423,13 +435,18 @@ impl App {
         if new { self.relist(false); } /* whoever reads in the menu is not thrown to a find that comes meanwhile */ if self.lists.come() && !self.menu.as_ref().unwrap().is_open() { self.stride(1); }
     }
     fn frame(&mut self) {
-        self.heard(); self.written();
+        self.heard(); self.written(); self.reading_caving(false);
         crate::timeline::mark("loop"); let idle = self.hand.elapsed().as_secs_f32(); if !self.awake { std::thread::sleep(std::time::Duration::from_millis(250)); } else if idle > if self.e.as_ref().is_some_and(|e| e.flood.roar > 0.0) { 900.0 } else { 90.0 } { std::thread::sleep(std::time::Duration::from_millis(120)); }
         let dt = if crate::engine::even() > 0.0 { 1.0 / crate::engine::even() } else { self.last.elapsed().as_secs_f32().min(0.1) }; self.last = Instant::now(); let busy = self.books.as_ref().is_some_and(|b| b.hand.up()); let k = |c| (!busy && self.keys.contains(&c)) as i32 as f32; let (f, r) = (vec3(-self.b.yaw.sin(), 0.0, -self.b.yaw.cos()), vec3(self.b.yaw.cos(), 0.0, -self.b.yaw.sin())); let crouch = self.keys.contains(&K::ControlLeft) || self.keys.contains(&K::KeyC); let flat = self.keys.contains(&K::KeyZ) || self.keys.contains(&K::KeyX); let low = if flat { CRAWL + 0.05 } else if crouch { STOOP } else { STAND }; let v = if self.keys.contains(&K::KeyH) { 11.0 } else if self.keys.contains(&K::ShiftLeft) { 4.6 } else { 3.0 }; let wish = (f * (k(K::KeyW) - k(K::KeyS)) + r * (k(K::KeyD) - k(K::KeyA))).normalize_or(Vec3::ZERO) * v;
         if let Some(mut j) = self.going.take() { if j.shown >= 2 { self.enter(j); if let Some(m) = &mut self.menu { m.there(); } self.last = Instant::now(); return; } j.shown += 1; self.going = Some(j); }
         if self.e.is_none() {
             if self.going.is_none() && self.awake { std::thread::sleep(std::time::Duration::from_millis(16)); }
-            let (s, c) = self.surf.as_ref().unwrap(); if let wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) = s.get_current_texture() { let v = t.texture.create_view(&Default::default()); let g = self.g.as_ref().unwrap(); self.menu.as_mut().unwrap().draw(g, &v, (c.width, c.height), dt, 99, true); g.queue.present(t); } return; }
+            let (s, c) = self.surf.as_ref().unwrap(); if let wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) = s.get_current_texture() { let v = t.texture.create_view(&Default::default()); let g = self.g.as_ref().unwrap(); let m=self.menu.as_mut().unwrap();
+                m.draw(g,&v,(c.width,c.height),dt,99,true); g.queue.present(t);
+                if m.deck.caving.is_some() { self.shown.get_or_insert_with(Instant::now); }
+            }
+            return;
+        }
         crate::timeline::mark("begin"); let veiled = self.menu.as_ref().is_some_and(|m| m.veiled()); let act = self.stay.act(self.mode.free(), veiled, self.going.is_some(), self.paused()); let mut away = None; /* how much of this picture's time has passed for the body */ let mut lived = 0.0; let Some(e) = &mut self.e else { return }; /* first the world, then the body, then what becomes of it */ e.begin(self.b.ease + self.b.turn * self.b.eye(), dt, veiled); let need = self.b.need(); if act == Act::Fly { let q = self.b.turn; let t = e.ground.sure_of(&need).map(|f| Turned { f, q }); let (up, down) = (k(K::Space), (!busy && (crouch || flat)) as i32 as f32); self.stay.flight.step(&mut self.b, t.as_ref(), vec2(k(K::KeyD) - k(K::KeyA), k(K::KeyW) - k(K::KeyS)), up - down, v > 4.0, dt); } else if act == Act::Arrive { let was = self.b.clone(); let rock = Rock { f: e.ground.sure_of(&need), whole: e.stands(was.turn * was.eye()) }; match self.stay.arrival.as_mut().unwrap().look(&mut self.b, rock, &|p| pool(e, &was, p), dt) { Found::Wait => {} Found::Here => self.stay.arrival = None, Found::Next(g, t) => away = Some((g, t)) } } else if act == Act::Walk && e.ground.known(&need, Vec3::ZERO).is_some_and(|(f, n)| self.stay.shaken(&self.b, &Turned { f, q: self.b.turn }, n)) { /* what stands here now was not here a moment ago */ self.log.push(format!("no room any more at {:.1}, set beside it\n", self.b.turn * self.b.feet)); self.b = self.b.afresh(None); self.stay.again(self.saves.ways(&self.id, self.seed, None)); } else if let (Act::Walk, Some((feel, _))) = (&act, e.ground.known(&need, Vec3::ZERO)) { let mid = self.b.turn * (self.b.feet + Vec3::Y * 0.5); let up = e.scene.up(self.seed, mid); self.b.heed(feel, up, dt); let q = self.b.turn; self.b.grip = !busy && self.keys.contains(&K::Space); let at = q * self.b.feet; let plain = (q * Vec3::Y).y > 0.9; self.b.level = if plain { e.surface(at) } else { None }; self.b.stream = e.flow.felt.filter(|w| plain && self.b.level.is_some() && w.at.distance(at) < 1.0 && w.deep > 0.05).map(|w| (q.inverse() * vec3(w.vel.x, 0.0, w.vel.y), (w.level - at.y).clamp(0.0, w.deep))); self.b.drive = vec2(k(K::KeyD) - k(K::KeyA), k(K::KeyW) - k(K::KeyS)) * if v > 4.0 { 1.3 } else { 1.0 }; lived = dt - self.b.goes(&e.ground, wish, low, dt); let ask = !busy && self.keys.contains(&K::KeyR); let here = Stand::of(&self.b); let firm = e.ground.known(&self.b.need(), Vec3::ZERO).is_some_and(|(f, _)| self.b.firm(&Turned { f, q })); if let Some(p) = self.stay.trail.back(&here, firm, ask, dt).or_else(|| self.stay.trail.step(&here, firm, wish != Vec3::ZERO && !self.b.swim, lived)) { self.log.push(format!("held fast at {:.1}, set back\n", here.feet)); self.b = self.b.afresh(Some(p)); self.stay.again(self.saves.ways(&self.id, self.seed, None)); } if (self.b.turn * self.b.feet).y < -400.0 || self.b.air > 14.0 { away = Some((Goal::start(), vec![])); } } if let Some((g, then)) = away { self.place(g, then); } let Some(e) = &mut self.e else { return };
         /* the way he goes is written down while the notes are on the screen (F3): five times a second, with torch, stooping and switches, into "Lossy 2 walk 1.txt", "2" and so on beside the program. ROUTE=file goes the same way again, at the same pace however fast the card is: only so can two builds be compared */
         let lifted = !self.menu.as_ref().is_some_and(|m| m.veiled()); if let Some(q) = route() { if lifted { let mut t = self.way.0.get_or_insert(Instant::now()).elapsed().as_secs_f32(); if crate::engine::even() > 0.0 { use std::sync::atomic::Ordering::SeqCst; let w = &crate::engine::WAY; let n = w.load(SeqCst); /* always from the same picture of the round */ if n > 0 || e.frame % 448 == 0 { if n == 0 { e.set_clock(60.0 + dt as f64); } w.store(n + 1, SeqCst); } t = n as f32 / crate::engine::even(); } let i = q.partition_point(|w| w[0] <= t).clamp(1, q.len() - 1); let (a, b) = (q[i - 1], q[i]); let far = Vec3::new(a[1] - b[1], a[2] - b[2], a[3] - b[3]).length() > 4.0; let s = if far { 1.0 } else { ((t - a[0]) / (b[0] - a[0]).max(1e-3)).clamp(0.0, 1.0) }; let m = |k: usize| a[k] + (b[k] - a[k]) * s; self.b.feet = vec3(m(1), m(2), m(3)); self.b.vel = if far { Vec3::ZERO } else { vec3(m(7), m(8), m(9)) }; self.b.air = 0.0; self.b.high = m(6); self.torch = b[10] > 0.5; if b[11] > 0.5 && self.pulled != b[0] { self.pulled = b[0]; { let eye = self.b.turn * self.b.feet + self.b.turn * Vec3::Y * self.b.high; if let Some((p, on)) = e.scene.pull(self.seed, eye) { self.ears.lever(p, eye, on); if on { e.relight(); } } } } let d = (b[4] - a[4] + PI).rem_euclid(2.0 * PI) - PI; self.b.yaw = a[4] + d * s; self.b.pitch = m(5); self.hand = Instant::now(); if t > q[q.len() - 1][0] { println!("end of the way"); self.saves.owed().wait(); std::process::exit(0); } } }
@@ -445,7 +462,7 @@ impl App {
     }
 }
 impl ApplicationHandler for App {
-    fn resumed(&mut self, el: &ActiveEventLoop) { if self.win.is_some() { return; } let w = Arc::new(el.create_window(Window::default_attributes().with_title("Lossy 2").with_inner_size(winit::dpi::LogicalSize::new(1600, 900)).with_active(self.script.is_none())).unwrap()); let s = self.inst.create_surface(w.clone()).unwrap(); let (g, ad) = Gpu::new(&self.inst, Some(&s)); let sz = w.inner_size(); let mut c = s.get_default_config(&ad, sz.width.max(1), sz.height.max(1)).unwrap(); c.present_mode = wgpu::PresentMode::AutoVsync; if shots() > 0.0 { c.usage |= wgpu::TextureUsages::COPY_SRC; } s.configure(&g.dev, &c); println!("{}", g.name); self.g = Some(Arc::new(g)); self.surf = Some((s, c)); self.menu = Some(Menu::new(self.g.as_ref().unwrap(), self.surf.as_ref().unwrap().1.format)); self.books = Some(crate::books::Reading::new(self.g.as_ref().unwrap(), self.surf.as_ref().unwrap().1.format)); self.win = Some(w);
+    fn resumed(&mut self, el: &ActiveEventLoop) { if self.win.is_some() { return; } let w = Arc::new(el.create_window(Window::default_attributes().with_title("Lossy 2").with_inner_size(winit::dpi::LogicalSize::new(1600, 900)).with_active(self.script.is_none())).unwrap()); let s = self.inst.create_surface(w.clone()).unwrap(); let (g, ad) = Gpu::new(&self.inst, Some(&s)); let sz = w.inner_size(); let mut c = s.get_default_config(&ad, sz.width.max(1), sz.height.max(1)).unwrap(); c.present_mode = wgpu::PresentMode::AutoVsync; if shots() > 0.0 { c.usage |= wgpu::TextureUsages::COPY_SRC; } s.configure(&g.dev, &c); println!("{}", g.name); self.g = Some(Arc::new(g)); self.surf = Some((s, c)); self.menu = Some(Menu::new(self.g.as_ref().unwrap(), self.surf.as_ref().unwrap().1.format));  self.win = Some(w);
         let m=self.menu.as_mut().unwrap(); m.deck.picture=self.initial; m.volume(self.ears.level());
         self.tune();
         if self.direct {
@@ -453,9 +470,27 @@ impl ApplicationHandler for App {
                 self.menu.as_mut().unwrap().deck.word=t;
             }
             let id=self.id.clone(); self.go(&id);
-        } else { self.title(); self.keep(); }
+        } else {
+            self.title();
+            self.menu.as_mut().unwrap().deck.caving=Caving::startup(self.direct,self.seen);
+            // Put the words on the glass before preparing the books. Checkpoints load independently.
+            self.frame();
+        }
+        self.books = Some(crate::books::Reading::new(self.g.as_ref().unwrap(), self.surf.as_ref().unwrap().1.format));
          self.last = Instant::now(); self.win.as_ref().unwrap().request_redraw(); }
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) { if matches!(ev, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }) { self.hand = Instant::now(); } match ev {
+    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) { if matches!(ev, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. }) { self.hand = Instant::now(); }
+        if self.menu.as_ref().is_some_and(|m|m.deck.caving.is_some()) {
+            match &ev {
+                WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
+                    if !is_synthetic && !event.repeat && event.state==ElementState::Pressed { self.reading_caving(true); }
+                    return;
+                }
+                WindowEvent::MouseInput { state:ElementState::Pressed,.. }=>{ self.reading_caving(true); return; }
+                WindowEvent::MouseWheel { .. }=>return,
+                _=>{}
+            }
+        }
+        match ev {
         WindowEvent::CloseRequested => el.exit(), WindowEvent::Resized(z) => { if let (Some((s, c)), Some(g)) = (&mut self.surf, &self.g) { c.width = z.width.max(1); c.height = z.height.max(1); s.configure(&g.dev, c); } }
         WindowEvent::MouseInput { state: ElementState::Pressed, .. } => if self.reads() { self.books.as_mut().unwrap().click() } else if self.menu.as_ref().unwrap().is_open() { let p = self.menu.as_mut().unwrap().click(); self.pick(el, p) } else if !self.held { self.hold(true) }, WindowEvent::CursorMoved { position, .. } => if let Some(m) = &mut self.menu { m.moved(position.x as f32, position.y as f32); if let Some(b) = &mut self.books { b.moved(position.x as f32, position.y as f32) } }, WindowEvent::MouseWheel { delta, .. } => { let d = match delta { winit::event::MouseScrollDelta::LineDelta(_, y) => y, winit::event::MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0 }; if self.reads() { self.books.as_mut().unwrap().wheel(d) } else if let Some(m) = &mut self.menu { m.wheel(d) } }, WindowEvent::Focused(f) => { self.awake = f; if !f { self.ctrl=false; self.hold(false) } } WindowEvent::RedrawRequested => { if LEAVE.load(std::sync::atomic::Ordering::SeqCst) { el.exit(); return; } self.hands(el); self.frame(); self.win.as_ref().unwrap().request_redraw(); }
         WindowEvent::ModifiersChanged(m)=>self.ctrl=m.state().control_key(),
@@ -491,10 +526,10 @@ static LEAVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new
 /// a way to be gone again (ROUTE=file)
 fn route() -> Option<&'static Vec<Step>> { static R: std::sync::OnceLock<Option<Vec<Step>>> = std::sync::OnceLock::new(); R.get_or_init(|| { let t = std::fs::read_to_string(std::env::var("ROUTE").ok()?).ok()?; let v = crate::way::read(&t); (v.len() > 1).then_some(v) }).as_ref() }
 pub fn aside(f: impl FnOnce() + Send + 'static) { type Job = Box<dyn FnOnce() + Send>; static TO: std::sync::OnceLock<std::sync::mpsc::SyncSender<Job>> = std::sync::OnceLock::new(); let to = TO.get_or_init(|| { let (tx, rx) = std::sync::mpsc::sync_channel::<Job>(32); std::thread::spawn(move || for f in rx { f(); }); tx }); let _ = to.try_send(Box::new(f)); }
-pub fn run(id: String, seed: u32, q: Quality) { let _ = std::fs::write(std::env::current_exe().unwrap().with_file_name("Lossy 2 running.txt"), std::process::id().to_string()); let el = EventLoop::new().unwrap(); el.set_control_flow(ControlFlow::Poll); let direct=crate::menu::title::scripted(&std::env::args().collect::<Vec<_>>(),|k|std::env::var_os(k).is_some());
-    let (initial,v,mute)=crate::picture::Picture::read(q,direct);
+pub fn run(id: String, seed: u32, q: Quality) { let _ = std::fs::write(std::env::current_exe().unwrap().with_file_name("Lossy 2 running.txt"), std::process::id().to_string()); let el = EventLoop::new().unwrap(); el.set_control_flow(ControlFlow::Poll); let direct=cfg!(test) || crate::menu::title::scripted(&std::env::args().collect::<Vec<_>>(),|k|std::env::var_os(k).is_some());
+    let (initial,v,mute,seen)=crate::picture::Picture::read(q,direct);
     let mut ears=sound::Hearing::new(); ears.set(v,mute);
-    let mut a = App { direct, ctrl:false, ime:false, mode: Default::default(), stay: Stay::default(), saves: crate::saves::Saves::open(), lost: false, lists: Lists::default(), way: (None, None), pulled: 0.0, menu: None, books: None, going: None, seek: None, ears, prints: crate::prints::Prints::new(), id, seed, initial, win: None, surf: None, inst: wgpu::Instance::default(), g: None, e: None, b: Body::new(Vec3::ZERO, 0.0), keys: HashSet::new(), held: false, torch: true, last: Instant::now(), fps: 60.0, tick: 0.0, scale: 1.0, log: vec![], awake: true, hand: Instant::now(), notes: false, noted: (String::new(), 0.0), script: std::env::var("LOSSY_KEYS").ok().map(|t| (Instant::now(), t.split_whitespace().filter_map(|w| { let (a, k) = w.split_once(':')?; Some((a.parse().ok()?, match k { "F3" => K::F3, "G" => K::KeyG, "T" => K::KeyT, "Enter" => K::Enter, "Down" => K::ArrowDown, "Up" => K::ArrowUp, "Esc" => K::Escape, "[" => K::BracketLeft, "]" => K::BracketRight, "F" => K::KeyF, "V" => K::KeyV, "F5" => K::F5, "F9" => K::F9, "Space" => K::Space, "E" => K::KeyE, /* W: walk on, S: stand still again */ "W" => K::KeyW, "R" => K::ShiftLeft, "S" => K::KeyS, /* B: right round */ "B" => K::KeyB, _ => return None })) }).collect())) }; let _ = a.scale; let r = el.run_app(&mut a); /* checkpoints and the last steps of a recording may still be on their way to the disk */ a.way.1 = None; if !crate::way::settled() { eprintln!("the end of the way could not be written"); } if !a.saves.owed().wait() { eprintln!("the last checkpoint could not be written"); } r.unwrap(); }
+    let mut a = App { seen, shown:None, direct, ctrl:false, ime:false, mode: Default::default(), stay: Stay::default(), saves: crate::saves::Saves::open(), lost: false, lists: Lists::default(), way: (None, None), pulled: 0.0, menu: None, books: None, going: None, seek: None, ears, prints: crate::prints::Prints::new(), id, seed, initial, win: None, surf: None, inst: wgpu::Instance::default(), g: None, e: None, b: Body::new(Vec3::ZERO, 0.0), keys: HashSet::new(), held: false, torch: true, last: Instant::now(), fps: 60.0, tick: 0.0, scale: 1.0, log: vec![], awake: true, hand: Instant::now(), notes: false, noted: (String::new(), 0.0), script: std::env::var("LOSSY_KEYS").ok().map(|t| (Instant::now(), t.split_whitespace().filter_map(|w| { let (a, k) = w.split_once(':')?; Some((a.parse().ok()?, match k { "F3" => K::F3, "G" => K::KeyG, "T" => K::KeyT, "Enter" => K::Enter, "Down" => K::ArrowDown, "Up" => K::ArrowUp, "Esc" => K::Escape, "[" => K::BracketLeft, "]" => K::BracketRight, "F" => K::KeyF, "V" => K::KeyV, "F5" => K::F5, "F9" => K::F9, "Space" => K::Space, "E" => K::KeyE, /* W: walk on, S: stand still again */ "W" => K::KeyW, "R" => K::ShiftLeft, "S" => K::KeyS, /* B: right round */ "B" => K::KeyB, _ => return None })) }).collect())) }; let _ = a.scale; let r = el.run_app(&mut a); /* checkpoints and the last steps of a recording may still be on their way to the disk */ a.way.1 = None; if !crate::way::settled() { eprintln!("the end of the way could not be written"); } if !a.saves.owed().wait() { eprintln!("the last checkpoint could not be written"); } r.unwrap(); }
 
 /// a development tool: SHOTS=2 keeps a picture of the screen every two seconds, as shot-0012.3.png beside the program, so that a walk without a walker can be looked at afterwards
 fn shots() -> f32 { static S: std::sync::OnceLock<f32> = std::sync::OnceLock::new(); *S.get_or_init(|| std::env::var("SHOTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0)) }
