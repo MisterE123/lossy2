@@ -272,6 +272,18 @@ The test `scenes::bunker::tests::walkable` fails: 4 of 92 ways. Seed 7: -25.9,-2
 ## One water for the whole game, proved in every use [water, sea, the night aquarium, tidy]
 Caves, sea, tanks and flooded works share one system. Where it does not suffice it is widened, not doubled, and a change is done only when all uses hold: brook, steep sheet, pool, flood, drowned passage, ice water, sea, later tank and flooded room. Wanted: one short list of checks and pictures, a place by lot for each use, run before every version that touches water.
 
+## The sea after the prototype [sea, caves, realism, feature]
+The player, after a long walk through it: "Much better ocean waves. Sea life and deco. much better terrain. much better sea cave formation and formations. A review of water physics as cave and sea water meet. Some consideration of transfer to other levels even though that isnt implemented yet." Design: docs/SEA.md.
+- Waves: a true spectrum from all sides of the wind, fine ripples that stay sharp, foam and wash where water strikes rock.
+- Terrain: stacks and cliffs out of one frame of joints and beds, blocks fallen at the foot, ledges, notches.
+- Sea caves: dug by the sea along cracks, boulder beaches, blowholes, old tubes cut open; what grows in them and what salt does to it.
+- Life and what lies about: zones of growth from the cliff top to the deep and from the mouth into the dark, driftwood, wrack, shells, birds, fish.
+- Where the river of a cave meets the sea: fresh water over salt, the shimmer between, plume, tide.
+- Places kept free where a way to another level can come later (the jungle shore first).
+
+## A sea cave that halves the frame rate [sea, caves, speed]
+In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 52 ms a picture, 25 everywhere else round this sea: 14 to 20 pictures a second.
+
 ## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
 Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
 
