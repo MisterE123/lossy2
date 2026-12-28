@@ -36,7 +36,9 @@ fn ponds_in(seed: u32, i: i32, j: i32, rain: bool) -> Arc<Poured> {
 /// the tiles of water that an area touches
 fn tiles(a: &Aabb) -> Vec<(i32, i32)> { let f = |v: f32| (v / WT).floor() as i32; let (x0, x1, z0, z1) = (f(a.lo.x), f(a.hi.x), f(a.lo.z), f(a.hi.z)); (z0..=z1).flat_map(|z| (x0..=x1).map(move |x| (x, z))).collect() }
 /// how high the water of the map stands over a place, if there is any
-fn flooded(seed: u32, p: Vec3) -> Option<f32> { let f = |v: f32| (v / WT).floor(); let (i, j) = (f(p.x), f(p.z)); let t = (WT / WS) as usize; let c = |v: f32, i: f32| (((v - i * WT) / WS) as usize).min(t - 1) + 1; let k = c(p.x, i) + (t + 2) * c(p.z, j); ponds(seed, i as i32, j as i32).iter().filter(|q| !q.high).filter_map(|q| { let c = q.cells[k]; (c >> 25 & 1 == 1).then(|| q.hi + ((c & 0xffff) as f32 - 32768.0) * 0.001) }).max_by(|a, b| a.total_cmp(b)) }
+/// every height at which water of the map stands or runs over a place
+fn heights(seed: u32, p: Vec3) -> Vec<f32> { let f = |v: f32| (v / WT).floor(); let (i, j) = (f(p.x), f(p.z)); let t = (WT / WS) as usize; let c = |v: f32, i: f32| (((v - i * WT) / WS) as usize).min(t - 1) + 1; let k = c(p.x, i) + (t + 2) * c(p.z, j); ponds(seed, i as i32, j as i32).iter().filter(|q| !q.high).filter_map(|q| { let c = q.cells[k]; (c >> 25 & 1 == 1).then(|| q.hi + ((c & 0xffff) as f32 - 32768.0) * 0.001) }).collect() }
+fn flooded(seed: u32, p: Vec3) -> Option<f32> { heights(seed, p).into_iter().max_by(f32::total_cmp) }
 fn mm(v: f32) -> i32 { (v * 1000.0).round() as i32 }
 fn pour(seed: u32, i: i32, j: i32, rain: bool) -> Poured {
     let lo = vec3(i as f32 * WT, 0.0, j as f32 * WT); let hi = lo + vec3(WT, 0.0, WT); let a = laid_in(seed, lo - WS, hi + WS, false); let mut v: Vec<Pond> = sheets(&a, i, j).into_iter().filter_map(|s| pond(s, &[], false)).collect(); let inside = |p: Vec3| p.x >= lo.x && p.x < hi.x && p.z >= lo.z && p.z < hi.z;
