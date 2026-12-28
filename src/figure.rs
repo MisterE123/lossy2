@@ -119,6 +119,7 @@ impl Figure {
             let props = self.tight.held > 0.3 && Self::skins_of(l).iter().any(|s| self.body.skins[*s].hold.dot(self.wish.go.normalize_or_zero()) < -15.0);
             // toes at the end of a straight leg are dragged along: held fast they would tie one to the spot
             let dragged = l.tip == gait::Tip::Toe && self.body.pos(self.hip(l.s)).distance(self.body.nodes[ankle(l.s)].x) > 0.97 * self.sizes.leg_long(); for s in Self::skins_of(l) { let s = &mut self.body.skins[s]; s.grips = !(dragged || props); s.bumps = dragged || props; } }
+        for k in 2..4 { let l = self.limbs[k]; let free = !self.body.skins[Self::skins_of(&l)[1]].grips; self.pin(k, free); }
         self.report.asked += self.body.look(rock, self.sizes.load.sole, self.sizes.load.grip, self.level);
         let ease = self.tight.ease; let before = self.body.cores[CHEST].v; for n in 0..SUB { self.drive(water, n); self.body.substep(ease); }
         self.report.impact = self.report.impact.max((self.body.cores[CHEST].v - before).length()); self.after(will); self.ticks += 1; }

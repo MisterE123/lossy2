@@ -14,14 +14,16 @@ pub struct Limb { pub arm: bool, pub s: usize, pub tip: Tip, pub state: State,
     /// the swing of its two points (heel and ball; for knee, toe and hand both are the same) from, to; the highest it must pass over
     from: [Vec3; 2], pub to: [Vec3; 2], over: f32, aimed: u32,
     /// where it is to come down as judged last: `to` goes over to it without a jerk
-    goal: ([Vec3; 2], f32),
+    pub goal: ([Vec3; 2], f32),
     /// the way toes or fingers point; how the sole lay on the rock when it came down (heel to ball)
     pub toe: Vec3, pub flat: Vec3,
     /// how far the standing sole is rolled up over its ball (radians)
     pub roll: f32,
+    /// where heel and ball rest as long as the foot stands, and the rock's normal there: found once, when it comes down (`plant`), held by the solver (`Skin::plant`). None: that end hangs over an edge
+    pub plant: [Option<(Vec3, Vec3)>; 2],
     /// share of the body's weight it is asked to carry
     pub share: f32 }
-pub fn limbs() -> [Limb; 4] { std::array::from_fn(|l| Limb { arm: l < 2, s: l % 2, tip: if l < 2 { Tip::Palm } else { Tip::Sole }, state: State::Free, leans: false, t: 0.0, long: 0.3, off: 0.0, from: [Vec3::ZERO; 2], to: [Vec3::ZERO; 2], over: 0.0, aimed: 0, goal: ([Vec3::ZERO; 2], 0.0), toe: Vec3::NEG_Z, flat: Vec3::NEG_Z, roll: 0.0, share: 0.0 }) }
+pub fn limbs() -> [Limb; 4] { std::array::from_fn(|l| Limb { arm: l < 2, s: l % 2, tip: if l < 2 { Tip::Palm } else { Tip::Sole }, state: State::Free, leans: false, t: 0.0, long: 0.3, off: 0.0, from: [Vec3::ZERO; 2], to: [Vec3::ZERO; 2], over: 0.0, aimed: 0, goal: ([Vec3::ZERO; 2], 0.0), toe: Vec3::NEG_Z, flat: Vec3::NEG_Z, roll: 0.0, plant: [None; 2], share: 0.0 }) }
 
 /// How one pair of limbs goes. stride: m from one print of a limb to its next; duty: share of the time it stands; lift: how high it swings over what lies there; quick: the shortest swing (s); out, fore: where it stands under (or before) its joint
 #[derive(Clone, Copy, Debug)] pub struct Rule { pub tip: Tip, pub stride: f32, pub duty: f32, pub lift: f32, pub quick: f32, pub out: f32, pub fore: f32, /// how much further it stays behind than it reached ahead: a foot rolls off over its ball
@@ -68,6 +70,19 @@ impl Figure {
     /// the angle the sole must have so that the leg reaches from this hip to it, if that is under `most`
     pub(super) fn roll(&self, l: &Limb, hip: Vec3, most: f32) -> f32 { let long = self.sizes.leg_long() * 0.99; let far = |a: f32| self.rolled(l, a).0.distance(hip); if far(0.0) <= long { return 0.0; } let (mut a, mut b) = (0.0, most); for _ in 0..6 { let m = 0.5 * (a + b); if far(m) > long { a = m; } else { b = m; } } b }
 
+    /// The foot has come down: where do its two ends rest? The ball is moved the last millimetres on to the rock, then the heel is turned about it until it touches as well (or the other way round, if it is the heel that stands). Everything after this holds to these places
+    fn plant(&mut self, rock: &dyn Rock, k: usize) {
+        let mut l = self.limbs[k]; l.plant = [None; 2]; if l.tip != Tip::Sole { self.limbs[k] = l; return; } let [h, b] = self.tip(&l); let r = Self::tip_skins(&l).map(|k| self.body.skins[k].r); let long = self.sizes.sole; let mut asked = 0;
+        let mut rest = |p: Vec3, r: f32| -> Option<(Vec3, Vec3)> { let mut p = p; let mut n = Vec3::Y; for i in 0..4 { let d = rock.at(p) - r; asked += 1; if d > 0.03 { return None; } if i > 0 && d.abs() < 0.001 { break; } n = rock.grad(p); asked += 3; p -= n * d.clamp(-0.02, 0.02); }
+            // in the cleft between two stones the nearer one is not all that carries: both do
+            let q = p + n * 0.012; let d = rock.at(q) - r; asked += 1; if d < 0.006 { let m = rock.grad(q); asked += 3; if m.dot(n) < 0.6 { n = (n + m).normalize_or(n); } } (rock.at(p) - r < 0.006 && n.y > 0.3).then_some((p, n)) };
+        let (first, from, to, sign) = match rest(b, r[1]) { Some(q) => (Some(q), 1, h, -1.0), None => (rest(h, r[0]), 0, b, 1.0) }; let Some((p, n)) = first else { self.limbs[k] = l; return }; let other = 1 - from;
+        // turned about the end that rests: never further than the rock is away, so it cannot go through
+        let mut d = (to - p).normalize_or(l.toe); let side = d.cross(Vec3::Y).normalize_or(Vec3::X); let mut end = None; for _ in 0..10 { let q = p + d * long; let gap = rock.at(q) - r[other]; asked += 1; if gap.abs() < 0.0015 { let m = rock.grad(q); asked += 3; if m.y > 0.3 { end = Some((q, m)); } break; } d = Quat::from_axis_angle(side, -(gap / long).clamp(-0.2, 0.2)) * d; if d.y.abs() > 0.72 { break; } }
+        l.plant[from] = Some((p, n)); l.plant[other] = end; /* where one end hangs the foot lies as on the level */ let d = if let Some((q, _)) = end { q - p } else { level(to - p) }; l.flat = (d * sign).normalize_or(l.toe); self.report.asked += asked; self.limbs[k] = l; }
+    /// what the solver is to hold: the ball as long as the foot stands, the heel until it rolls off
+    pub(super) fn pin(&mut self, k: usize, free: bool) { let l = self.limbs[k]; if l.arm { return; } let skins = [leg_skin(l.s) + 6, leg_skin(l.s) + 7]; let on = l.state == State::Stands && l.tip == Tip::Sole && !free; let down = if self.jump.is_some() { 0.0 } else { 30.0 + 0.25 * l.share * self.sizes.weight() }; for i in 0..2 { self.body.skins[skins[i]].plant = l.plant[i].filter(|_| on && (i == 1 || l.roll < 0.02)).map(|(p, n)| (p, n, down)); } }
+
     pub(super) fn release(&mut self) { for l in &mut self.limbs { if l.leans { l.leans = false; l.state = State::Free; l.t = 0.0; } } }
 
     /// Look for ground round `want`: nine spots 6 cm apart, felt from above. The flattest near the wished place wins; heel and ball must both be carried
@@ -113,18 +128,20 @@ impl Figure {
 
     pub(super) fn gait(&mut self, rock: &dyn Rock, will: &Will) {
         let (mid, vel) = self.body.middle(); self.speed += (vel - self.speed) * (TICK * 12.0); let v = level(self.speed); let sp = v.length(); let limp = self.limp > 0.0;
-        for k in 0..4 { let mut l = self.limbs[k]; l.t += TICK; let rule = if limp { None } else { self.rule(k, sp) }; let (load, n) = self.tip_load(&l);
+        for k in 0..4 { let mut l = self.limbs[k]; l.t += TICK; let rule = if limp { None } else { self.rule(k, sp) }; let (load, n) = self.tip_load(&l); let mut fresh = false;
             if l.state == State::Swings && !l.leans { let k = (TICK / (0.4 * (l.long - l.t).max(0.0) + TICK)).min(1.0); for i in 0..2 { let d = l.goal.0[i] - l.to[i]; l.to[i] += d * k; } l.over += (l.goal.1 - l.over) * k; }
             match l.state {
                 State::Stands => { if load < 2.0 { l.off += TICK; } else { l.off = 0.0; } if l.off > if l.t < 0.12 { 0.04 } else { 0.10 } || limp || self.stance == Stance::Swim || l.tip == Tip::Sole && l.roll > 0.9 * ROLL && load < 120.0 { /* unloaded, at the end of its leg, or behind for good: it lets go */ l.state = State::Free; l.t = 0.0; l.leans = false; } }
-                State::Swings => { let done = l.t / l.long; let hit = load > 12.0 && n.y > 0.45 && done > 0.55; /* a foot that only brushes a stone on its way goes on */ let near = self.tip(&l)[1].distance(l.to[1]) < 0.05;
+                State::Swings => { let done = l.t / l.long; let hit = load > 12.0 && n.y > 0.45 && done > 0.55; /* a foot that only brushes a stone on its way goes on */ let near = self.tip(&l)[1].distance(l.to[1]) < NEAR;
                     if limp || self.stance == Stance::Swim || rule.is_none() && !l.leans { l.state = State::Free; l.t = 0.0; }
-                    else if hit && near || load > 40.0 && n.y > 0.45 && done > 0.9 || done >= 1.0 && near && load > 2.0 || done > 1.4 && load > 2.0 { l.state = State::Stands; l.t = 0.0; l.off = 0.0; l.flat = (l.to[1] - l.to[0]).normalize_or(l.toe); let p = self.tip(&l)[1]; if l.tip == Tip::Sole { let up = (p.y - self.tip(&self.limbs[k ^ 1])[1].y).abs().min(0.5); self.feel.rough += (up - self.feel.rough) * 0.4; } let skin = &self.body.skins[Self::tip_skins(&l)[1]]; let nv = self.body.nodes[Self::tip_nodes(&l)[1]].v;
+                    else if hit && near || load > 40.0 && n.y > 0.45 && done > 0.9 || done >= 1.0 && near && load > 2.0 || done > 1.4 && load > 2.0 { l.state = State::Stands; l.t = 0.0; l.off = 0.0; l.flat = (l.to[1] - l.to[0]).normalize_or(l.toe); fresh = true; let p = self.tip(&l)[1]; if l.tip == Tip::Sole { let up = (p.y - self.tip(&self.limbs[k ^ 1])[1].y).abs().min(0.5); self.feel.rough += (up - self.feel.rough) * 0.4; } let skin = &self.body.skins[Self::tip_skins(&l)[1]]; let nv = self.body.nodes[Self::tip_nodes(&l)[1]].v;
                         self.report.touches.push(Touch { part: skin.part, left: l.s == 0, down: true, at: p - n * skin.r, up: n, ahead: l.toe, load: load.max(self.sizes.weight() * 0.5 * (!l.leans) as u8 as f32), speed: nv.length().max(0.3 + 0.35 * sp), slip: Vec3::ZERO, ground: skin.stuff.ground, wade: self.level.map_or(0.0, |w| (w - p.y).max(0.0)) }); }
                     else if done > 1.5 { l.state = State::Free; l.t = 0.0; } }
                 // whatever comes down on rock that can carry it stands there
-                State::Free => if let (Some(r), true) = (&rule, load > 15.0 && n.y > 0.5 && !limp) { if r.tip == l.tip { l.state = State::Stands; l.t = 0.0; l.off = 0.0; l.toe = self.toe_for(&l); let [h, p] = self.tip(&l); l.flat = (p - h).normalize_or(l.toe); let skin = &self.body.skins[Self::tip_skins(&l)[1]]; self.report.touches.push(Touch { part: skin.part, left: l.s == 0, down: true, at: p - n * skin.r, up: n, ahead: l.toe, load, speed: self.body.nodes[Self::tip_nodes(&l)[1]].v.length(), slip: Vec3::ZERO, ground: skin.stuff.ground, wade: self.level.map_or(0.0, |w| (w - p.y).max(0.0)) }); } } }
-            self.limbs[k] = l;
+                State::Free => if let (Some(r), true) = (&rule, load > 15.0 && n.y > 0.5 && !limp) { if r.tip == l.tip { l.state = State::Stands; l.t = 0.0; l.off = 0.0; l.toe = self.toe_for(&l); let [h, p] = self.tip(&l); l.flat = (p - h).normalize_or(l.toe); fresh = true; let skin = &self.body.skins[Self::tip_skins(&l)[1]]; self.report.touches.push(Touch { part: skin.part, left: l.s == 0, down: true, at: p - n * skin.r, up: n, ahead: l.toe, load, speed: self.body.nodes[Self::tip_nodes(&l)[1]].v.length(), slip: Vec3::ZERO, ground: skin.stuff.ground, wade: self.level.map_or(0.0, |w| (w - p.y).max(0.0)) }); } } }
+            // it slid off its place, or never had one: look again where it stands
+            if l.state == State::Stands && l.tip == Tip::Sole && !fresh { let at = self.tip(&l); let off = (0..2).any(|i| (i == 1 || l.roll < 0.02) && l.plant[i].is_some_and(|q| q.0.distance(at[i]) > SLID)); fresh = (off || l.plant == [None; 2] || l.plant[1].is_none() && l.roll > 0.02) && load > 15.0; }
+            self.limbs[k] = l; if fresh { self.plant(rock, k); }
             if let (State::Swings, Some(r), false) = (l.state, &rule, l.leans) { if l.aimed == 1 && l.t > 0.4 * l.long || l.aimed == 2 && l.t > 0.65 * l.long { let v = if l.t < 0.3 * l.long || sp > 0.35 { v } else { self.path * sp.max(0.6 * (self.feel.push > 0.12) as u8 as f32) }; self.aim(rock, k, r, v); } } }
         // height of what carries the body: the nearer a limb stands under the middle, the more it says
         let (mut g, mut w) = (0.0, 0.0); for k in 0..4 { let l = self.limbs[k]; if l.state != State::Stands || l.leans { continue; } let [a, b] = self.tip(&l); let p = 0.5 * (a + b); let r = self.body.skins[Self::tip_skins(&l)[1]].r; let c = 1.0 / (0.02 + level(p - mid).length_squared()) * (l.t / 0.10).min(1.0); g += (p.y - r) * c; w += c; }
@@ -163,7 +180,7 @@ impl Figure {
         let f = facing(self.yaw); let right = f.cross(Vec3::Y); let up = Vec3::Y; let z = self.sizes; let mid = self.body.middle().0; let front = self.body.cores[PELVIS].q * Vec3::NEG_Z;
         for k in 0..4 { let l = self.limbs[k]; let o = right * hand_of(l.s); let s = l.s; let j = self.body.pos(self.root(&l)); let t = (l.t / l.long).min(1.0);
             // the two points of the tip on their way: heel first off the ground, ball last; first up, then over
-            let go = |i: usize| -> Vec3 { let t = if l.tip == Tip::Sole { (t * 1.04 - 0.04 * i as f32).clamp(0.0, 1.0) } else { t }; let s = t - (std::f32::consts::TAU * t).sin() / std::f32::consts::TAU; let (a, b) = (l.from[i], l.to[i]); let p = a.lerp(b, s); let rise = l.over - a.y.max(b.y); let sy = if b.y > a.y + 0.05 { smooth(t * 1.7) } else if b.y < a.y - 0.05 { smooth((t - 0.41) * 1.7) } else { s }; vec3(p.x, a.y + (b.y - a.y) * sy + rise.max(0.0) * (std::f32::consts::PI * t).sin(), p.z) };
+            let go = |i: usize| -> Vec3 { let t = if l.tip == Tip::Sole { (t * 1.04 - 0.04 * i as f32).clamp(0.0, 1.0) } else { t }; let w = (t / OVER).min(1.0); let s = w - (std::f32::consts::TAU * w).sin() / std::f32::consts::TAU; let (a, b) = (l.from[i], l.to[i]); let p = a.lerp(b, s); let rise = l.over - a.y.max(b.y); let sy = if b.y > a.y + 0.05 { smooth(t * 1.7) } else if b.y < a.y - 0.05 { smooth((t - 0.41) * 1.7) } else { s }; vec3(p.x, a.y + (b.y - a.y) * sy + rise.max(0.0) * (std::f32::consts::PI * t).sin(), p.z) };
             // once it should be down, press until it is
             let sink = Vec3::Y * (0.10 * (l.t - l.long).clamp(0.0, 0.3)); let tuck = o * (0.10 * self.tight.bump[s]); let cap = if l.arm { z.arm_pull } else { z.leg_pull };
             if l.arm { let way = match self.stance { Stance::Upright => -f * 0.8 + o * 0.4 - up * 0.3, Stance::Crawl => -f * 0.6 + o * (0.6 - 0.55 * self.drawn(s)), /* a pulling arm folds, and the elbow goes where there is room for it: to the side, or up where the walls are near and the roof is not */ _ => { let d = self.drawn(s); let high = d * ((self.feel.room - 0.27) / 0.1).clamp(0.0, 1.0); o * (1.0 - 0.5 * d - 0.4 * high) + up * (0.25 * (1.0 - d) + high) } }; self.body.hinges[s].way = way;
@@ -186,6 +203,12 @@ impl Figure {
     fn beside(&self, knee: Vec3) -> Vec3 { let least = self.feel.ground + KNEE + self.sizes.bulk[4] + 0.005; vec3(knee.x, knee.y.max(least), knee.z) }
     pub(super) fn aim_at(&mut self, node: usize, x: Vec3, cap: f32) { let now = self.ticks + 1; let a = &mut self.wish.aims[node]; let v = if a.when + 1 == now { ((x - a.x) / TICK).clamp_length_max(9.0) } else { self.body.nodes[node].v }; *a = Aim { x, v, cap, when: now }; }
 }
+/// A foot is over its spot after so much of the swing, and only then comes down: touching the ground while it still goes ahead it would stand beside the spot that was looked at (4 cm on the mean, as it once was)
+const OVER: f32 = 0.86;
+/// so near to its spot it must be to stand there before its time (m)
+const NEAR: f32 = 0.05;
+/// a planted foot that is this far off its place has slid: there it takes a new one (m)
+const SLID: f32 = 0.007;
 fn smooth(t: f32) -> f32 { let t = t.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
 /// all limbs at once where they stand while the body is at rest, on level ground at this height

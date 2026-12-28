@@ -71,7 +71,7 @@ pub fn flesh(z: &Sizes) -> Flesh {
         bone(sh, n(wrist(k)), third(z.upper, z.fore, 35.0), far); bone(n(elbow(k)), n(hand(k)), third(z.fore, z.hand, 95.0), far); bone(hip, n(ankle(k)), third(z.thigh, z.shin, 30.0 / give), far); bone(n(knee(k)), n(ball(k)), third(z.shin, bl, 78.0), third(z.shin, bl, 172.0));
         bone(End::Core(CHEST, Vec3::ZERO), n(knee(k)), 0.24 * s, far); bone(End::Core(CHEST, Vec3::Y * -0.05), n(elbow(k)), z.chest.wide * 0.5 + 0.015, far); bone(End::Core(WAIST, Vec3::ZERO), n(wrist(k)), z.belly.wide * 0.5 + 0.02, far); }
     bones.push(Bone { a: End::Node(knee(0)), b: End::Node(knee(1)), lo: 0.11, hi: far }); bones.push(Bone { a: End::Node(ankle(0)), b: End::Node(ankle(1)), lo: 0.085, hi: far });
-    let hinge = |a: End, mid, c| Hinge { a, mid, c, way: Vec3::ZERO }; let sh = |k| End::Core(CHEST, z.shoulder_in(k, 0.0)); let hip = |k| End::Core(PELVIS, z.hip_in(k));
+    let hinge = |a: End, mid, c| Hinge { a, mid, c, way: Vec3::ZERO, front: Vec3::ZERO }; let sh = |k| End::Core(CHEST, z.shoulder_in(k, 0.0)); let hip = |k| End::Core(PELVIS, z.hip_in(k));
     let hinges = [hinge(sh(0), elbow(0), wrist(0)), hinge(sh(1), elbow(1), wrist(1)), hinge(hip(0), knee(0), ankle(0)), hinge(hip(1), knee(1), ankle(1))];
     let c = |i: usize, size: Vec3| Core::new(z.core[i], size); let sp = &z.spine;
     let cores = [c(PELVIS, vec3(z.hips.wide, 0.26 * s, z.hips.deep)), c(WAIST, vec3(z.belly.wide, sp[1] - sp[0] + 0.06, z.belly.deep)), c(CHEST, vec3(z.chest.wide, sp[2] - sp[1], z.chest.deep)), c(HEAD, vec3(0.19, 0.25, 0.21))];

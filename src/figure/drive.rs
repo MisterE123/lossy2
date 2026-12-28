@@ -40,7 +40,10 @@ impl Figure {
         let roll = if self.stance == Stance::Lie { ((self.feel.room - z.chest_deep(1.0)) / 0.25).clamp(0.1, 1.0) } else { 1.0 }; self.wish.sway = up * (w * 0.35 * z.trunk_turn * roll); if w != 0.0 { for (k, a) in [(PELVIS, -0.10), (WAIST, 0.0), (CHEST, 0.16)] { turns[k] = Quat::from_rotation_y(a * w) * Quat::from_axis_angle(up, a * w * roll) * turns[k]; } }
         self.wish.turns = turns;
         // height: over the ground that carries, but no higher than every standing leg reaches
-        let mut hip = self.feel.ground + p.hip; if self.stance == Stance::Upright { let long = z.leg_long() * 0.992; let mut least = f32::MAX; let mut any = false; for l in &self.limbs[2..] { if l.state != State::Stands || l.tip != Tip::Sole { continue; } any = true; let j = self.body.pos(self.hip(l.s)); let behind = level(j - self.body.nodes[ball(l.s)].x).dot(l.toe); 
+        let mut hip = self.feel.ground + p.hip; if self.stance == Stance::Upright { let long = z.leg_long() * 0.992; let mut least = f32::MAX; let mut any = false; for l in &self.limbs[2..] { if l.tip != Tip::Sole { continue; }
+            // the leg that is about to come down must reach its spot too: on the way down a step the other knee gives
+            if l.state == State::Swings && l.t > 0.55 * l.long { let a = l.to[0] + l.toe * z.heel + Vec3::Y * (z.ankle - SOLE); let flat = level(self.body.pos(self.hip(l.s)) + level(self.speed) * (l.long - l.t).max(0.0) - a).length_squared(); any = true; least = least.min(a.y + (long * long - flat).max(0.25).sqrt()); }
+            if l.state != State::Stands { continue; } any = true; let j = self.body.pos(self.hip(l.s)); let behind = level(j - self.body.nodes[ball(l.s)].x).dot(l.toe); 
             // a foot that is behind stands on its ball: the heel comes up and lends the leg some length
             let (a, _) = self.rolled(l, ROLL * 0.75 * (behind / 0.35).clamp(0.0, 1.0)); least = least.min(a.y + (long * long - level(j - a).length_squared()).max(0.04).sqrt()); } if any { hip = hip.min(least); } }
         // a jump: down a little, then up with all one has
@@ -54,6 +57,8 @@ impl Figure {
         if w != 0.0 { go += facing(self.yaw).cross(Vec3::Y) * (w * 0.25); } if going && (self.stance == Stance::Lie || self.stance == Stance::Crawl) { let f = facing(self.yaw); /* away from what one bumps into, if there is room on the other side */ let room = |s: usize| ((self.feel.aside[s] - self.half(s)) / 0.05).clamp(0.0, 1.0); /* with one shoulder drawn in the middle of the body is not where the spine is */ let line = self.feel.line + 0.5 * (self.half(0) - self.half(1)); if go.dot(f) > 0.0 { go += f.cross(Vec3::Y) * ((line * 1.5).clamp(-0.15, 0.15) + 0.2 * (self.tight.bump[0] * room(1) - self.tight.bump[1] * room(0))); } } self.wish.go = go;
         let e = will.effort.clamp(0.0, 1.0); let of = |a: [f32; 2]| a[0] + (a[1] - a[0]) * e; let prone = self.stance == Stance::Lie || self.stance == Stance::Crawl; self.wish.push = if prone { of(z.creep) } else { of(z.drive) }; self.wish.lift = if self.stance == Stance::Lie { of(z.creep) * 1.7 } else { f32::MAX };
         if self.limp <= 0.0 { self.limb_aims(); }
+        // which way a knee can give is the hip's affair, not the world's: ahead or outwards as the pelvis lies now, a little inwards, never back. So also for one who lies there limp
+        let q = self.body.cores[PELVIS].q; for s in 0..2 { let h = &mut self.body.hinges[2 + s]; h.front = q * Vec3::NEG_Z; let w = &mut h.way; let mut p = q.conjugate() * *w; p.z = p.z.min(-0.1); let o = hand_of(s); p.x = o * (p.x * o).max(p.z * 0.4); *w = (q * p).normalize_or(q * Vec3::NEG_Z); }
     }
     /// swimming one points where one goes, up and down as well
     fn feel_pitch(&self) -> f32 { let v = self.wish.go; let l = level(v).length(); if v.length() < 0.05 { 0.0 } else { v.y.atan2(l.max(0.05)).clamp(-1.2, 1.2) * self.flat } }
