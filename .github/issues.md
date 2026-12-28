@@ -32,6 +32,12 @@ On steep sheets the search for the surface finds it too late or not at all for a
 ## Springs that fall from a wall look broken [water, realism]
 A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
 
+## Sinks and springs in ice caves are cut in brown limestone [ice, water, realism, look first]
+Seen in BB at 98.09,4.98,-114.69 5.643 -0.517 (sink) and 90.39,5.45,-127.83 2.772 -0.391 (spring). Cause: they ask what lies under the stream, that is always cobbles, and then take limestone. The same in lava, marble and gypsum. They must take the rock they stand in; in a glacier a sink is a moulin, melted smooth and round.
+
+## A spring gives much less water than its stream carries off [water, look first]
+Seen in BB at 90.39,5.45,-127.83 2.772 -0.391. The map knows how much every stream carries, the spring throws its own amount by dice. One number for both; what a trickle cannot bring wells up in the pool.
+
 ## The bow wave of a wader is cut flat on top [water]
 High humps end at a level edge.
 
@@ -60,6 +66,8 @@ Breakers and swell of the scene The Shore are drawn by other rules than cave wat
 ## Ice is never clear as glass [ice, realism]
 Some cave ice is transparent. Here it is white and blue everywhere, with dark lines along cracks, square hollows and corners that are too clean.
 
+Wanted: a look into the ice, with things frozen in at several depths: grit bands, stones, planes of bubbles, ash, rarely a branch, a leaf or an old bone, all shifting against each other as one walks past. Clear are healed crevasses, leaves between bubbly ice, lenses near the bed, refrozen water, thin crests. Being worked on (branch `ice2`).
+
 ## Ice stalagmites look like concrete [ice, realism]
 
 ## Sharp border between ice and stone [ice, realism]
@@ -72,6 +80,23 @@ Thin leftovers of a sheet with nothing behind them.
 
 ## Dark specks on far rock, ragged rims at streams [caves, picture]
 Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
+
+## Rimstone dams and waterfalls are hardly ever built [caves, water, feature]
+Dams that follow from the flow of water are switched off (caverns_dams.rs `DAMS`), only decorative ones are drawn, rarely. Waterfalls exist, but the finder reads names that never reach it. See docs/CAUSES.md.
+
+## White water on steep streams looks fake [water, realism, look first]
+Seen in BB at 732.56,28.55,-363.02 0.867 -0.907. Flat white flakes on an even slope. It should be steps and pools: smooth dark tongues, a churning mound of bubbles where the water strikes, streaks that clear within a few decimetres. Air becomes something the water carries, the same for brooks, springs, floods and breakers.
+
+At the same place the brown rock of the stream's trench lies on the marble in patches, some with edges in square steps: a solid seems to be known in one block and not in the next.
+
+## Flowstone in marble looks sprayed on [caves, realism, look first]
+Seen in BB at 546.82,50.87,-104.11 1.860 0.311. One orange arch covers wall and roof and ends along a smooth curve; shaft, cone and stalactites beside each other have colours that do not belong together; the bands of the marble are too even. A sheet of calcite is painted as an ellipsoid round a group of dripstone (caverns_dress.rs `skin`, `coat`). It must lie where water ran, below its source, and take its colour from that water. Being worked on (branch `film`).
+
+## Square black holes in ice walls [ice, picture, look first]
+Seen in BB at 98.19,10.07,-142.28 0.587 0.334: whole blocks of a wall are missing, with one piece still waiting. Either a block was thought empty by the generator (gen.wgsl `bricks`, `voxels`: a distance that promises too much there) or a finer piece was never asked for.
+
+## Rock plates on the walls of glacier caves [ice, realism, look first]
+Seen in BB at 103.55,5.33,-128.12 0.416 -0.141. A trench dug for a stream wears the stones of its bed all the way up. What rock lies at a place must follow from the place, not from what dug the hollow. Being worked on (branch `ice2`).
 
 ## Boards of a walkway load as coarse pixels [caves, picture]
 
