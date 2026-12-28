@@ -88,6 +88,7 @@ impl Prim {
         if self.kind == Kind::Vault as u32 { c = vec3(0.0, self.size.y * 0.5, 0.0); h = vec3(self.size.x, self.size.y * 0.5, self.size.z); }
         if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }
         if self.kind == Kind::Cast as u32 { c = self.par.truncate(); }
+        if self.kind == Kind::Prism as u32 { h += self.round; }
         if self.kind == Kind::Slab as u32 { c = vec3(0.0, -self.size.y, 0.0); }
         (c, h, q, m)
     }
