@@ -163,7 +163,7 @@ impl Drip {
     /// seconds since the last drop let go
     pub fn since(&self, t: f32) -> f32 { (t / self.period - self.phase).rem_euclid(1.0) * self.period }
     /// the first moment after t at which a drop lands
-    pub fn next_landing(&self, t: f32) -> f32 { let k = (self.phase * self.period + self.fall()).rem_euclid(self.period); let n = ((t - k) / self.period).floor() + 1.0; k + n * self.period }
+    pub fn next_landing(&self, t: f32) -> f32 { let k = (self.phase * self.period + self.fall()).rem_euclid(self.period); let n = ((t - k) / self.period).floor(); /* the division may round over a whole number, either way */ (0..3).map(|i| k + (n + i as f32) * self.period).find(|l| *l > t).unwrap_or(t + self.period) }
 }
 
 #[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
