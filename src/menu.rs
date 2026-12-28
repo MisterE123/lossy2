@@ -3,7 +3,7 @@ use crate::gpu::Gpu;
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 /// the places in their order: id, name, one line
 pub const PLACES: [(&str, &str, &str); 17] = [
-    ("caves", "The Caves", "Ways as water found them, and what grew there since"), ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"), ("bunker", "The Complex", "Concrete and rock, left in a hurry"), ("sewers", "The Undercity", "Sewers, and below them the catacombs"), ("dark", "Rooms of Darkness", "Someone's rooms, without the someone"),
+    ("caves", "The Caves", "Ways as water found them, and what grew there since"), ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"), ("bunker", "The Bunker", "Concrete and rock, left in a hurry"), ("sewers", "The Undercity", "Sewers, and below them the catacombs"), ("dark", "Rooms of Darkness", "Someone's rooms, without the someone"),
     ("aquarium", "The Night Aquarium", "After closing time; the jellyfish are awake"), ("pools", "The Poolrooms", "Warm water, tiled for nobody"), ("beach", "The Shore", "Surf on one side, jungle on the other"), ("rig", "The Rig", "Platforms joined by bridges, in fog"),
     ("lot", "The Lot", "The cars are parked neatly. Some upside down"), ("meadow", "The High Meadow", "Before the sun gets through"), ("forest", "More Forest Than Fits", "The same oak, again, but changed"), ("trailer", "The Trailer Park", "Blue hour. A kitchen light is on"),
     ("school", "The School", "Closed for years, and still too long"), ("playcastle", "The Play Castle", "It grew when you did"), ("library", "The Library", "Every book was read by someone"), ("castle", "The House of Stairs", "Walk up the curve of the floor")];
@@ -28,8 +28,8 @@ pub struct Menu { page: Page, at: usize, scroll: f32, mouse: (f32, f32), rows: V
     pub patience: f32, dark: f32, late: f32, /// by the clock on the wall: while a place is made a picture may take longer than the tenth of a second that the game counts for it
     wall: std::time::Instant, /// the spots inside this place, which one is under the hand, where he jumped last
     spots: Vec<String>, spot: usize, now: Option<usize>, /// said over the list of spots, if not the usual words
-    over: Option<String>, /// how far the sight has closed in for want of air (life.rs)
-    pub faint: f32, /// the name of what he jumped to
+    pub over: Option<String>, /// how far the sight has closed in for want of air (life.rs)
+    pub faint: f32, /// what is seen from where he jumped, if it is not in the list
     title: Option<String>, told: Option<String>, slip: Option<(wgpu::Texture, wgpu::BindGroup, wgpu::Buffer, (u32, u32))>, slipped: String }
 const INK: [f32; 3] = [0.93, 0.91, 0.86]; const DIM: [f32; 3] = [0.62, 0.60, 0.56]; const WARM: [f32; 3] = [0.96, 0.80, 0.52];
 impl Menu {
@@ -43,18 +43,21 @@ impl Menu {
     pub fn is_open(&self) -> bool { self.page != Page::Shut }
     pub fn open(&mut self) { self.page = Page::List; self.at = PLACES.iter().position(|p| p.0 == self.place).unwrap_or(0); }
     pub fn open_spots(&mut self) { self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
-    /// What stands in the list, which of it is where he jumped last, and what is said over it. fresh: another list than before; else the same one has grown, and the hand stays on what it was on
-    pub fn list(&mut self, v: Vec<String>, now: Option<usize>, over: Option<String>, fresh: bool) { self.now = now; self.over = over; if fresh { self.spots = v; self.spot = now.unwrap_or(0); self.drawn.clear(); } else if v != self.spots { let word = |s: &String| s.split("   ").next().unwrap_or("").to_string(); if let Some(k) = self.spots.get(self.spot).map(word) { self.spot = v.iter().position(|q| word(q) == k).unwrap_or(0); } self.spots = v; self.drawn.clear(); } }
+    pub fn set_spots(&mut self, v: Vec<String>) { self.spots = v; self.now = None; self.spot = 0; self.drawn.clear(); }
+    /// he has jumped to this spot: its name, and the veil until there is something to see
+    /// the list has grown: it stays open where it was
+    pub fn tell(&mut self, v: Vec<String>) { if v != self.spots { let word = |s: &String| s.split("   ").next().unwrap_or("").to_string(); if let Some(k) = self.spots.get(self.spot).map(word) { self.spot = v.iter().position(|q| word(q) == k).unwrap_or(0); } self.spots = v; self.drawn.clear(); } }
     /// a word in the corner for a moment
     pub fn say(&mut self, t: &str) { self.told = Some(t.into()); self.said = 2.5; self.drawn.clear(); }
     /// the place is not even planned: patience for the drawing of it only begins afterwards. After a minute it opens all the same
     pub fn not_yet(&mut self) { if self.late < 60.0 { self.dark = self.dark.min(6.0); } }
     /// nothing is seen yet but the name of the place
     pub fn veiled(&self) -> bool { !self.lifted }
-    /// he has jumped somewhere: its name, and the veil until there is something to see
-    pub fn leap(&mut self, name: &str) { self.title = Some(name.into()); self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; self.drawn.clear(); }
-    /// what he jumped to last
-    pub fn here(&self) -> Option<&str> { self.title.as_deref() }
+    pub fn leap(&mut self, name: &str) { self.title = Some(name.into()); self.now = None; self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; self.drawn.clear(); }
+    pub fn hop(&mut self, i: usize) { self.title = None; self.now = Some(i); self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; }
+    pub fn next(&self, d: i32) -> Option<usize> { let n = self.spots.len() as i32; if n == 0 { None } else { Some(match self.now { Some(k) => (k as i32 + d).rem_euclid(n), None => if d > 0 { 0 } else { n - 1 } } as usize) } }
+    /// the spot he jumped to last
+    pub fn here(&self) -> Option<&str> { if self.title.is_some() { return self.title.as_deref(); } self.now.and_then(|k| self.spots.get(k)).map(|s| s.as_str()) }
     pub fn shut(&mut self) { self.page = Page::Shut; }
     /// escape: from the credits back to the list, from the list back into the place
     pub fn back(&mut self) { self.page = if self.page == Page::Credits || self.page == Page::Spots { Page::List } else { Page::Shut }; }
@@ -93,7 +96,7 @@ impl Menu {
                 self.rows.push((x - 14.0 * u, y - 23.0 * u, x + 760.0 * u, y + 9.0 * u, k)); if on { s.wash(x - 14.0 * u, y - 23.0 * u, x + 760.0 * u, y + 9.0 * u, WARM, |t| 0.16 * (1.0 - t)); } let here = k < n && PLACES[k].0 == self.place; s.text(&f, &name, x, y, 22.0 * u, if on { WARM } else { INK }, 1.0); if here { s.text(&i, "you are here", x + 270.0 * u, y, 17.0 * u, WARM, 0.8); } else { s.text(&i, line, x + 270.0 * u, y, 17.0 * u, DIM, if on { 1.0 } else { 0.75 }); } y += 31.5 * u; }
             let kx = (x + 830.0 * u).min(w as f32 - 400.0 * u); let mut y = 180.0 * u; for (k, t) in KEYS { s.text(&f, k, kx, y, 17.0 * u, INK, 0.95); s.text(&i, t, kx + 185.0 * u, y, 17.0 * u, DIM, 1.0); y += 29.0 * u; } return s;
         }
-        let p = PLACES.iter().find(|p| p.0 == self.place); if self.going || self.since < 7.0 { if let Some(p) = p { let z = 44.0 * u; s.text(&f, p.1, (w as f32 - width(&f, p.1, z)) * 0.5, h as f32 * 0.44, z, INK, 1.0); let spot = self.title.as_ref(); let t = if self.going { "gathering what is left of it" } else if let Some(t) = spot { t.as_str() } else { p.2 }; s.text(&i, t, (w as f32 - width(&i, t, 21.0 * u)) * 0.5, h as f32 * 0.44 + 44.0 * u, 21.0 * u, DIM, 1.0); let t = if spot.is_some() { "[ and ]: previous and next spot     T: all spots here     Esc: all places and keys" } else { "Esc: all places and keys     Page Down: next place     T: spots in this place     F: torch" }; s.text(&f, t, (w as f32 - width(&f, t, 17.0 * u)) * 0.5, h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); } }
+        let p = PLACES.iter().find(|p| p.0 == self.place); if self.going || self.since < 7.0 { if let Some(p) = p { let z = 44.0 * u; s.text(&f, p.1, (w as f32 - width(&f, p.1, z)) * 0.5, h as f32 * 0.44, z, INK, 1.0); let spot = self.title.as_ref().or(self.now.and_then(|k| self.spots.get(k))); let t = if self.going { "gathering what is left of it" } else if let Some(t) = spot { t.as_str() } else { p.2 }; s.text(&i, t, (w as f32 - width(&i, t, 21.0 * u)) * 0.5, h as f32 * 0.44 + 44.0 * u, 21.0 * u, DIM, 1.0); let t = if spot.is_some() { "[ and ]: previous and next spot     T: all spots here     Esc: all places and keys" } else { "Esc: all places and keys     Page Down: next place     T: spots in this place     F: torch" }; s.text(&f, t, (w as f32 - width(&f, t, 17.0 * u)) * 0.5, h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); } }
         if let Some((a, b, _)) = &self.word { if self.since >= 7.0 || self.lifted && self.since > 3.0 && !self.going { let y = h as f32 * 0.80; let mut mid = |s: &mut Sheet, f: &FontRef, t: &str, y: f32, z: f32, c: [f32; 3], a: f32| { let mut z = z; while width(f, t, z) > w as f32 * 0.8 && z > 8.0 { z *= 0.95; } let x = (w as f32 - width(f, t, z)) * 0.5; s.text(f, t, x + 1.2 * u, y + 1.2 * u, z, [0.0; 3], 0.75 * a); s.text(f, t, x, y, z, c, a); }; if a.is_empty() { mid(&mut s, &i, b, h as f32 - 22.0 * u, 17.0 * u, INK, 0.9); } else { mid(&mut s, &i, a, y, 25.0 * u, INK, 0.92); mid(&mut s, &f, b, y + 27.0 * u, 16.0 * u, DIM, 1.0); mid(&mut s, &i, "E: take it", y + 56.0 * u, 15.0 * u, DIM, 0.85); } } }
         if self.said > 0.0 { let t = if let Some(t) = &self.told { t.clone() } else if self.volume <= 0.0 { "Sound off".to_string() } else { format!("Sound {:.0} %", self.volume * 100.0) }; s.text(&f, &t, w as f32 - width(&f, &t, 20.0 * u) - 40.0 * u, 50.0 * u, 20.0 * u, INK, 0.9); } s
     }

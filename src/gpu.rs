@@ -20,7 +20,7 @@ impl Gpu {
     pub fn zeros(&self, bytes: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer { self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes, usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }) }
     pub fn compute(&self, src: &str, entry: &str) -> Result<wgpu::ComputePipeline, String> {
         let scope = self.dev.push_error_scope(wgpu::ErrorFilter::Validation); let m = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(entry), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let p = self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: None, module: &m, entry_point: Some(entry), compilation_options: Default::default(), cache: self.cache() }); /* KEEP=1: writes each down at once, for runs that may be cut short */ if std::env::var("KEEP").is_ok() { self.keep(); } match pollster::block_on(scope.pop()) { Some(e) => Err(e.to_string()), None => Ok(p) }
+        let p = self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: None, module: &m, entry_point: Some(entry), compilation_options: Default::default(), cache: self.cache() }); match pollster::block_on(scope.pop()) { Some(e) => Err(e.to_string()), None => Ok(p) }
     }
     pub fn bind(&self, layout: &wgpu::BindGroupLayout, bufs: &[&wgpu::Buffer]) -> wgpu::BindGroup { let e: Vec<_> = bufs.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect(); self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &e }) }
     pub fn read(&self, b: &wgpu::Buffer) -> Vec<u8> {
@@ -28,19 +28,6 @@ impl Gpu {
         r.slice(..).map_async(wgpu::MapMode::Read, |_| {}); let _ = self.dev.poll(wgpu::PollType::wait_indefinitely()); let v = r.slice(..).get_mapped_range().unwrap().to_vec(); r.unmap(); v
     }
 }
-/// Something the card gives back some pictures after it was asked for. Nobody waits for it: one looks whether it is there. Or it is lost, because the card had no room for it or has forgotten it: then nothing is read, and whoever asked asks again
-pub struct Back { b: wgpu::Buffer, told: Told }
-/// what the driver says about a buffer: true, it can be read
-pub struct Told(pub std::sync::mpsc::Receiver<bool>);
-impl Told { /// None: not yet
-    pub fn come(&self) -> Option<bool> { match self.0.try_recv() { Ok(b) => Some(b), Err(std::sync::mpsc::TryRecvError::Empty) => None, /* he who should have said it is gone */ Err(_) => Some(false) } } }
-impl Back {
-    /// to be called when the copy into it is on its way
-    pub fn of(b: &wgpu::Buffer) -> Back { let (tx, rx) = std::sync::mpsc::channel(); b.slice(..).map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r.is_ok()); }); Back { b: b.clone(), told: Told(rx) } }
-    /// None: not yet. Some(None): lost. To be thrown away after either answer; the buffer itself can then be written to again
-    pub fn come<T: bytemuck::Pod>(&self) -> Option<Option<Vec<T>>> { Some(if self.told.come()? { let v = self.b.slice(..).get_mapped_range().ok().map(|v| bytemuck::cast_slice::<u8, T>(&v).to_vec()); self.b.unmap(); v } else { None }) }
-}
-#[cfg(test)] mod back_tests { use super::*; #[test] fn lost_is_not_here() { let (tx, rx) = std::sync::mpsc::channel(); let t = Told(rx); assert_eq!(t.come(), None); tx.send(true).unwrap(); assert_eq!(t.come(), Some(true)); tx.send(false).unwrap(); assert_eq!(t.come(), Some(false)); drop(tx); assert_eq!(t.come(), Some(false), "it would be waited for for ever"); } }
 /// shader text: from the shaders folder next to the program or the project if it is there (so it can be edited while running), else built in
 /// the points a card works on in one row ask about the same solid at the same time (field.wgsl, map). NOSUB=1: each as its own list has it, as it was
 pub static TOGETHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -52,7 +39,7 @@ pub fn shader(name: &str) -> String { let t = TRY.load(std::sync::atomic::Orderi
 pub fn field_for_light() -> String { std::env::var("SHADERS").ok().and_then(|d| std::fs::read_to_string(std::path::Path::new(&d).join("field_shade.wgsl")).ok()).unwrap_or_else(|| shader("field.wgsl")).replace("fn noted(i: u32) -> u32 { return nl[i]; }", "") }
 /// one program out of the scene's own text ("@") and parts of the engine. `bodies`: the scene has grown bodies (casts.rs), so the lines kept for them are let in and every question about a surface asks first whether it is a body. Without them not a word is changed
 pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
-    let v: Vec<String> = parts.iter().map(|p| if *p == "@" { if bodies { format!("{}\n{}\n{}\n{}{}{}", own.replace("//CAST ", ""), shader("cast.wgsl"), shader("cover.wgsl"), walls(), if name == "trace" { TET } else { "" }, if name == "shade" { shader("castlight.wgsl") } else { String::new() }) } else { own.to_string() } } else { let t = if *p == "field.wgsl" && name == "shade" { field_for_light() } else { shader(p) }; let t = if TOGETHER.load(std::sync::atomic::Ordering::SeqCst) { t.replace("//SUB ", "") } else { t }; if bodies { with_bodies(&t) } else { t } }).collect(); v.join("\n")
+    let v: Vec<String> = parts.iter().map(|p| if *p == "@" { if bodies { format!("{}\n{}\n{}\n{}{}{}", own.replace("//CAST ", ""), shader("cast.wgsl"), shader("cover.wgsl"), walls(), if name == "trace" { TET } else { "" }, if name == "shade" { shader("castlight.wgsl") } else { String::new() }) } else { own.to_string() } } else { let t = if *p == "field.wgsl" && name == "shade" { field_for_light() } else { shader(p) }; let t = if TOGETHER.load(std::sync::atomic::Ordering::SeqCst) { t.replace("//SUB ", "") } else { t }; if bodies { let t = with_bodies(&t); if *p == "field.wgsl" || *p == "trace.wgsl" { t + "\n" + &shader("sea.wgsl") } else { t } } else { t } }).collect(); v.join("\n")
 }
 const TET: &str = "\nfn tet(i: i32) -> vec3f { return vec3f(f32(((i + 3) >> 1u) & 1), f32((i >> 1u) & 1), f32(i & 1)) * 2.0 - 1.0; }\n";
 /// the distance to one solid again, without the grown ones: for the way out of a wall (cover.wgsl), so that the reading of bodies is not copied there too

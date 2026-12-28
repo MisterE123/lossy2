@@ -5,7 +5,7 @@
 struct Shape { corners: Vec<Vec3>, faces: Vec<(Vec3, Vec<Vec3>, f32)>, mid: Vec3 }
 fn shape(p: &Prim) -> Shape {
     let s = p.size; let out = if p.kind == 7 { p.round } else { 0.0 }; let mut pl: Vec<(Vec3, f32)> = vec![]; for a in [Vec3::X, Vec3::Y, Vec3::Z] { for k in [1.0, -1.0] { pl.push((a * k, (a * s).length() + out)); } }
-    if p.kind == 7 { let mut plain = *p; plain.par.z = 0.0; pl.extend(crate::sdf::cuts(&plain).map(|(n, h)| (n, h + out))); }
+    if p.kind == 7 { let h = |i: u32| (hash(&[p.seed, i]) >> 8) as f32 / 16777216.0; for i in 0..p.par.x as u32 { let a = h(i * 3) * 6.2831853; let z = h(i * 3 + 1) * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let n = vec3(r * a.cos(), z, r * a.sin()); pl.push((n, (n.abs() * s).dot(Vec3::ONE) * (0.42 + 0.3 * h(i * 3 + 2)) + out)); } }
     let mut on: Vec<Vec<Vec3>> = vec![vec![]; pl.len()]; let mut corners: Vec<Vec3> = vec![]; for i in 0..pl.len() { for j in 0..i { for k in 0..j { let (a, b, c) = (pl[i], pl[j], pl[k]); let bc = b.0.cross(c.0); let det = a.0.dot(bc); if det.abs() < 1e-4 { continue; } let v = (bc * a.1 + c.0.cross(a.0) * b.1 + a.0.cross(b.0) * c.1) / det; if pl.iter().all(|q| q.0.dot(v) < q.1 + 1e-4) { for m in [i, j, k] { if !on[m].iter().any(|u| u.distance(v) < 1e-3) { on[m].push(v); } } if !corners.iter().any(|u| u.distance(v) < 1e-3) { corners.push(v); } } } } }
     let mid = corners.iter().copied().sum::<Vec3>() / corners.len().max(1) as f32; let mut faces = vec![]; for (q, mut v) in pl.iter().zip(on) { if v.len() < 3 { continue; } let c = v.iter().copied().sum::<Vec3>() / v.len() as f32; let u = (v[0] - c).normalize_or(Vec3::X); let w = q.0.cross(u); let ang = |p: &Vec3| (*p - c).dot(w).atan2((*p - c).dot(u)); v.sort_by(|a, b| ang(a).total_cmp(&ang(b))); let area = (0..v.len()).map(|i| (v[i] - c).cross(v[(i + 1) % v.len()] - c).length() * 0.5).sum(); faces.push((q.0, v, area)); }
     Shape { corners, faces, mid }
@@ -33,7 +33,7 @@ fn within(p: &Prim, r: &mut Rng) -> Vec3 { if p.kind == 9 { return p.lo + (p.hi 
 
 impl Dress {
     /// the ground right under a place, looked for from `up` above it; None if that is inside something
-    fn under(&self, x: f32, z: f32, y: f32) -> Option<f32> { let o = vec3(x, y, z); let d0 = self.f.d(o); if d0 < 0.012 { return None; } self.f.floor_from(o, d0).map(|g| g.y) }
+    fn under(&self, x: f32, z: f32, y: f32) -> Option<f32> { let o = vec3(x, y, z); if self.f.d(o) < 0.012 { return None; } self.f.floor(o).map(|g| g.y) }
     /// Lay a body down at a place: which way round, turned by yaw, leaning by `lean` out of the lie of the ground (then it is that much deeper in it). `deep`: how much of its height may vanish. Gives its place and turn, or None if it cannot lie there without a gap.
     fn settle(&self, sh: &Shape, face: usize, at: Vec3, yaw: f32, lean: Vec3, deep: f32) -> Option<(Vec3, Quat)> {
         let n = sh.faces[face].0; let q0 = yawq(yaw) * Quat::from_rotation_arc(n, Vec3::NEG_Y); let ys: Vec<f32> = sh.corners.iter().map(|c| (q0 * *c).y).collect(); let (lo, hi) = (ys.iter().copied().fold(9e9, f32::min), ys.iter().copied().fold(-9e9, f32::max)); let tall = hi - lo; let size = sh.faces[face].2.sqrt(); let sole = sh.sole(face, (size * 0.2).clamp(0.02, 0.10)); let clear = tall * 0.6 + size * 0.35 + 0.08;

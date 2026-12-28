@@ -7,7 +7,8 @@
 #[derive(Clone, Debug)] struct Sea { c: Vec3, key: u32, /// height of the water
     y: f32, /// mean half width of the open water
     r: f32, caves: Vec<SeaCave>, /// rocks left standing in it: foot, half width, height over the water
-    stacks: Vec<(Vec3, f32, f32)> }
+    stacks: Vec<(Vec3, f32, f32)>, /// the stretches of the shore (`stretches`) where sand lies above the water
+    beaches: Vec<u32> }
 impl Sea {
     /// from the middle to the cliff in one direction
     fn shore(&self, d: Vec3) -> f32 { let s = (self.key % 991) as f32; self.r * (1.0 + 0.30 * gn(vec3(d.x * 1.1 + s, 0.4, d.z * 1.1)) + 0.16 * gn(vec3(d.x * 3.7, s, d.z * 3.7)) + 0.07 * gn(vec3(d.x * 11.0, s + 5.0, d.z * 11.0))) }
@@ -15,8 +16,9 @@ impl Sea {
     fn off(&self, p: Vec3) -> f32 { let q = flat(p) - self.c; let l = q.length(); l - self.shore(q / l.max(0.01)) }
 }
 /// the sea of one country. Everything about it comes from the country alone, so all regions round it know the same sea
-fn sea(seed: u32, c: &Country, near: f32) -> Sea {
-    let mut r = Rng::new(&[seed, 0x3e0, c.key]); let y = table(c.c); let mut o = Sea { c: c.c, key: c.key, y, r: (92.0 + 40.0 * r.f()).min(near * 0.5 - 40.0).max(55.0), caves: vec![], stacks: vec![] };
+fn sea(seed: u32, c: &Country, near: f32) -> Arc<Sea> { static C: Kept<(u32, u32), Arc<Sea>> = OnceLock::new(); once(&C, (seed, c.key), 400, || Arc::new(make_sea(seed, c, near))) }
+fn make_sea(seed: u32, c: &Country, near: f32) -> Sea {
+    let mut r = Rng::new(&[seed, 0x3e0, c.key]); let y = table(c.c); let mut o = Sea { c: c.c, key: c.key, y, r: (92.0 + 40.0 * r.f()).min(near * 0.5 - 40.0).max(55.0), caves: vec![], stacks: vec![], beaches: vec![] };
     let st = strike(c.c, seed); let two = Quat::from_rotation_y(c.lay.twist.to_radians()) * st; let one_long = matches!(c.lay.ground, Lie::Crack); let cross = c.lay.rings > 0.5;
     let mut n = 0u32; /* round the shore; if the rock gave too little, once more, and the waves take the poorer cracks too */ for round in 0..4 { if o.caves.len() >= 12 { break; } let mut a = r.f() * 6.283; let end = a + 6.283; while a < end { let d = vec3(a.cos(), 0.0, a.sin()); let rim = o.shore(d); /* in groups, where the rock is broken */ let u = r.f(); let gap = 7.0 + (if one_long { 75.0 } else { 34.0 }) * u * u + 26.0 * wide(o.c + d * rim, 60.0, c.key).max(0.0); a += gap / rim; if a >= end { break; } let d = vec3(a.cos(), 0.0, a.sin()); let at = o.c + d * o.shore(d); n += 1; let key = hash(&[c.key, n, 0x3e1]);
         // the crack that leads best into the rock; one along the cliff gives nothing
@@ -28,6 +30,8 @@ fn sea(seed: u32, c: &Country, near: f32) -> Sea {
     // the longest few reach what the rain water dug
     let mut by: Vec<usize> = (0..o.caves.len()).filter(|i| o.caves[*i].pts.len() > 8).collect(); by.sort_by_key(|i| std::cmp::Reverse(o.caves[*i].pts.len())); for (n, i) in by.into_iter().take(7).enumerate() { if n < 3 || r.chance(0.4) { o.caves[i].on = true; for q in o.caves[i].pts.iter_mut().rev().take(3) { q.w = q.w.max(0.45); q.h = q.h.max(1.0); } } }
     for _ in 0..r.int(2, 7) { let a = r.f() * 6.283; let d = vec3(a.cos(), 0.0, a.sin()); let u = r.f(); let p = o.c + d * o.shore(d) * (0.35 + 0.58 * u.sqrt()); let w = 1.5 + 8.0 * r.f().powi(3); if o.off(p) < -(w + 5.0) { let h = w * r.range(1.0, 3.5); o.stacks.push((p, w, h.min(26.0))); } }
+    // sand gathers in coves, away from the mouths of the caves
+    let co = o.coast(); let mut cove: Vec<(f32, u32)> = o.stretches(&co).into_iter().enumerate().filter_map(|(n, (a, b))| { let m = co[(a + b) / 2].0; let at = |k: usize| flat(co[k % co.len()].0 - o.c).length(); let k = (a + b) / 2 + co.len(); let bay = at(k) - 0.5 * (at(k - 16) + at(k + 16)); let clear = o.caves.iter().map(|c| flat(c.pts[2.min(c.pts.len() - 1)].p - m).length() - c.pts[0].w).fold(1e9, f32::min); (clear > 12.0).then_some((bay, n as u32)) }).collect(); cove.sort_by(|a, b| b.0.total_cmp(&a.0)); let many = 1 + r.int(0, 3) as usize; for (_, n) in cove { if o.beaches.len() < many && o.beaches.iter().all(|b| b.abs_diff(n) > 3) { o.beaches.push(n); } }
     o
 }
 #[cfg(test)] mod sea_tests { use super::*;

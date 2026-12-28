@@ -1,10 +1,10 @@
 mod art; mod books; mod air;
-mod casts; mod clock; mod fall; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
+mod casts; mod clock; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod plan; mod play; mod mode; mod life; mod saves; mod menu; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
-    env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("lab"))).unwrap_or(false) { "lab" } else { "play" }.into());
+    env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.to_string_lossy().to_lowercase().contains("lab")).unwrap_or(false) { "lab" } else { "play" }.into());
     let get = |k: &str| a.iter().position(|x| x == &format!("--{k}")).and_then(|i| a.get(i + 1)).cloned(); let num = |k: &str, d: f32| get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let seed = get("seed").map_or(7, |v| v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })); let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = s.spawn(seed);
+    let seed = num("seed", 7.0) as u32; let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = s.spawn(seed);
     let pos = get("pos").map(|v| { let q: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect(); vec3(q[0], q[1], q[2]) }).unwrap_or(sp); let out = get("out").unwrap_or(format!("/tmp/{id}.png"));
     match cmd.as_str() {
         // shot: trace here. pack: write the same pictures to a file for the lab, which draws them with the splat engine on a real card (--spp 64: traced instead, slow, for comparison)

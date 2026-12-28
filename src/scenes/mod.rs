@@ -19,8 +19,6 @@ pub trait Scene: Send + Sync {
     fn spawn(&self, seed: u32) -> (Vec3, f32);
     /// everything whose bounds touch `a`. Called again and again for neighbouring boxes: must give the same solids every time.
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan);
-    /// once a plan is made: what the next ones will need that takes long, so that nobody waits for it later (one thread, nobody asks for the result)
-    fn soon(&self, _seed: u32, _a: &Aabb) {}
     /// how far the line of sight is followed to the exact surface (metres; 0: as the engine thinks best). Less is faster.
     fn near(&self) -> f32 { 0.0 }
     /// places worth a visit inside this one, to jump to from the menu: name, eye, yaw, pitch. By default the views for test pictures; better: one for every kind of surroundings there is, with a name that says what it is
