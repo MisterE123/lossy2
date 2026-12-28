@@ -173,15 +173,16 @@ include!("caverns_dress.rs");
 include!("caverns_loose.rs");
 include!("caverns_survey.rs");
 include!("caverns_new.rs");
-include!("caverns_brook.rs"); include!("caverns_fall.rs"); include!("caverns_water.rs"); include!("caverns_course.rs"); include!("caverns_drops.rs"); include!("caverns_show.rs"); include!("caverns_find.rs");
+include!("caverns_brook.rs"); include!("caverns_dams.rs"); include!("caverns_fall.rs"); include!("caverns_water.rs"); include!("caverns_course.rs"); include!("caverns_drops.rs"); include!("caverns_show.rs"); include!("caverns_find.rs");
 
 /// A way waits only for the rock it touches. Begin with what the longest jobs need, and among equals with what most others need.
 fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
     // A mouth just beyond the plan may send a fall into it.
-    ordered_work(seed, fs, &courses_in(seed, a.lo - REACH, a.hi + REACH, false), &tiles(a));
+    let mut courses = vec![]; for high in [false, true] { if high && !rains() { break; } courses.extend(squares_in(seed, a.lo - REACH, a.hi + REACH, high).into_iter().map(|(x, z)| (x, z, high))); }
+    ordered_work(seed, fs, &courses, &tiles(a));
 }
 /// the same for certain ways, courses and tiles of water, wherever they lie
-fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32)], waters: &[(i32, i32)]) {
+fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], waters: &[(i32, i32)]) {
     let _plan = Planning::begin();
     #[derive(Clone, Copy, Hash, PartialEq, Eq)]
     enum Job { Keep(usize), Wet(usize), Lay(usize), Dress(usize), Raw(i32, i32, bool), Course(i32, i32, bool), Pond(i32, i32) }
@@ -213,7 +214,11 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32)], waters: &[(
                 Raw(x, z, high) => {
                     let input = course_points(seed, x, z, high);
                     let (d, l, h) = &*input;
-                    if !d.is_empty() { let (lo, hi, _) = course_area(*l, *h); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); self.wet(i, &mut before); } }
+                    if !d.is_empty() {
+                        let (lo, hi, _) = course_area(*l, *h); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); self.wet(i, &mut before); }
+                        // The everyday water has built its dams before a flood comes.
+                        if high && dammed() { for (u, v) in squares_in(seed, lo - 1.0, hi + 1.0, false) { before.push(self.add(Raw(u, v, false))); } }
+                    }
                     d.len() * 12
                 }
                 Course(x, z, high) => {
@@ -223,7 +228,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32)], waters: &[(
                         before.push(self.add(Raw(x, z, high)));
                         for (u, v) in RING {
                             let (i, j) = (x + u, z + v);
-                            if d.iter().any(|q| weigh(q.s.p, i, j) > 0.0) && !course_points(seed, i, j, high).0.is_empty() {
+                            if d.iter().any(|q| if q.s.room { q.touches((i, j), OVER) } else { weigh(q.s.p, i, j) > 0.0 }) && !course_points(seed, i, j, high).0.is_empty() {
                                 before.push(self.add(Raw(i, j, high)));
                             }
                         }
@@ -233,7 +238,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32)], waters: &[(
                 }
                 Pond(x, z) => {
                     let lo = vec3(x as f32 * WT, 0.0, z as f32 * WT); let hi = lo + vec3(WT, 0.0, WT);
-                    for high in [false, true] { if high && !self.rain { break; } for (u, v) in courses_in(seed, lo - WS, hi + WS, high) { before.push(self.add(Course(u, v, high))); } }
+                    for high in [false, true] { if high && !self.rain { break; } for (u, v) in squares_in(seed, lo - WS, hi + WS, high) { before.push(self.add(Course(u, v, high))); } }
                     1
                 }
             };
@@ -243,7 +248,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32)], waters: &[(
     }
     let mut w = Work { seed, rain: rains(), fs: vec![], ids: HashMap::new(), jobs: vec![], by: HashMap::new(), after: vec![], need: vec![], cost: vec![] };
     for f in fs { let i = w.feature(f.clone()); w.add(Dress(i)); }
-    for &(x, z) in courses { w.add(Course(x, z, false)); }
+    for &(x, z, high) in courses { w.add(Course(x, z, high)); }
     for &(x, z) in waters { w.add(Pond(x, z)); }
     let n = w.jobs.len();
     // Count the longest way still to go from here. The number of solids and the length of a stream stand in for time.

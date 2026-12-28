@@ -1,0 +1,204 @@
+# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. A heading `## #48` adds what stands below it to issue 48, once. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
+
+## Holes to the open air are not photoreal [caves, realism, look first]
+Seen in BB at 116.42,28.31,56.91 5.858 -0.062 (the bottom of a shaft with daylight).
+- The lawn is one flat, bright green; ferns lie on it like stickers, all alike and all flat.
+- Rock walls are blurred and evenly lit: no shadow side, no wet streaks, no bedding.
+- Pale rock ends in ragged paint strokes; stones are cut off dark crescents.
+
+What it should be: a skylight falls steeply and dims fast with depth; ferns stand up as rosettes, then liverwort and moss, then algae, then bare rock, in rings that follow the light; a cone of fallen soil, leaves, branches and stones under the opening. The opening stays out of reach: there is no way out.
+
+## True plants: ferns, soft moss, liverwort, lichen [caves, realism, feature]
+Every plant is a true kind, grown by rule from its own number, and stands where its light, water and rock are.
+- Ferns: wood fern on soil, bladder fern from ledges, maidenhair spleenwort in cracks of the wall, walking fern on mossy blocks. Leaflets with teeth, fronds that arch and hang.
+- Moss is soft: cushions and carpets of single shoots a few millimetres to centimetres high, bright tips over dark depth, light through the edges, drops in it, flattened and slowly rising where somebody stepped. Not a green colour on stone.
+- Liverwort: flat, forked, shining lobes on dripping rock.
+- Lichen: thin crusts and small leaves on dry, bright rock near the lip only: grey, ochre, sulphur yellow, with rims, cracks and old rings that grow into each other. None in the dark, none where it is always wet.
+- Lamp plants: in show caves green algae, moss and small ferns grow round lamps that burned for years, dying off now that the lights are out.
+- Later the same generator serves the open levels (High Meadow, More Forest Than Fits, the weeds of the car parks).
+
+## Daylight halls are slow while they load [caves, speed]
+A hall under a sinkhole runs at about ten pictures a second until its detail has come.
+
+## Rings from a splash spread too fast [water]
+Ripples run at the speed of a long wave whatever their length. Short ones should be slower, by depth and length. Being worked on (branch `rings`).
+
+## Water run up on rocks laps back too fast [water]
+After somebody has thrown water on a bank or on stones, it runs and laps quicker than real water does.
+
+## Steep, fast running water shows holes and shards [water]
+On steep sheets the search for the surface finds it too late or not at all for about a quarter of the lines of sight. The cure is written, not finished (branch `springs3`).
+
+## Springs that fall from a wall look broken [water, realism]
+A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
+
+## The bow wave of a wader is cut flat on top [water]
+High humps end at a level edge.
+
+## Dry cells inside a sheet of water [water]
+A few single cells stay dry in the middle of water, mostly at the foot of a ledge.
+
+## A pool without its water [water]
+151.84,11.66,-475.39: the hollow is there, the water is not.
+
+## Milky water looks milky from inside too evenly [water, realism]
+Under the surface of a glacier lake the view is one even grey.
+
+## Where milky and brown water meet, the border has tongues [water, realism]
+141.12,9.6,-339.26 2.895 -0.35.
+
+## Jumping into deep water without a key pressed sinks about two metres [water, movement]
+
+## The open sea, ringed by sea caves [sea, feature]
+One can go out on the water, but cliffs with sea caves stand all round it. Swell, breakers and wading are the same water as in the caves. On branch `sea`; meant for version BC. Open there: flood water of a river stands too high at the shore; the tops of the stacks are pale.
+
+## The Shore uses a water of its own [water, sea]
+Breakers and swell of the scene The Shore are drawn by other rules than cave water. One water for all scenes.
+
+## Waterfalls and rimstone dams are hardly ever built [caves, feature]
+
+## Ice is never clear as glass [ice, realism]
+Some cave ice is transparent. Here it is white and blue everywhere, with dark lines along cracks, square hollows and corners that are too clean.
+
+## Ice stalagmites look like concrete [ice, realism]
+
+## Sharp border between ice and stone [ice, realism]
+
+## Sharp border between mud or sand and rock [caves, realism]
+In places a ruled line, where silt should thin out, fill the pits and leave a stain.
+
+## Scraps of flowstone hang in the air [caves]
+Thin leftovers of a sheet with nothing behind them.
+
+## Dark specks on far rock, ragged rims at streams [caves, picture]
+Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
+
+## Boards of a walkway load as coarse pixels [caves, picture]
+
+## Single pictures differ in brightness by 6 to 13 % [picture]
+In films one picture now and then is brighter or darker than its neighbours. Cause unknown.
+
+## Shields have a dark rim, rock under flowstone looks like wood [caves, realism]
+
+## Frostwork and lily pads look made by a machine [caves, realism]
+
+## Draperies and thick bodies look waxy from less than a metre [caves, realism]
+
+## Feet and ears do not know crusts [caves, movement]
+One stands some centimetres inside or above a thick crust and hears the rock below it.
+
+## A cut beside a show path is one smooth wall [caves, realism]
+It needs a ragged width and slope, pick marks in rock, slumped edges in mud, spoil left beside it. A cut also gathers water: rounded lips, runnels, lime, silt at its lowest place.
+
+## A missing board should lie below its gap [caves, feature]
+Broken halves, crumbs of rotten wood and nails; only running water carries them off.
+
+## Rotten boards that give way [caves, feature]
+A creak, then the leg goes through or one drops a little. Never over a deep drop without a warning.
+
+## Broken formations along show paths [caves, feature]
+Clean slanted breaks within reach of a hand, the pieces below, and here and there a small new tip that grows on the old stump.
+
+## Old mining: vats, barrel staves, a rusted pick head [caves, feature]
+Saltpetre works of the 1800s, rare, in dry passages where wood lasts.
+
+## Arrows, smoke marks and names on the walls [caves, feature]
+Invented names and dates only, survey stations, arrows to a way out that is not there.
+
+## A boat left at a show cave dock [caves, water, movement, feature]
+A kayak or a rowing boat, old and scuffed, tied up where a show path meets a river: get in, push off, drift with the current or paddle.
+- It floats on the water that is there: lift and tilt from the heights under its hull, pushed by the current, slowed by the water, knocked round by rock.
+- A true cause: some show caves ran boat trips, so a dock, a rope, an oar, a landing farther on. Rare, and only on water that is long, deep and high enough under the roof.
+- Under a low roof one lies forward in it, with the key for crawling (Z); where the roof meets the water the boat stays behind and the swimmer goes on, or not.
+- It stays where one leaves it. A flood lifts it and may carry it off.
+- It leaves a wake, and the lamp throws its shadow and the glitter of the water on the walls.
+
+Needs first: things that move (doors, hatches) and the body.
+
+## Geodes [caves, feature]
+
+## Dry, dusty districts [caves, feature]
+Matt rock, dust on the ledges, footprints that stay, no drip, no mist.
+
+## Shafts under shafts, folded beds [caves, feature]
+Systems hundreds of metres deep, with short meanders between the shafts; beds that stand steep after folding; floors and formations that were tilted with them and younger ones that hang plumb. Needs the new movement.
+
+## Sandstone caves [caves, feature]
+
+## A body with weight, arms and legs [movement, feature]
+Squeezing sideways, crawling over blocks, climbing by real holds, swimming, feet that splash one at a time, mud tracks, gear that changes how one moves. On branch `body`.
+
+## Expeditions for two on one network [multiplayer, engine, feature]
+One hosts, one joins on the same local network; each on a computer and a graphics card of their own. Two and no more: the place stays lonely, and only one more lamp with a live shadow has to be drawn.
+- The world needs no sending: the same seed and the same version give the same cave to both. The host says seed, version and place; whoever has another version is told so.
+- What has to be sent: where each body is and what it does, lamps, what has been changed (doors, boats, broken boards, chalk marks, footprints), the clock and the flood.
+- Water is worked out on each card for itself. The host decides what matters to all (level, flood, current, what floats); small waves may differ.
+- To see the other: a whole body with clothes and gear, its lamp and its shadow, sound from where it is.
+- Each may walk off alone: every computer builds only what its own player is near.
+- Doors between levels wait until both are in and both computers are ready.
+
+For everything built from now on that changes the world: state with keys, kept apart from the drawing, changed only through events in order. That is what saving needs as well.
+
+## A main menu, and a way to choose the seed [menu, feature]
+For version BC. Today every world is seed 7.
+- Go on: where one was last. New world: level, seed (a number or a word, or left to chance), survival or creative. Worlds: those one has been in. Settings, credits, leave.
+- Picture: presets low, medium, high; pictures a second to aim for; least sharpness; reach of fine detail; memory on the card; shadows; angle of view; full screen. Only what truly does something, with what it costs. A card that is too small for a preset gets the next lower one instead of an error.
+- The seed can be read and copied at any time, so that somebody else can walk the same cave.
+
+## Ask to be brought to the partner [multiplayer, feature]
+Whoever is stuck or lost asks; the other says yes or no; on yes the one who asked stands beside the other.
+- The way there is the game's own for jumping: dark until the new place is built, then a stand that is free: on dry ground if there is any, never in rock, in deep water or over a drop. If the other hangs, swims or squeezes, wait for the first good place or offer the last one they had.
+- Gear comes along; what was carried in both hands or a boat stays behind.
+- Also for a partner who has drowned, instead of their own checkpoint.
+- Works between levels too: the level loads first.
+- The request is quiet: a line at the edge of the picture and a key, gone by itself after a while. After a no, a short wait before the next.
+- Survival: an open question whether it should cost something. Being stuck must never be the end of a walk.
+
+## A voice that sounds through the cave [multiplayer, sound, feature]
+Two players talk, and the cave carries it: from where the other stands, fainter with the way it has to go round corners, with the echo of the room, dull through rock and from behind a squeeze, lost beside a waterfall and gone under water.
+- Uses what the game's own sounds use (way, room, obstruction), so nothing special for voices.
+- Held key or open microphone, off until one switches it on, mute always at hand. Never recorded or kept.
+- Needs cancelling of one's own loudspeakers, or headphones.
+- Later perhaps: a cave telephone or a pair of radios as things one carries, which fail as such things do.
+
+## Expeditions for two over the internet, by invitation, without any server [multiplayer, engine, feature]
+Comes after the local network and uses the same messages. Nobody runs, pays for or looks after anything, and it works as long as the program does.
+- The host's program asks its own router to open a way in (UPnP, NAT-PMP, PCP) and learns its address from it, or uses an address of the newer kind (IPv6). The code holds address, port and a key made for this one meeting. The host sends it by whatever the two use to talk; the guest pastes it in.
+- If the host's router does not play along, the guest sends a code back, and both knock at the same time; that opens most home routers for IPv6.
+- Good for one guest, dead when the room closes. All that is sent is encrypted with the key from the code, voices too.
+- Each sees the other's internet address: say so before the first code is made. The code itself holds an address: only for people one trusts.
+- Where neither works (some mobile and shared connections), say plainly why, and point to the other two ways: open a port by hand, or a private network of one's own between the two computers, over which the game for one local network runs as it is.
+- Late or lost messages: each moves without waiting; the other is drawn a little behind and smoothly; the host decides about doors, boats and floods.
+
+## Rock can be climbed without an end [movement]
+Holding the jump key climbs any wall. Climbing should need a hold and a surface that is not too slick.
+
+## Walks through dense places run at about twenty pictures a second [speed]
+Making new pieces and the exact search for surfaces cost the card most.
+
+## Far from the start the numbers get coarse [engine]
+Places are kept in 32 bit numbers: beyond about four kilometres fine detail begins to swim. Needs positions of a region and a small distance in it.
+
+## Black holes in a floor that lies on the border of two pieces [engine]
+A floor at exactly y = 0 with relief: where the relief dips below the border the surface is missing.
+
+## The shape of the world is written down twice in the shaders [engine, tidy]
+`field.wgsl` and `trace.wgsl` hold the same geometry and have drifted apart (order of `strewnOn`).
+
+## Airlocks between the levels [engine, feature]
+A room with features of both places: open, enter, close, wait while something mechanical or natural happens and the next level loads. It joins the same two places for good.
+
+## The Complex: an endless map of works below ground [the complex, feature]
+Layers country, institutions, rooms, ways, state, furnishings, each worked out from seed and place alone. First kind: an interwar fortress under a hill.
+
+## The Complex: ways blocked at chest height [the complex]
+The test `scenes::bunker::tests::walkable` fails: 4 of 92 ways. Seed 7: -25.9,-2.7,-246.1; -19.6,-2.7,-244.7; -82.0,2.2,-109.5. Seed 21: -10.1,2.3,123.0. Goes away with the new map.
+
+## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
+Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
+
+## The Rig: its shaders do not compile [other places]
+Two functions are named `coat`. Last checked on 25 December.
+
+## #48
+Cause found of a second fault that belongs here: at 117.00,21.04,40.64 4.347 -0.261, sixteen metres from the shaft, bedded and stained rock ends along a ruled diagonal, beyond it is a blurred grey without beds. Around every opening the true rock is swapped for a plain one inside an egg-shaped zone (`MOSS` in `caverns_new.rs`). The green fades out towards the border of the zone, the plain rock does not. The zone has to go; light and wet should work on the rock that is there.
