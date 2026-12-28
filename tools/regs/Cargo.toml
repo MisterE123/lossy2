@@ -1,0 +1,10 @@
+[package]
+name = "regs"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+naga = { version = "=31.0.1", features = ["wgsl-in", "spv-out"] }
+[profile.dev]
+opt-level = 1
+[workspace]

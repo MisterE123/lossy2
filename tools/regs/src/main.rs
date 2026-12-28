@@ -1,0 +1,26 @@
+// regs FILE.wgsl ENTRY.. : what the driver says of a compute stage (registers, code size)
+use ash::{vk, khr}; use std::ffi::CStr;
+fn main() { let a: Vec<String> = std::env::args().collect(); let src = std::fs::read_to_string(&a[1]).unwrap().replace("//SUB ", ""); let src = if src.contains("enable subgroups") { src } else { src };
+    let m = match naga::front::wgsl::parse_str(&src) { Ok(m) => m, Err(e) => { println!("{}", e.emit_to_string(&src).chars().take(900).collect::<String>()); std::process::exit(1) } };
+    let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all()).validate(&m).expect("valid");
+    unsafe { let en = ash::Entry::load().unwrap(); let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3); let inst = en.create_instance(&vk::InstanceCreateInfo::default().application_info(&app), None).unwrap();
+        let pd = inst.enumerate_physical_devices().unwrap().into_iter().find(|p| inst.get_physical_device_properties(*p).device_type == vk::PhysicalDeviceType::DISCRETE_GPU).unwrap();
+        let q = [vk::DeviceQueueCreateInfo::default().queue_family_index(0).queue_priorities(&[1.0])]; let ext = [khr::pipeline_executable_properties::NAME.as_ptr()];
+        let mut ex = vk::PhysicalDevicePipelineExecutablePropertiesFeaturesKHR::default().pipeline_executable_info(true); let mut v12 = vk::PhysicalDeviceVulkan12Features::default(); let mut v13 = vk::PhysicalDeviceVulkan13Features::default(); let mut v11 = vk::PhysicalDeviceVulkan11Features::default();
+        let feats = { let mut f = vk::PhysicalDeviceFeatures2::default().push_next(&mut v11).push_next(&mut v12).push_next(&mut v13); inst.get_physical_device_features2(pd, &mut f); f.features }; v11.p_next = std::ptr::null_mut(); v12.p_next = std::ptr::null_mut(); v13.p_next = std::ptr::null_mut();
+        let mut f2 = vk::PhysicalDeviceFeatures2::default().features(feats).push_next(&mut v11).push_next(&mut v12).push_next(&mut v13).push_next(&mut ex);
+        let dev = inst.create_device(pd, &vk::DeviceCreateInfo::default().queue_create_infos(&q).enabled_extension_names(&ext).push_next(&mut f2), None).unwrap(); let xp = khr::pipeline_executable_properties::Device::new(&inst, &dev);
+        for e in &a[2..] { let t0 = std::time::Instant::now(); let ep = m.entry_points.iter().position(|x| &x.name == e).expect("entry"); let fi = info.get_entry_point(ep);
+            let mut sets: std::collections::BTreeMap<u32, Vec<vk::DescriptorSetLayoutBinding>> = Default::default();
+            for (h, g) in m.global_variables.iter() { let Some(b) = &g.binding else { continue }; if fi[h].is_empty() { continue; } let ty = match (&m.types[g.ty].inner, g.space) { (_, naga::AddressSpace::Uniform) => vk::DescriptorType::UNIFORM_BUFFER, (_, naga::AddressSpace::Storage { .. }) => vk::DescriptorType::STORAGE_BUFFER, (naga::TypeInner::Sampler { .. }, _) => vk::DescriptorType::SAMPLER, (naga::TypeInner::Image { class: naga::ImageClass::Storage { .. }, .. }, _) => vk::DescriptorType::STORAGE_IMAGE, _ => vk::DescriptorType::SAMPLED_IMAGE };
+                sets.entry(b.group).or_default().push(vk::DescriptorSetLayoutBinding::default().binding(b.binding).descriptor_type(ty).descriptor_count(1).stage_flags(vk::ShaderStageFlags::COMPUTE)); }
+            let top = sets.keys().max().copied().unwrap_or(0); let dl: Vec<_> = (0..=top).map(|i| { let v = sets.get(&i).cloned().unwrap_or_default(); dev.create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(&v), None).unwrap() }).collect();
+            let pl = dev.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&dl), None).unwrap();
+            let opt = naga::back::spv::Options { lang_version: (1, 5), flags: naga::back::spv::WriterFlags::empty(), ..Default::default() };
+            let spv = naga::back::spv::write_vec(&m, &info, &opt, Some(&naga::back::spv::PipelineOptions { shader_stage: naga::ShaderStage::Compute, entry_point: e.clone() })).unwrap();
+            let sm = dev.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&spv), None).unwrap(); let nm = std::ffi::CString::new(e.as_str()).unwrap();
+            let st = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::COMPUTE).module(sm).name(&nm);
+            let p = dev.create_compute_pipelines(vk::PipelineCache::null(), &[vk::ComputePipelineCreateInfo::default().stage(st).layout(pl).flags(vk::PipelineCreateFlags::CAPTURE_STATISTICS_KHR)], None).unwrap()[0];
+            let n = xp.get_pipeline_executable_properties(&vk::PipelineInfoKHR::default().pipeline(p)).unwrap().len(); let mut out = String::new();
+            for i in 0..n { for s in xp.get_pipeline_executable_statistics(&vk::PipelineExecutableInfoKHR::default().pipeline(p).executable_index(i as u32)).unwrap() { let v = match s.format { vk::PipelineExecutableStatisticFormatKHR::UINT64 => s.value.u64.to_string(), vk::PipelineExecutableStatisticFormatKHR::INT64 => s.value.i64.to_string(), vk::PipelineExecutableStatisticFormatKHR::FLOAT64 => format!("{:.2}", s.value.f64), _ => (s.value.b32 != 0).to_string() }; out += &format!("{} {}; ", CStr::from_ptr(s.name.as_ptr()).to_string_lossy(), v); } }
+            println!("{} {e}: {out}words of SPIR-V {}, {:.0} s", a[1], spv.len(), t0.elapsed().as_secs_f32()); } } }

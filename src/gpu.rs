@@ -35,7 +35,8 @@ pub static TOGETHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 pub static TRY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(99);
 pub fn shader(name: &str) -> String { let t = TRY.load(std::sync::atomic::Ordering::SeqCst); let s = shader0(name); if name == "shade.wgsl" && t < 10 { s.replace("const TRY = 1u;", &format!("const TRY = {t}u;")) } else { s } }
 /// field and light pass together: there the list of near solids is kept per square of the picture
-pub fn field_for_light() -> String { shader("field.wgsl").replace("fn noted(i: u32) -> u32 { return nl[i]; }", "") }
+/// (for trying things out: field_shade.wgsl in the folder SHADERS is taken for the picture alone, and nothing else has to be compiled again)
+pub fn field_for_light() -> String { std::env::var("SHADERS").ok().and_then(|d| std::fs::read_to_string(std::path::Path::new(&d).join("field_shade.wgsl")).ok()).unwrap_or_else(|| shader("field.wgsl")).replace("fn noted(i: u32) -> u32 { return nl[i]; }", "") }
 /// one program out of the scene's own text ("@") and parts of the engine. `bodies`: the scene has grown bodies (casts.rs), so the lines kept for them are let in and every question about a surface asks first whether it is a body. Without them not a word is changed
 pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
     let v: Vec<String> = parts.iter().map(|p| if *p == "@" { if bodies { format!("{}\n{}\n{}\n{}{}{}", own.replace("//CAST ", ""), shader("cast.wgsl"), shader("cover.wgsl"), walls(), if name == "trace" { TET } else { "" }, if name == "shade" { shader("castlight.wgsl") } else { String::new() }) } else { own.to_string() } } else { let t = if *p == "field.wgsl" && name == "shade" { field_for_light() } else { shader(p) }; let t = if TOGETHER.load(std::sync::atomic::Ordering::SeqCst) { t.replace("//SUB ", "") } else { t }; if bodies { with_bodies(&t) } else { t } }).collect(); v.join("\n")
