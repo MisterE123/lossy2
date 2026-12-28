@@ -20,7 +20,7 @@ impl Gpu {
     pub fn zeros(&self, bytes: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer { self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes, usage: usage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }) }
     pub fn compute(&self, src: &str, entry: &str) -> Result<wgpu::ComputePipeline, String> {
         let scope = self.dev.push_error_scope(wgpu::ErrorFilter::Validation); let m = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(entry), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let p = self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: None, module: &m, entry_point: Some(entry), compilation_options: Default::default(), cache: self.cache() }); match pollster::block_on(scope.pop()) { Some(e) => Err(e.to_string()), None => Ok(p) }
+        let p = self.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(entry), layout: None, module: &m, entry_point: Some(entry), compilation_options: Default::default(), cache: self.cache() }); /* KEEP=1: writes each down at once, for runs that may be cut short */ if std::env::var("KEEP").is_ok() { self.keep(); } match pollster::block_on(scope.pop()) { Some(e) => Err(e.to_string()), None => Ok(p) }
     }
     pub fn bind(&self, layout: &wgpu::BindGroupLayout, bufs: &[&wgpu::Buffer]) -> wgpu::BindGroup { let e: Vec<_> = bufs.iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: b.as_entire_binding() }).collect(); self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries: &e }) }
     pub fn read(&self, b: &wgpu::Buffer) -> Vec<u8> {

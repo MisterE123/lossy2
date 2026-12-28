@@ -20,8 +20,10 @@ env_logger = { version = "0.11", default-features = false }
 [target.'cfg(windows)'.dependencies]
 cpal = { version = "0.17", default-features = false }
 
+# The build that is given away. It takes 12 minutes; quick builds set CARGO_PROFILE_RELEASE_* themselves (docs/HANDOVER.md, build BA).
 [profile.release]
-opt-level = 2
+opt-level = 3
 debug = false
-codegen-units = 16
+lto = "thin"
+codegen-units = 1
 panic = "abort"
