@@ -1,4 +1,4 @@
-# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
+# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. A heading `## #48` adds what stands below it to issue 48, once. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
 
 ## Holes to the open air are not photoreal [caves, realism, look first]
 Seen in BB at 116.42,28.31,56.91 5.858 -0.062 (the bottom of a shaft with daylight).
@@ -138,3 +138,6 @@ Bright courts, tanks seen from several sides and from the works behind them, shy
 
 ## The Rig: its shaders do not compile [other places]
 Two functions are named `coat`. Last checked on 25 December.
+
+## #48
+Cause found of a second fault that belongs here: at 117.00,21.04,40.64 4.347 -0.261, sixteen metres from the shaft, bedded and stained rock ends along a ruled diagonal, beyond it is a blurred grey without beds. Around every opening the true rock is swapped for a plain one inside an egg-shaped zone (`MOSS` in `caverns_new.rs`). The green fades out towards the border of the zone, the plain rock does not. The zone has to go; light and wet should work on the rock that is there.
