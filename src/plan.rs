@@ -183,6 +183,10 @@ pub const SIGHTS: usize = 2000;
     pub open: f32,
     /// and in which directions (of SIGHTS all round)
     pub ends: Vec<Vec3>,
+    /// falling water (fall.rs). What moves of it are the last `flowing` of `alive`: they depend on how high the waters stand (meet)
+    pub falls: Vec<crate::fall::Fall>, pub flowing: usize,
+    /// the waters as they stand without a flood, once there has been one (surge)
+    pub calm: Vec<Water>,
     pub mist: Option<crate::mist::Mist> }
 /// one grown body in its place, and the plain solids that stand there until it is made
 #[derive(Clone)] pub struct Set { pub r: crate::casts::Recipe, pub pos: Vec3, pub rot: Quat, pub scale: f32, pub mat: u32, pub until: Vec<Prim> }
@@ -197,11 +201,20 @@ impl Plan {
     pub fn wet_at(&self, p: Vec3, slack: f32) -> Option<(&Water, f32)> { self.waters.iter().filter_map(|w| { let (l, b, _) = w.over(&self.marks, p.x, p.z)?; (p.y < l && p.y > b - slack).then_some((w, l)) }).max_by(|a, b| a.1.total_cmp(&b.1)) }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
-        self.prims.retain(|p| a.hits(p.lo, p.hi)); for p in &mut self.prims { p.id = hash_prim(p); } self.prims.sort_by_key(|p| ((p.layer as u64) << 32) | p.id as u64); self.prims.dedup_by_key(|p| ((p.layer as u64) << 32) | p.id as u64);
+        self.prims.retain(|p| a.hits(p.lo, p.hi)); ordered(&mut self.prims); self.still();
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.waters.retain(|w| a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
         let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d)); let mut had = std::collections::HashSet::new(); self.bodies.retain(|b| had.insert(b.key));
+        self.falls.retain(|f| { let (l, h) = f.bounds(); a.hits(l, h) }); self.falls.sort_by_key(|f| f.key()); self.falls.dedup_by_key(|f| f.key()); self.meet();
     }
+    /// without what moves of the falls
+    fn still(&mut self) { self.alive.truncate(self.alive.len() - self.flowing); self.flowing = 0; }
+    /// All that falls ends at the water as it stands now: worked out anew from the whole way of each fall, whatever was there before
+    pub fn meet(&mut self) { self.still(); let mut new = vec![]; for f in &self.falls { let (l, h) = f.bounds(); let near: Vec<&Water> = self.waters.iter().filter(|w| !w.gone() && w.lo.x <= h.x && w.hi.x >= l.x && w.lo.z <= h.z && w.hi.z >= l.z && w.lo.y <= h.y).collect(); new.extend(f.shown(&|p| near.iter().filter_map(|w| { let (l, b, open) = w.over(&self.marks, p.x, p.z)?; (open && p.y < l && p.y > b - 0.05).then_some(l) }).min_by(|a, b| a.total_cmp(b)))); } self.flowing = new.len(); self.alive.append(&mut new); }
+    /// The flood stands so high now (Water::surge), and all that falls ends at it. Always from the waters as they are without one: so it is the same however the flood came there
+    pub fn surge(&mut self, rise: f32, cloud: f32) { if self.calm.len() != self.waters.len() { self.calm = self.waters.clone(); } for (w, c) in self.waters.iter_mut().zip(&self.calm) { *w = *c; w.surge(rise, cloud); } self.meet(); }
 }
+/// The order in which solids are put together. It is part of the shape: a hollow dug before a bank is laid down leaves another rock than one dug after it, and even two hollows that melt into one another do. So whoever puts solids together, for the picture or to ask where the ground is, does it by this one order; and the same solid twice is one
+pub fn ordered(v: &mut Vec<Prim>) { for p in v.iter_mut() { p.id = hash_prim(p); } let k = |p: &Prim| ((p.layer as u64) << 32) | p.id as u64; v.sort_by_key(k); v.dedup_by_key(|p| k(p)); }
 fn hash_prim(p: &Prim) -> u32 { hash(&[p.kind, p.pos.x.to_bits(), p.pos.y.to_bits(), p.pos.z.to_bits(), p.size.x.to_bits(), p.size.y.to_bits(), p.size.z.to_bits(), p.rot.x.to_bits(), p.rot.y.to_bits(), p.rot.z.to_bits(), p.mat, p.op, p.round.to_bits(), p.seed]) }
 
 // ---- chance, and places without a lattice
