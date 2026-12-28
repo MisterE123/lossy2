@@ -188,6 +188,18 @@ A floor at exactly y = 0 with relief: where the relief dips below the border the
 ## Airlocks between the levels [engine, feature]
 A room with features of both places: open, enter, close, wait while something mechanical or natural happens and the next level loads. It joins the same two places for good.
 
+## Holes to the sky and sea caves as ways between levels [engine, caves, sea, feature]
+An idea to think through, not decided. Some openings may be climbed after all: a long, hard climb that comes out in another level, never in an outside that is an end. No way out stays true: every way leads into another endless place.
+- Each opening belongs to one level and one spot in it, for good: a sinkhole in the forest, in the high meadow, in the jungle behind the shore, a hole broken through the asphalt of the car park, a dug shaft in the desert over The Complex. From up there the same hole is a black mouth in the ground, and climbing down leads back.
+- What hangs, falls and grows in the shaft tells where it goes: jungle roots and warm mist, pine needles and cold air, sand trickling, lumps of asphalt.
+- Sea caves join the open sea of the caves to the jungle shore: one swims or wades in on one side and comes out in a sea cave on the other beach.
+- The climb is the time to load. Somewhere on it both worlds must be out of sight: a bend, a ledge under an overhang, a thick layer of mist, an old grating or a hatch in a well ring that has to be opened. That keeps to the rule of the airlocks: something made by people, a wait with something going on in it, and the same two places for good.
+- Most openings stay out of reach. Those that can be climbed show it by what somebody left: a rusted ladder that begins too high, a rope, cut steps, iron pins.
+- Needs first: climbing by true holds and strength, trees and true plants, two levels loaded at once.
+
+## True trees [open levels, realism, feature]
+Grown by rule from seed, kind, age, light and wind: trunk, bark, branches, roots over rock at the lip of a sinkhole, fallen trunks and branches on the cone below. The same generator as for ferns and moss; far trees merge into fewer, larger splats. First ones at sinkholes, then the forest and the jungle behind the shore.
+
 ## The Complex: an endless map of works below ground [the complex, feature]
 Layers country, institutions, rooms, ways, state, furnishings, each worked out from seed and place alone. First kind: an interwar fortress under a hill.
 
