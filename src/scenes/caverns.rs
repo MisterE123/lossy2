@@ -105,7 +105,7 @@ fn curve(s: &[St], i: usize) -> (Vec3, Vec3, Vec3, f32, f32) { let n = s.len(); 
 fn curves(s: &[St]) -> Vec<(Vec3, Vec3, Vec3, f32, f32)> { (1..s.len() - 1).map(|i| curve(s, i)).collect() }
 
 include!("caverns_make.rs");
-include!("caverns_kinds.rs"); include!("caverns_sea.rs"); include!("caverns_basin.rs"); include!("caverns_grow.rs"); include!("caverns_net.rs");
+include!("caverns_kinds.rs"); include!("caverns_sea.rs"); include!("caverns_basin.rs"); include!("caverns_grow.rs"); include!("caverns_net.rs"); include!("caverns_shore.rs");
 
 // Who asks for a piece of the plan may need it again after all the neighbouring pieces have been made.
 // Keep everything asked for since the oldest plan still at work. Only a full cache needs to ask when that was.
@@ -203,6 +203,7 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
                 Pond(x, z) => {
                     let lo = vec3(x as f32 * WT, 0.0, z as f32 * WT); let hi = lo + vec3(WT, 0.0, WT);
                     for high in [false, true] { if high && !self.rain { break; } for (u, v) in courses_in(seed, lo - WS, hi + WS, high) { before.push(self.add(Course(u, v, high))); } }
+                    for (q, _) in sea_caves(seed, lo, hi) { for f in feats(seed, &sea_rock(q.y, x, z)) { let j = self.feature(f); before.push(self.add(Lay(j))); before.push(self.add(Wet(j))); } }
                     1
                 }
             };
