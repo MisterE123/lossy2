@@ -2,7 +2,7 @@
 /// what water dug and laid in one feature: pools and their banks. Done before anything is set down, so that nothing that lies there has its ground taken away afterwards
 #[derive(Default)] struct Wet { plan: Plan, keep: Vec<(Vec3, f32)>, banks: Vec<(Vec3, f32, i32)>, skins: Vec<(Vec3, f32)> }
 fn wets(seed: u32, f: &Arc<Feat>) -> Arc<Wet> {
-    static C: Kept<(u32, u32), Arc<Wet>> = OnceLock::new(); once(&C, (seed, f.key), 3000, || {
+    static C: Kept<(u32, (u32, u32, u32)), Arc<Wet>> = OnceLock::new(); once(&C, (seed, f.id()), 3000, || {
     let has = match &f.what { What::E(e) => !matches!(e.prov, Prov::Lava | Prov::Ice) && !(e.way == Way::Slot && e.flow == 0.0) && !e.day, What::N(n, _) => matches!(n.room, Room::Dome | Room::Aven | Room::Mud | Room::Jewel | Room::Decorated | Room::Sump) && !matches!(n.prov, Prov::Lava | Prov::Ice), What::P(e) => e.prov != Prov::Lava && e.pts.iter().any(|p| p.water > 0.0), What::C(_) => false };
     let p = if !has { Arc::default() } else { let mut d = Dress::new(seed, f, 37, field(seed, f.lo - 3.0, f.hi + 3.0)); match &f.what { What::E(e) => d.wet_edge(e), What::N(n, w) => d.wet_node(n, w), What::P(e) => { d.wet_piece(e); /* the stream itself fills them (caverns_water.rs) */ d.o.waters.clear(); } What::C(_) => {} } Arc::new(Wet { plan: d.o, keep: d.keep, banks: d.banks, skins: d.skins }) }; p })
 }
@@ -38,13 +38,13 @@ fn buried(p: &Prim, rock: &Field, others: &[Prim]) -> bool { let great = |p: &Pr
     else { let q = Quat::from_vec4(p.rot); (0..42).all(|i| { let y = 0.98 - i as f32 * 1.35 / 41.0; let r = (1.0 - y * y).max(0.0).sqrt(); let a = i as f32 * 2.39996; hid(p.pos + q * (vec3(r * a.cos(), y, r * a.sin()) * p.size * 0.98)) }) } }
 /// the solids of a way or room without the floors, banks and piles that have no ground under them or lie wholly inside others. Whatever is set down later stands on this: a stone laid on a pile that is thrown away afterwards hangs in the air, and water that was poured round it ends there
 fn kept(seed: u32, f: &Arc<Feat>) -> Arc<Vec<Prim>> {
-    static C: Kept<(u32, u32), Arc<Vec<Prim>>> = OnceLock::new(); once(&C, (seed, f.key), 4000, || { let ps = &f.body.prims; if seed & GAME == 0 { return Arc::new(ps.clone()); } let block = |p: &Prim| p.op == Op::Add as u32 && (p.mat == BLOCK && p.layer == L_GROWN || p.kind == 7 && p.layer < L_FILL);
+    static C: Kept<(u32, (u32, u32, u32)), Arc<Vec<Prim>>> = OnceLock::new(); once(&C, (seed, f.id()), 4000, || { let ps = &f.body.prims; if seed & GAME == 0 { return Arc::new(ps.clone()); } let block = |p: &Prim| p.op == Op::Add as u32 && (p.mat == BLOCK && p.layer == L_GROWN || p.kind == 7 && p.layer < L_FILL);
         /* a bank, a pile or mud that crept over a path is only the top of a body that lies in the ground. Where another way was dug under it that body would hang in the air as an egg */ let bank = |p: &Prim| p.kind == 1 && p.op == Op::Add as u32 && (p.layer == L_FILL || p.layer == L_THING && p.par.w == 9.0 && p.mat != CONC); /* the floor of a way: a ribbon with round ends */ let floor = |p: &Prim| p.kind == 9 && p.op == Op::Add as u32 && p.layer == L_FILL; let loose = |p: &Prim| bank(p) || floor(p); let v: Vec<Prim> = if ps.iter().any(loose) { let a = ps.iter().filter(|p| loose(p)).fold(Aabb { lo: Vec3::splat(1e9), hi: Vec3::splat(-1e9) }, |a, p| Aabb { lo: a.lo.min(p.lo), hi: a.hi.max(p.hi) }); let mut all = Plan::default(); for q in feats(seed, &a) { all.prims.extend(q.body.prims.iter().filter(|p| !loose(p) && !block(p) && p.op != Op::Paint as u32).cloned()); } all.finish(&a); let rock = Field::over(all.prims, a.lo, a.hi); let ground: Vec<Prim> = feats(seed, &a).iter().flat_map(|q| q.body.prims.iter().filter(|p| loose(p) && !(p.kind == 1 && p.par.z < -9.0) && a.hits(p.lo, p.hi)).copied().collect::<Vec<_>>()).collect();
             let ps: Vec<Prim> = ps.iter().flat_map(|p| if floor(p) { grounded(p, &rock) } else { vec![*p] }).collect(); ps.iter().filter(|p| !loose(p) || !buried(p, &rock, &ground)).filter(|p| !bank(p) || { let q = Quat::from_vec4(p.rot); (0..12).filter(|i| { let t = *i as f32 * 0.5236; rock.d(p.pos + q * (vec3(0.72 * t.cos(), -0.3, 0.72 * t.sin()) * p.size)) < 0.05 }).count() >= 10 }).copied().collect::<Vec<Prim>>() } else { ps.to_vec() }; Arc::new(v) })
 }
 /// the solids of a way or room without the fallen blocks that have nothing under them: another way was cut through their heap, or the floor lies lower there than the heap was thought to
 fn laid(seed: u32, f: &Arc<Feat>) -> Arc<Vec<Prim>> {
-    static C: Kept<(u32, u32), Arc<Vec<Prim>>> = OnceLock::new(); once(&C, (seed, f.key), 3000, || {
+    static C: Kept<(u32, (u32, u32, u32)), Arc<Vec<Prim>>> = OnceLock::new(); once(&C, (seed, f.id()), 3000, || {
     /* a ledge that juts from a wall needs its wall */ let ledge = |p: &Prim| p.op == Op::Add as u32 && p.kind == 7 && p.layer < L_FILL; let block = |p: &Prim| p.mat == BLOCK && p.op == Op::Add as u32 && p.layer == L_GROWN || ledge(p); let ps = &f.body.prims; let v = if seed & GAME == 0 { ps.clone() } else {
         
         let ps = &*kept(seed, f);
@@ -71,7 +71,7 @@ fn thaw(fl: &Field, prims: &mut Vec<Prim>) {
 /// is it dug in ice? A cold trap is not: it is a limestone cave that holds ice, and what falls from its roof is stone
 fn in_ice(seed: u32, w: &What) -> bool { let dug = |k: Prov, p: Vec3| k == Prov::Ice && Lands::near(seed, p, 60.0).at(p).a.rock() == Prov::Ice; match w { What::E(e) => e.prov == Prov::Ice, What::N(n, _) => n.prov == Prov::Ice, What::P(e) => dug(e.prov, e.pts[e.pts.len() / 2].p), What::C(c) => dug(c.h.prov, c.h.p) } }
 fn dressed(seed: u32, f: &Arc<Feat>) -> Arc<Plan> {
-    static C: Kept<(u32, u32), Arc<Plan>> = OnceLock::new(); once(&C, (seed, f.key), 1500, || {
+    static C: Kept<(u32, (u32, u32, u32)), Arc<Plan>> = OnceLock::new(); once(&C, (seed, f.id()), 1500, || {
     if let What::N(n, _) = &f.what { if n.room == Room::Pocket { return Arc::default(); } }
     let a = Aabb { lo: f.lo, hi: f.hi }.grow(3.0); let mut all = Plan::default(); let mut keep = vec![]; for q in feats(seed, &a) { all.prims.extend(laid(seed, &q).iter().cloned()); let w = wets(seed, &q); all.prims.extend(w.plan.prims.iter().filter(|p| a.hits(p.lo, p.hi)).map(|p| roomy(*p))); keep.extend(w.keep.iter().copied()); } /* nothing stands on a path that was laid */ let (slabs, lamps) = built(&all.prims); keep.extend(slabs.iter().map(|p| (p.pos, 1.45))); keep.extend(lamps.iter().map(|p| (*p, 0.8))); all.prims.retain(|p| !matches!(p.mat, PIPE | ENAM | LENS | WOOD | ROPE)); all.finish(&a);
     let me = wets(seed, f); let mut d = Dress::new(seed, f, 31, Field::over(all.prims, a.lo, a.hi)); d.keep = keep; d.skins = me.skins.clone();
