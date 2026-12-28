@@ -1,4 +1,4 @@
-# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. A heading `## #48` adds what stands below it to issue 48, once. A heading `## done: TITLE` closes the issue of that title. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
+# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. A heading `## #48` adds what stands below it to issue 48, once. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
 
 ## Holes to the open air are not photoreal [caves, realism, look first]
 Seen in BB at 116.42,28.31,56.91 5.858 -0.062 (the bottom of a shaft with daylight).
@@ -312,24 +312,3 @@ Dying wakes one at the newest checkpoint. Dying again within about two minutes l
 - The rescue key: R held for a second sets one back to the last edge, as now, at no cost. Held on, it offers the last few checkpoints, at a price: one wakes cold and tired, with less in the lamp.
 - Dying has the same price, so that nobody drowns on purpose to be rescued.
 - Survival only. In creative all checkpoints stay free.
-
-## done: Rings from a splash spread too fast
-In BC rings run as fast as they do in water of that depth.
-
-## done: Seed 18: water ends in the air at some falls when it floods
-In BC the test `edges_18` passes: a film of water goes on over its ledge and bends down into the water below.
-
-## done: Sinks and springs in ice caves are cut in brown limestone
-In BC every spring and every sink is dug in the rock of its place; in a glacier a sink is melted into the ice.
-
-## done: A spring gives much less water than its stream carries off
-In BC the test `mouths_give_what_the_map_carries` holds all 189 springs, sinks and falls of its regions against the map: none gives something else. Water of a strand that rock blocks goes over with the others.
-
-## done: Rock plates on the walls of glacier caves
-In BC walls and bed ask one map of the rock: a glacier is ice down to its bed.
-
-## done: A main menu, and a way to choose the seed
-In BC, with settings for the picture.
-
-## done: The open sea, ringed by sea caves
-A first version is in BC. What it still lacks stands in "The sea after the prototype".

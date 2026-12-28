@@ -148,28 +148,18 @@ struct Carried { q: f32, at: Option<(u32, u32)> }
 fn carried(seed: u32, p: Vec3) -> Carried {
     let v = all_points(seed, p, 8.0); let best = v.iter().filter_map(|(n, r, k)| { let q = &n.runs[*r].pts[*k]; let go = (n.go[*r][*k].0.length() * 1000.0).min(FAST / 1.3 * q.water.max(0.6) * q.lake.max(0.05) * 1000.0); let d = q.p.distance(p) + 2.0 * (q.p.y - p.y).abs(); (q.water > 0.0 && go > 0.0 && d < 9.0).then_some((d, go, (q.p.x.to_bits(), q.p.z.to_bits()))) }).min_by(|a, b| a.0.total_cmp(&b.0)); best.map_or(Carried { q: RILL, at: None }, |b| Carried { q: b.1, at: Some(b.2) })
 }
+/// The rock a mouth stands in: what most lines of sight meet that go from it to the sides and up. The ground under it says nothing of that: under a stream it is cobbles, in a glacier as in limestone. Where they meet no rock at all, it is what the country is made of
+fn host(seed: u32, fl: &Field, p: Vec3) -> u32 {
+    let o = p + Vec3::Y * 0.5; let mut n = [(LIME, 0), (GYPR, 0), (MARB, 0), (LAVA, 0), (ICE, 0)]; for k in 0..33 { let up = [0.12f32, 0.6, 1.4][k % 3]; let d = if k == 32 { Vec3::Y } else { let a = k as f32 * 0.19635; vec3(a.cos() * up.cos(), up.sin(), a.sin() * up.cos()) }; let Some(q) = fl.cast(o, d, 7.0) else { continue }; let Some(m) = fl.who(q + d * 0.03, &|_| false).1 else { continue };
+        let m = if matches!(m.mat, SKIN | SHAFT | WORN | FOSSIL) { LIME } else { m.mat }; if let Some(e) = n.iter_mut().find(|e| e.0 == m) { e.1 += 1; } }
+    let best = n.iter().copied().max_by_key(|e| e.1).unwrap(); if best.1 > 0 { best.0 } else { walls(&Lands::near(seed, p, 60.0).at(p).a) }
+}
 /// what is dug for a mouth, and the water that leaves it
 fn made(seed: u32, m: &Mouth, fl: &Field) -> (Plan, Option<Jet>) {
-    let mut jet = None; let mut more: Vec<Prim> = vec![]; let mut o = Plan::default(); let mut r = Rng::new(&[seed, m.p.x.to_bits(), m.p.z.to_bits(), 0x601]); let of = |p: Vec3, or: u32| fl.who(p, &|_| false).1.map_or(or, |q| if matches!(q.mat, LIME | SHAFT | GYPR | MARB | LAVA | ICE | MUD | SAND | COBBLE | FLOW) { q.mat } else { or }); /* the place says what the rock is, not the ground under the stream */ let rock = walls(&Lands::near(seed, m.land, 32.0).at(m.land).a); let family = rock; let ice = rock == ICE; let bed = if ice { ICE } else { of(m.land - Vec3::Y * 0.03, COBBLE) }; let hollow: std::cell::RefCell<Vec<Prim>> = Default::default(); let dig = |p: Prim, mat: u32, k: f32| hollow.borrow_mut().push(roomy(p.mat(mat).carve().layer(L_DUG).blend(k)));
+    let mut jet = None; let mut more: Vec<Prim> = vec![]; let mut o = Plan::default(); let mut r = Rng::new(&[seed, m.p.x.to_bits(), m.p.z.to_bits(), 0x601]); let of = |p: Vec3, or: u32| fl.who(p, &|_| false).1.map_or(or, |q| if matches!(q.mat, LIME | SHAFT | GYPR | MARB | LAVA | ICE | MUD | SAND | COBBLE | FLOW) { q.mat } else { or }); let rock = host(seed, fl, m.land); let ice = rock == ICE; let bed = if ice { ICE } else { of(m.land - Vec3::Y * 0.03, COBBLE) }; let hollow: std::cell::RefCell<Vec<Prim>> = Default::default(); let dig = |p: Prim, mat: u32, k: f32| hollow.borrow_mut().push(roomy(p.mat(mat).carve().layer(L_DUG).blend(k)));
     /* the ground of a pool and of the way to it is that of a stream's bed: stones, and sand over them */ let bedded = |p: Prim, k: f32| { let mut p = roomy(p.mat(if ice { ICE } else { COBBLE }).carve().layer(L_DUG).blend(k)); floods(&mut p, 0.2, true); hollow.borrow_mut().push(p); };
     if m.does != Does::Falls { bedded(bowl(&m.pool, r.range(0.32, 0.40)), 0.24); }
     match m.does {
-        // A single water-polished throat. Keep the same clearance check as
-        // other sinks, including where it approaches a lower passage.
-        Does::Sinks if family == ICE && m.land.y > glacier_bed(m.land) => {
-            let g = m.land;
-            let site = rock_at(seed, g - vec3(2.0, 5.5, 2.0), g + vec3(2.0, 1.2, 2.0));
-            let radius = (0.34 + 0.18 * m.w).clamp(0.36, 0.68);
-            let lean = r.dir2() * r.range(0.04, 0.16);
-            let depth = (g.y - glacier_bed(g) + 0.25).clamp(1.2, 4.4);
-            let cut = |p: Prim| p.mat(ICE).tag(1.0, -2.0).carve().layer(L_DUG).blend(0.14);
-            hollow.borrow_mut().extend(deepest(&site, &[g + Vec3::Y * 0.55], &|k| {
-                let bend = g + (lean - Vec3::Y * 0.72) * k;
-                vec![cut(Prim::rod(g, bend, radius, 0.77 * radius)),
-                     cut(Prim::rod(bend, g + (lean * 1.6 - Vec3::Y * depth) * k, 0.77 * radius, 0.61 * radius))]
-            }));
-            o.sounds.push(Sound { pos: m.p, kind: "stream", gain: 0.5, seed: r.u() });
-        }
         // an uneven funnel, narrower than a hand's length half a metre down, leaning, with a second throat beside it
         Does::Sinks => { let g = m.land; /* washed smooth, in limestone; in ice melted round, with a soft rim */ let rock = if rock == LIME { SHAFT } else { rock }; let soft = if ice { 2.0 } else { 1.0 }; let lean = r.dir2() * r.range(0.10, 0.28); let a = r.dir2() * 0.07; let site = rock_at(seed, g - vec3(1.6, 2.2, 1.6), g + vec3(1.6, 1.0, 1.6)); dig(Prim::ellipsoid(g + a + Vec3::Y * 0.10, yawq(r.f() * 6.0), { let (a, b) = (r.range(0.50, 0.66), r.range(0.36, 0.46)); vec3(a, 0.22, if ice { a * 0.95 } else { b }) }), bed, 0.16 * soft); let (w, w2) = (r.range(0.21, 0.27), r.range(0.12, 0.17)); /* so near that the two are one hole with a waist, and no blade stands between them */ let d = r.dir2() * (w * 0.55 + w2 * 0.45); let cut = |p: Prim, k: f32| roomy(p.mat(rock).carve().layer(L_DUG).blend(k)); hollow.borrow_mut().extend(deepest(&site, &[g + Vec3::Y * 0.40], &|k| vec![cut(Prim::rod(g + Vec3::Y * 0.06, g + (lean - Vec3::Y * 0.62) * k, w, 0.085), 0.09 * soft), cut(Prim::rod(g + (lean - Vec3::Y * 0.60) * k, g + (lean * 2.2 - Vec3::Y * 1.5) * k, 0.085, 0.07), 0.03), cut(Prim::rod(g + d + Vec3::Y * 0.02, g + d * 0.35 + (lean * 0.6 - Vec3::Y * 0.40) * k, w2, 0.07), 0.08 * soft)])); o.sounds.push(Sound { pos: m.p, kind: "stream", gain: 0.5, seed: r.u() }); }
         // Water comes into a cave in more than one way, and the place says which: along a joint that opens at the foot of the wall, out of a tube that the passage has cut off half way up it, along a bedding plane under it; far from any wall out of the roof, or up through the stones of the floor
@@ -191,7 +181,7 @@ fn made(seed: u32, m: &Mouth, fl: &Field) -> (Plan, Option<Jet>) {
     /* what does not come out as a jet wells up on the bottom of its pool: it keeps the stones there under clean sand, and the surface over it heaves and runs out in rings (`strikew`, as where a slow jet goes in) */
     if m.does == Does::Springs { let up = m.q - jet.map_or(0.0, |j| j.q); if up > 0.5 { let (c, wide) = m.pool.first().copied().unwrap_or((m.p, 0.42)); let c = vec3(c.x, m.p.y, c.z); let s = (0.12 + 0.022 * up.sqrt()).min(wide * 0.6); let mut p = roomy(Prim::ellipsoid(c - Vec3::Y * 0.30, yawq(r.f() * 6.0), vec3(s * 1.25, 0.15, s)).mat(if ice { ICE } else { SAND }).carve().layer(L_DUG).blend(0.10)); floods(&mut p, 0.2, true); hollow.borrow_mut().push(p);
         o.alive.push(Alive { pos: c, kind: 4, size: Vec3::splat(1.8), count: (90.0 + 14.0 * up.sqrt()).min(220.0) as u32, color: vec3(1.0, 0.0, 0.0), seed: r.u() % 4096, par: vec4(s, (2.0 / up.sqrt()).min(0.6), 0.0, up) }); } }
-    let mut all = hollow.into_inner(); all.append(&mut o.prims); all.extend(more); for p in &mut all { if p.mat == ICE && p.op == Op::Carve as u32 && p.par.w == 0.0 { *p = p.tag(1.0, -1.0); } } o.prims = all; (o, jet)
+    let mut all = hollow.into_inner(); all.append(&mut o.prims); all.extend(more); o.prims = all; (o, jet)
 }
 #[cfg(test)] mod brook_tests { use super::*;
     /// one cell of open water: where, how high, how deep, and the piece it is of
