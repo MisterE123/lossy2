@@ -133,6 +133,7 @@ For everything built from now on that changes the world: state with keys, kept a
 ## A main menu, and a way to choose the seed [menu, feature]
 For version BC. Today every world is seed 7.
 - Go on: where one was last. New world: level, seed (a number or a word, or left to chance), survival or creative. Worlds: those one has been in. Settings, credits, leave.
+- Picture: presets low, medium, high; pictures a second to aim for; least sharpness; reach of fine detail; memory on the card; shadows; angle of view; full screen. Only what truly does something, with what it costs. A card that is too small for a preset gets the next lower one instead of an error.
 - The seed can be read and copied at any time, so that somebody else can walk the same cave.
 
 ## Ask to be brought to the partner [multiplayer, feature]
