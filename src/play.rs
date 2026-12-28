@@ -221,7 +221,7 @@ impl App {
     fn written(&mut self) { while let Some((own, r)) = self.saves.heard() { let m = self.menu.as_mut().unwrap(); match r { Ok(()) => if own { m.say("Checkpoint set. F9: all of them") }, Err(x) => { self.log.push(format!("the checkpoints could not be written: {x}\n")); m.say("Checkpoints cannot be written: they last until you quit"); } } } }
     fn checkpoints(&mut self) { let (v, h) = (self.saves.all(), self.lists.hunting); self.show(Some(v), h); }
     /// a checkpoint chosen by hand: anywhere, if there is room for a body; else the newest safe one takes its place
-    fn restore(&mut self, p: Point) { if scenes::get(&p.id).is_none() { self.menu.as_mut().unwrap().say("This version does not have that place"); return; } let (g, then) = (p.goal(Care::Fits), self.saves.ways(&p.id, p.seed, Some(&p))); if p.id != self.id || p.seed != self.seed || self.e.is_none() || self.going.is_some() { self.travel(&p.id, p.seed, g, then); } else { self.place(g, then); } }
+    fn restore(&mut self, p: Point) { if scenes::get(&p.id).is_none() { let m = self.menu.as_mut().unwrap(); m.shut(); m.say("This version does not have that place"); return; } let (g, then) = (p.goal(Care::Fits), self.saves.ways(&p.id, p.seed, Some(&p))); if p.id != self.id || p.seed != self.seed || self.e.is_none() || self.going.is_some() { self.travel(&p.id, p.seed, g, then); } else { self.place(g, then); } }
     /// jumps to a spot of this place
     fn hop(&mut self, i: usize) { let Some((n, p, y, t)) = self.lists.tour.get(i).cloned() else { return }; self.lists.at = Some(i); self.place(Goal::at(Stand::eye(p, y, t), &n), vec![]); }
     fn start(&self) -> Stand { let (p, y) = scenes::get(&self.id).map_or((Vec3::ZERO, 0.0), |s| s.spawn(self.seed)); Stand::eye(p, y, 0.0) }
