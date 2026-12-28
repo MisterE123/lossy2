@@ -32,6 +32,12 @@ On steep sheets the search for the surface finds it too late or not at all for a
 ## Springs that fall from a wall look broken [water, realism]
 A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
 
+## Sinks and springs in ice caves are cut in brown limestone [ice, water, realism, look first]
+Seen in BB at 98.09,4.98,-114.69 5.643 -0.517 (sink) and 90.39,5.45,-127.83 2.772 -0.391 (spring). Cause: they ask what lies under the stream, that is always cobbles, and then take limestone. The same in lava, marble and gypsum. They must take the rock they stand in; in a glacier a sink is a moulin, melted smooth and round.
+
+## A spring gives much less water than its stream carries off [water, look first]
+Seen in BB at 90.39,5.45,-127.83 2.772 -0.391. The map knows how much every stream carries, the spring throws its own amount by dice. One number for both; what a trickle cannot bring wells up in the pool.
+
 ## The bow wave of a wader is cut flat on top [water]
 High humps end at a level edge.
 
