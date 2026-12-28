@@ -4,14 +4,17 @@ const WN = 256;
 const WD = 0.08;
 // Behind these cells in wsa, for each: mud and sand that are stirred up in it (how much light they take away on the way straight down), how deep the water in it is, what its ground is made of (scene_bed) and how much of its skin of loose dirt is left
 const SILT = 65536u;
+// and behind those the current that the plan has worked out for each (the map's water on its way from spring to outlet): along x and z (m/s), and 1 where the rock lies on the water, so that no slope of the surface can drive it
+const DRIFT = 131072u;
 // So much water clings to rough rock and does not flow (m)
 const FILM = 0.0005;
 const CN = 384;
 const CL = 7;
 struct Wave { ok: bool, rest: f32, e: f32, g: vec2f, v: vec2f, froth: f32, deep: f32 }
 fn wvAt(c: vec2i) -> u32 { return u32(c.x & (WN - 1)) + u32(WN) * u32(c.y & (WN - 1)); }
-fn wvKey(c: vec2i) -> u32 { return (u32(c.x) & 0xffffu) | (u32(c.y) << 16u); }
-fn wvBed(c: vec2i) -> vec4f { let b = wbd[wvAt(c)]; if (bitcast<u32>(b.z) != wvKey(c)) { return vec4f(0.0); } return b; }
+// which cell of the world lies in a place of the store: the store repeats every 256 cells, so the key says which 256 (whole numbers, exact as f32; it repeats after 84 km)
+fn wvKey(c: vec2i) -> f32 { let b = (c >> vec2u(8u)) & vec2i(4095); return f32(b.x + 4096 * b.y + 1); }
+fn wvBed(c: vec2i) -> vec4f { let b = wbd[wvAt(c)]; if (b.z != wvKey(c)) { return vec4f(0.0); } return b; }
 // how murky what is stirred up makes the water over a place, per metre: by mud, by sand. Both are weighed by how much water there is, so that at the shore, where it ends, nothing stands out
 fn siltAt(q: vec2f) -> vec2f { let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (wu.org.w == 0 || any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return vec2f(0.0); } let f = p - vec2f(c); let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); var o = vec3f(0.0);
   for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); if (wvBed(k).w > 0.5) { o += wx[i + 1] * wz[j + 1] * wsa[wvAt(k) + SILT].xyz; } } } return o.xy / max(o.z, 0.01); }

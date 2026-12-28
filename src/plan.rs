@@ -122,6 +122,8 @@ pub struct Water { pub lo: Vec3, pub level: f32, pub hi: Vec3, pub murk: f32, pu
 pub const WET: f32 = 0.25;
 /// one cell of water. Bits 0-15: how much higher its surface stands than the level (mm, 32768 = not at all); 16-23: how deep it is (0.1 m; in a sheet that is there only in a flood four bits of 0.5 m, and in 20-23 how milky it is); 24: there is a surface here (without: only water under rock); 25: there is water here (without: only a height, for the slope beside it); 26-31: how murky (0.0125 per m)
 pub fn wet_cell(up: f32, deep: f32, open: bool, murk: f32, wet: bool) -> u32 { ((up * 1000.0).round().clamp(-32000.0, 32000.0) as i32 + 32768) as u32 | ((deep * 10.0).ceil().clamp(0.0, 255.0) as u32) << 16 | (open as u32) << 24 | (wet as u32) << 25 | ((murk * 80.0).round().clamp(0.0, 63.0) as u32) << 26 }
+/// the current in a cell of water: along x and z, in mm/s
+pub fn current(v: Vec2) -> u32 { let g = |v: f32| (v * 1000.0).round().clamp(-32000.0, 32000.0) as i16 as u16 as u32; g(v.x) | g(v.y) << 16 }
 /// what else the last number of the mask says: this water stands there only in a flood; the flood takes its place; it is not there now. Bits 16-28: how far the flood has risen (mm), or how cloudy the water has grown (0.001 per m)
 pub const HIGH: u32 = 1 << 31; pub const DROWNED: u32 = 1 << 30; pub const GONE: u32 = 1 << 29;
 impl Water {
@@ -161,7 +163,7 @@ impl Drip {
     /// seconds since the last drop let go
     pub fn since(&self, t: f32) -> f32 { (t / self.period - self.phase).rem_euclid(1.0) * self.period }
     /// the first moment after t at which a drop lands
-    pub fn next_landing(&self, t: f32) -> f32 { let k = (self.phase * self.period + self.fall()).rem_euclid(self.period); let n = ((t - k) / self.period).floor() + 1.0; k + n * self.period }
+    pub fn next_landing(&self, t: f32) -> f32 { let k = (self.phase * self.period + self.fall()).rem_euclid(self.period); let n = ((t - k) / self.period).floor(); /* the division may round over a whole number, either way */ (0..3).map(|i| k + (n + i as f32) * self.period).find(|l| *l > t).unwrap_or(t + self.period) }
 }
 
 #[derive(Clone, Copy, Debug)] pub struct Aabb { pub lo: Vec3, pub hi: Vec3 }
@@ -187,8 +189,8 @@ pub const SIGHTS: usize = 2000;
 impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.pos) { return; } match crate::casts::get(self.r.key) { Some(b) => { let p = Prim::cast(self.r.key, self.pos, self.rot, self.scale, b.lo, b.hi).mat(self.mat).layer(6); /* after all digging: what is dug later would cut it */ if a.hits(p.lo, p.hi) { o.bodies.push(self.r.clone()); o.prims.push(p); } } None => o.prims.extend(self.until.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()) } } }
 impl Plan {
     pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
-    /// a water with an outline of its own, row by row along x
-    pub fn mark(&mut self, mut w: Water, nx: usize, nz: usize, cells: &[u32]) { w.mask = [self.marks.len() as u32 + 1, nx as u32, nz as u32, w.mask[3]]; self.marks.extend(cells); self.waters.push(w); }
+    /// a water with an outline of its own, row by row along x; behind it, as large again, its current (`current`): nothing if none is given
+    pub fn mark(&mut self, mut w: Water, nx: usize, nz: usize, cells: &[u32]) { w.mask = [self.marks.len() as u32 + 1, nx as u32, nz as u32, w.mask[3]]; self.marks.extend(cells); self.marks.resize(w.mask[0] as usize - 1 + nx * nz * 2, 0); self.waters.push(w); }
     /// the waters of another plan, with their outlines
     pub fn pour(&mut self, o: &Plan) { let at = self.marks.len() as u32; self.marks.extend(&o.marks); self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
     /// the highest water this place lies in: which, and how high its surface stands here. `slack`: how far under its bottom still counts (m)
