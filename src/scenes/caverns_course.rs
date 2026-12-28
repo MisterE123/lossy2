@@ -22,7 +22,7 @@ fn dews(seed: u32, i: i32, j: i32, high: bool) -> Arc<Vec<Dew>> { static C: Kept
 fn make_dews(seed: u32, i: i32, j: i32, high: bool) -> Vec<Dew> {
     let n = net(seed, i, j); let mut dew: Vec<Dew> = vec![];
     for (ri, (r, s)) in n.runs.iter().zip(if high { &n.surge } else { &n.stand }).enumerate() {
-        /* what stands in the caves of the sea is the sea (sea_ponds, caverns_basin.rs), and no flood of the rivers moves it */ if r.prov == Prov::Sea { continue; }
+        /* what stands in the caves of the sea is the sea (sea_ponds, caverns_basin.rs), and no flood of the rivers moves it */ if r.cave.is_some() { continue; }
         let len = r.pts.len(); let melt = melt(seed, r.pts[len / 2].p, r);
         // running water too, but not where it falls
         let of = |k: usize| -> Option<Tarn> { let q = &r.pts[k]; if s[k].is_some() { return s[k]; } if high { return None; } let level = n.line[ri][k]?; let fall = (k > 0 && steep(r.pts[k - 1].p, q.p).abs() > RAPID) || (k + 1 < len && steep(q.p, r.pts[k + 1].p).abs() > RAPID); if fall { return None; } Some(Tarn { level, murk: melt.unwrap_or((0.16 + 0.10 * q.q.min(5.0)).min(0.6)), flow: 0.25, ice: r.prov == Prov::Ice }) };
