@@ -18,6 +18,10 @@ A first-person walk through endless places that a half-forgotten memory kept. It
 
 **[The newest version for Windows](https://github.com/MisterE123/lossy2/releases/latest)**: unpack the zip into a folder of its own and start the program. It needs a graphics card with Vulkan or Direct3D 12. It is made on an RTX 3090; smaller cards have not been tested. The first start takes some minutes, because the shaders are compiled.
 
+## Real caves are dangerous
+
+This is a game, and nothing in it teaches caving. Real caving can injure or kill you. **Never attempt it alone or with amateurs.** Go only with experienced cavers, with the right equipment, and with someone outside who knows where you are and when you will be back. In the United States, the [National Speleological Society](https://caves.org) can put you in touch with a local group.
+
 ## Where it stands
 
 At present all work goes into **The Caves**: endless limestone caves with rivers, lakes and springs that flow and flood, mazes, shafts, lava tubes, gypsum and marble caves, ice, forgotten show caves. Everything stands where a cause put it: water, cracks, time.

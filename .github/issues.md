@@ -32,6 +32,12 @@ On steep sheets the search for the surface finds it too late or not at all for a
 ## Springs that fall from a wall look broken [water, realism]
 A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
 
+## Sinks and springs in ice caves are cut in brown limestone [ice, water, realism, look first]
+Seen in BB at 98.09,4.98,-114.69 5.643 -0.517 (sink) and 90.39,5.45,-127.83 2.772 -0.391 (spring). Cause: they ask what lies under the stream, that is always cobbles, and then take limestone. The same in lava, marble and gypsum. They must take the rock they stand in; in a glacier a sink is a moulin, melted smooth and round.
+
+## A spring gives much less water than its stream carries off [water, look first]
+Seen in BB at 90.39,5.45,-127.83 2.772 -0.391. The map knows how much every stream carries, the spring throws its own amount by dice. One number for both; what a trickle cannot bring wells up in the pool.
+
 ## The bow wave of a wader is cut flat on top [water]
 High humps end at a level edge.
 
@@ -60,6 +66,8 @@ Breakers and swell of the scene The Shore are drawn by other rules than cave wat
 ## Ice is never clear as glass [ice, realism]
 Some cave ice is transparent. Here it is white and blue everywhere, with dark lines along cracks, square hollows and corners that are too clean.
 
+Wanted: a look into the ice, with things frozen in at several depths: grit bands, stones, planes of bubbles, ash, rarely a branch, a leaf or an old bone, all shifting against each other as one walks past. Clear are healed crevasses, leaves between bubbly ice, lenses near the bed, refrozen water, thin crests. Being worked on (branch `ice2`).
+
 ## Ice stalagmites look like concrete [ice, realism]
 
 ## Sharp border between ice and stone [ice, realism]
@@ -72,6 +80,15 @@ Thin leftovers of a sheet with nothing behind them.
 
 ## Dark specks on far rock, ragged rims at streams [caves, picture]
 Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
+
+## Flowstone in marble looks sprayed on [caves, realism, look first]
+Seen in BB at 546.82,50.87,-104.11 1.860 0.311. One orange arch covers wall and roof and ends along a smooth curve; shaft, cone and stalactites beside each other have colours that do not belong together; the bands of the marble are too even. A sheet of calcite is painted as an ellipsoid round a group of dripstone (caverns_dress.rs `skin`, `coat`). It must lie where water ran, below its source, and take its colour from that water. Being worked on (branch `film`).
+
+## Square black holes in ice walls [ice, picture, look first]
+Seen in BB at 98.19,10.07,-142.28 0.587 0.334: whole blocks of a wall are missing, with one piece still waiting. Either a block was thought empty by the generator (gen.wgsl `bricks`, `voxels`: a distance that promises too much there) or a finer piece was never asked for.
+
+## Rock plates on the walls of glacier caves [ice, realism, look first]
+Seen in BB at 103.55,5.33,-128.12 0.416 -0.141. A trench dug for a stream wears the stones of its bed all the way up. What rock lies at a place must follow from the place, not from what dug the hollow. Being worked on (branch `ice2`).
 
 ## Boards of a walkway load as coarse pixels [caves, picture]
 
@@ -170,6 +187,25 @@ Comes after the local network and uses the same messages. Nobody runs, pays for 
 - Where neither works (some mobile and shared connections), say plainly why, and point to the other two ways: open a port by hand, or a private network of one's own between the two computers, over which the game for one local network runs as it is.
 - Late or lost messages: each moves without waiting; the other is drawn a little behind and smoothly; the host decides about doors, boats and floods.
 
+## A build for the Mac [engine, feature]
+Looked at 28 Dec 2026: nothing in the code forbids it, nothing was tried. Not before the content.
+- wgpu is built here for Vulkan and DirectX 12 only: add Metal. Every card feature is asked for only where the card has it.
+- Sound goes out on Windows only (cpal is a Windows dependency, src/sound.rs, src/sound/hear.rs); src/casts.rs has Windows parts.
+- One buffer of 1.3 GB for the splats, about 2.6 GB in all: a Mac with 16 GB or more of shared memory.
+- First step: a job at GitHub that only builds on macOS and runs the tests that need no card. Then somebody with a Mac has to look: pictures, driver traps, milliseconds.
+- Giving it away: macOS blocks programs that are not signed by Apple's paid programme; without that the player must allow it by hand.
+
+## A headset on the PC [vr, engine, speed, feature]
+Fits the game as few others: dark, close, a lamp on the head, hands that look for holds. Not possible at today's speed.
+- Today one picture of about 0.5 to 1.4 million pixels takes 15 to 40 ms in dense places. A headset wants two pictures, together some 5 to 9 million, in 11 ms, or in 22 ms with every second one made up by the headset.
+- What helps: full detail only where the eye looks; what is outside the lamp's cone is black and nearly free; both eyes share pieces, shadows, water and most of what the exact search found.
+- A first trial needs no headset: draw two eyes, sharp only in the middle, and read the milliseconds.
+- Then OpenXR beside wgpu (Vulkan), the body following head and hands, a way to move that does not make one sick, menu and text in the room.
+- First target: Quest 3 through SteamVR, by OpenXR. Panels of 2064 x 2208 for each eye, 72 pictures a second at the least: 13.9 ms, or 27.8 ms with every second one made up. It does not follow the eyes, so the sharp part stays fixed in the middle, and its lenses are clear to the edge, so the fall in detail must be gentle. Compressing and sending the picture also costs time.
+- Measure at about 1450 x 1550 for each eye first (4.5 million pixels together), sharp middle, coarser rim.
+- Its screens are LCD: black is a dark grey. Darkness in the cave has to be judged in the headset, not on the monitor.
+- Not yet: content first (decided 28 Dec 2026). Then speed, the body, and only then this.
+
 ## Rock can be climbed without an end [movement]
 Holding the jump key climbs any wall. Climbing should need a hold and a surface that is not too slick.
 
@@ -188,11 +224,45 @@ A floor at exactly y = 0 with relief: where the relief dips below the border the
 ## Airlocks between the levels [engine, feature]
 A room with features of both places: open, enter, close, wait while something mechanical or natural happens and the next level loads. It joins the same two places for good.
 
+## Holes to the sky and sea caves as ways between levels [engine, caves, sea, feature]
+An idea to think through, not decided. Some openings may be climbed after all: a long, hard climb that comes out in another level, never in an outside that is an end. No way out stays true: every way leads into another endless place.
+- Each opening belongs to one level and one spot in it, for good: a sinkhole in the forest, in the high meadow, in the jungle behind the shore, a hole broken through the asphalt of the car park, a dug shaft in the desert over The Complex. From up there the same hole is a black mouth in the ground, and climbing down leads back.
+- What hangs, falls and grows in the shaft tells where it goes: jungle roots and warm mist, pine needles and cold air, sand trickling, lumps of asphalt.
+- Sea caves join the open sea of the caves to the jungle shore: one swims or wades in on one side and comes out in a sea cave on the other beach.
+- The climb is the time to load. Somewhere on it both worlds must be out of sight: a bend, a ledge under an overhang, a thick layer of mist, an old grating or a hatch in a well ring that has to be opened. That keeps to the rule of the airlocks: something made by people, a wait with something going on in it, and the same two places for good.
+- Most openings stay out of reach. Those that can be climbed show it by what somebody left: a rusted ladder that begins too high, a rope, cut steps, iron pins.
+- Needs first: climbing by true holds and strength, trees and true plants, two levels loaded at once.
+
+## One system for all animals [engine, feature, realism]
+Caves, sea, shore, jungle, forest and the Night Aquarium share it, as they share the water: the place says who can live there, each kind has its rules, every way of moving is written once. Plan: docs/LIFE.md.
+
+## Life in the caves [caves, realism, feature]
+True kinds only, each where its food, damp and dark allow it, few and easily missed. Where one is, how it moves and what frightens it follow from place, time and seed; none from a list of set places.
+- Near openings: bats in clusters, their droppings below and stains on the roof, cave crickets on the ceiling, spiders and their egg sacs, harvestmen, moths, salamanders on wet rock.
+- Deep: white millipedes, springtails on pools, blind beetles, bristletails; hardly anything where no food comes in.
+- In streams: blind fish, blind crayfish, amphipods, isopods, shrimp. They feel the water move and drift off from feet.
+- Fish in the rivers above all: pale, eyeless cavefish of a finger's length, single ones, in slow deep pools and under ledges, steering by touch; they hold still in calm water and give way before a wave, not before a lamp. Near sinks and openings also fish from outside with eyes and colour, washed in: sculpins on the gravel, a thin trout. They swim in the real current of the common water, rest behind stones, and a flood moves them.
+- What feeds them: leaves and twigs brought by floods, droppings, crickets, mould on old wood.
+- Which kinds live together follows the region a cave is like: the Virginias, Kentucky, the Dinaric karst with its olm, Mexico. Ice caves, lava tubes and sea caves have their own few.
+- Bats asleep in winter should be left alone: light and noise wake them, and that costs them. Understated, no lecture.
+- The dead belong to it: a bat under its roost with white mould, a cricket shell, a deer or raccoon that fell down a shaft, whole at the foot of it and scattered by water and gnawers further in. Fresh ones feed beetles and flies.
+- Old bones: heaps on the cone below a pit where animals fell in for thousands of years, bones brown and half in the clay, some washed together at a bend, some under flowstone or grown fast in it. Rarely an animal that no longer lives: a cave bear's hollow where it slept through winters, claw marks on the wall, a peccary skull. In deep caves without openings: none.
+- One system for everything alive in the whole game, see docs/LIFE.md.
+
+## Bat swarms as an event [caves, sound, feature]
+At dusk a colony streams out through its opening and past whoever stands on its way; a lamp held on a roost, noise or touching sets it off too. They follow the passages, brush past and attack nobody. Signs come first: stains, droppings, a hum. Winter sleepers pay for being woken. Rules in docs/LIFE.md, 8.
+
+## True trees [open levels, realism, feature]
+Grown by rule from seed, kind, age, light and wind: trunk, bark, branches, roots over rock at the lip of a sinkhole, fallen trunks and branches on the cone below. The same generator as for ferns and moss; far trees merge into fewer, larger splats. First ones at sinkholes, then the forest and the jungle behind the shore.
+
 ## The Complex: an endless map of works below ground [the complex, feature]
 Layers country, institutions, rooms, ways, state, furnishings, each worked out from seed and place alone. First kind: an interwar fortress under a hill.
 
 ## The Complex: ways blocked at chest height [the complex]
 The test `scenes::bunker::tests::walkable` fails: 4 of 92 ways. Seed 7: -25.9,-2.7,-246.1; -19.6,-2.7,-244.7; -82.0,2.2,-109.5. Seed 21: -10.1,2.3,123.0. Goes away with the new map.
+
+## One water for the whole game, proved in every use [water, sea, the night aquarium, tidy]
+Caves, sea, tanks and flooded works share one system. Where it does not suffice it is widened, not doubled, and a change is done only when all uses hold: brook, steep sheet, pool, flood, drowned passage, ice water, sea, later tank and flooded room. Wanted: one short list of checks and pictures, a place by lot for each use, run before every version that touches water.
 
 ## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
 Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
