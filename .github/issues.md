@@ -66,6 +66,8 @@ Breakers and swell of the scene The Shore are drawn by other rules than cave wat
 ## Ice is never clear as glass [ice, realism]
 Some cave ice is transparent. Here it is white and blue everywhere, with dark lines along cracks, square hollows and corners that are too clean.
 
+Wanted: a look into the ice, with things frozen in at several depths: grit bands, stones, planes of bubbles, ash, rarely a branch, a leaf or an old bone, all shifting against each other as one walks past. Clear are healed crevasses, leaves between bubbly ice, lenses near the bed, refrozen water, thin crests. Being worked on (branch `ice2`).
+
 ## Ice stalagmites look like concrete [ice, realism]
 
 ## Sharp border between ice and stone [ice, realism]
