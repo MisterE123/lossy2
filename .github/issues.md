@@ -26,8 +26,8 @@ Ripples run at the speed of a long wave whatever their length. Short ones should
 ## Water run up on rocks laps back too fast [water]
 After somebody has thrown water on a bank or on stones, it runs and laps quicker than real water does.
 
-## Steep, fast running water shows holes and shards [water]
-On steep sheets the search for the surface finds it too late or not at all for about a quarter of the lines of sight. The cure is written, not finished (branch `springs3`).
+## Seed 18: water ends in the air at some falls when it floods [water]
+The test `edges_18` fails since steep water is a film: 652 of 504027 cells at a rise of 0.75 m and 606 of 524584 at 1 m, the limit is one in a thousand (before: 353 and 543). No single cause: runs of 5 to 40 cells, most of them within 2 to 4 m of a fall, for example at -157.62,17.51,-167.12 and -175.12,9.88,-132.12. Seeds 3 and 7 pass.
 
 ## Springs that fall from a wall look broken [water, realism]
 A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
