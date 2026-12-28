@@ -208,6 +208,16 @@ An idea to think through, not decided. Some openings may be climbed after all: a
 - Most openings stay out of reach. Those that can be climbed show it by what somebody left: a rusted ladder that begins too high, a rope, cut steps, iron pins.
 - Needs first: climbing by true holds and strength, trees and true plants, two levels loaded at once.
 
+## Life in the caves [caves, realism, feature]
+True kinds only, each where its food, damp and dark allow it, few and easily missed. Where one is, how it moves and what frightens it follow from place, time and seed; none from a list of set places.
+- Near openings: bats in clusters, their droppings below and stains on the roof, cave crickets on the ceiling, spiders and their egg sacs, harvestmen, moths, salamanders on wet rock.
+- Deep: white millipedes, springtails on pools, blind beetles, bristletails; hardly anything where no food comes in.
+- In streams: blind fish, blind crayfish, amphipods, isopods, shrimp. They feel the water move and drift off from feet.
+- What feeds them: leaves and twigs brought by floods, droppings, crickets, mould on old wood.
+- Which kinds live together follows the region a cave is like: the Virginias, Kentucky, the Dinaric karst with its olm, Mexico. Ice caves, lava tubes and sea caves have their own few.
+- Bats asleep in winter should be left alone: light and noise wake them, and that costs them. Understated, no lecture.
+- One generator for everything alive, shared with the Night Aquarium.
+
 ## True trees [open levels, realism, feature]
 Grown by rule from seed, kind, age, light and wind: trunk, bark, branches, roots over rock at the lip of a sinkhole, fallen trunks and branches on the cone below. The same generator as for ferns and moss; far trees merge into fewer, larger splats. First ones at sinkholes, then the forest and the jungle behind the shore.
 
