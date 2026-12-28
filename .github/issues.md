@@ -130,6 +130,15 @@ One hosts, one joins on the same local network; each on a computer and a graphic
 
 For everything built from now on that changes the world: state with keys, kept apart from the drawing, changed only through events in order. That is what saving needs as well.
 
+## Ask to be brought to the partner [multiplayer, feature]
+Whoever is stuck or lost asks; the other says yes or no; on yes the one who asked stands beside the other.
+- The way there is the game's own for jumping: dark until the new place is built, then a stand that is free: on dry ground if there is any, never in rock, in deep water or over a drop. If the other hangs, swims or squeezes, wait for the first good place or offer the last one they had.
+- Gear comes along; what was carried in both hands or a boat stays behind.
+- Also for a partner who has drowned, instead of their own checkpoint.
+- Works between levels too: the level loads first.
+- The request is quiet: a line at the edge of the picture and a key, gone by itself after a while. After a no, a short wait before the next.
+- Survival: an open question whether it should cost something. Being stuck must never be the end of a walk.
+
 ## A voice that sounds through the cave [multiplayer, sound, feature]
 Two players talk, and the cave carries it: from where the other stands, fainter with the way it has to go round corners, with the echo of the room, dull through rock and from behind a squeeze, lost beside a waterfall and gone under water.
 - Uses what the game's own sounds use (way, room, obstruction), so nothing special for voices.
