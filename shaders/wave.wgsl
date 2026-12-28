@@ -4,6 +4,8 @@ const WN = 256;
 const WD = 0.08;
 // Behind these cells in wsa, for each: mud and sand that are stirred up in it (how much light they take away on the way straight down), how deep the water in it is, what its ground is made of (scene_bed) and how much of its skin of loose dirt is left
 const SILT = 65536u;
+// and behind those the current that the plan has worked out for each (the map's water on its way from spring to outlet): along x and z (m/s), and 1 where the rock lies on the water, so that no slope of the surface can drive it
+const DRIFT = 131072u;
 // So much water clings to rough rock and does not flow (m)
 const FILM = 0.0005;
 const CN = 384;
