@@ -51,7 +51,7 @@ fn edge(p: vec3f, g: vec3f) -> f32 {
   //CAST rough_ = true;
   let a = p + g * 0.012; let v = vw.tpos.xyz - a; let r = length(v); let l = v / r; var t = max(0.012, gap - 0.30);
   //CAST t = max(0.05, gap - 0.20);
-  let te = min(r - 0.05, gap + 0.25); var m = 1.0; let tm = 0.5 * (t + te); tn = 0u; nn = -1; for (var i = 0; i < 9; i++) { if (t > te) { break; } let h = dist(a + l * t); let soft = 0.030 * t / r + 0.0004; m = min(m, h / soft); if (m < -1.0) { break; } t += clamp(abs(h) * 0.92, 0.010 + 0.004 * t, 1.3); } nn = -1;
+  let te = min(r - 0.05, gap + 0.25); var m = 1.0; let tm = 0.5 * (t + te); tn = 0u; nn = -1; /* light that grazes the ground goes in small steps: with nine of them it never got past a stone, the map had the say, and every stone on the sand had a ragged dark rim */ for (var i = 0; i < 12; i++) { if (t > te) { break; } let h = dist(a + l * t); let soft = 0.030 * t / r + 0.0004; m = min(m, h / soft); if (m < -1.0) { break; } t += clamp(abs(h) * 1.15, 0.016 + 0.006 * t, 1.3); } nn = -1;
   //CAST rough_ = false;
   if (t < te && m > -1.0) { /* out of steps: the map has the say */ return min(smoothstep(-1.0, 1.0, m), shE); } return smoothstep(-1.0, 1.0, m); }
 struct Px { ok: bool, p: vec3f, n: vec3f, alb: vec3f, rough: f32, metal: f32, bend: f32, ao: f32, irr: vec3f, sky: f32, r: f32, g: vec3f }
