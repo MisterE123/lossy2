@@ -130,6 +130,11 @@ One hosts, one joins on the same local network; each on a computer and a graphic
 
 For everything built from now on that changes the world: state with keys, kept apart from the drawing, changed only through events in order. That is what saving needs as well.
 
+## A main menu, and a way to choose the seed [menu, feature]
+For version BC. Today every world is seed 7.
+- Go on: where one was last. New world: level, seed (a number or a word, or left to chance), survival or creative. Worlds: those one has been in. Settings, credits, leave.
+- The seed can be read and copied at any time, so that somebody else can walk the same cave.
+
 ## Ask to be brought to the partner [multiplayer, feature]
 Whoever is stuck or lost asks; the other says yes or no; on yes the one who asked stands beside the other.
 - The way there is the game's own for jumping: dark until the new place is built, then a stand that is free: on dry ground if there is any, never in rock, in deep water or over a drop. If the other hangs, swims or squeezes, wait for the first good place or offer the last one they had.
