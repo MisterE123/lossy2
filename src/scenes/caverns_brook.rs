@@ -17,6 +17,11 @@ fn goes_on(o: &mut Net, all: &[(Pt, usize, usize)], runs: usize, s: &[f32], bed:
     let mut of = vec![usize::MAX; runs]; let mut len: HashMap<usize, (f32, bool)> = HashMap::new(); for &a in turn { if a >= runs || wet[a] <= 0.0 || deep(a) { continue; } let b = par[a]; let (root, l, near) = if b != usize::MAX && b < runs && of[b] != usize::MAX { (of[b], place[a].distance(place[b]), false) } else { (a, 0.0, b != usize::MAX && deep(b)) }; of[a] = root; let e = len.entry(root).or_default(); e.0 += l; e.1 |= near || fixed[a]; }
     for a in 0..runs { if of[a] == usize::MAX { continue; } let e = len[&of[a]]; if e.0 < BROOK && !e.1 { let (_, r, k) = all[a]; let t = &mut o.runs[r].pts[k]; t.water = 0.0; t.lake = 0.0; brook[a] = false; } } brook
 }
+/// How much water goes through every point of the map, and whither. All water that a stream brings from its beginning runs down the tree of `fill` to the outlet, and none is lost or made on its way: so a current only turns where another joins it, and in standing or drowned water that nothing runs into there is none
+fn drifts(o: &mut Net, all: &[(Pt, usize, usize)], runs: usize, par: &[usize], turn: &[usize], brook: &[bool]) {
+    let halls: Vec<Vec3> = o.halls.iter().map(|h| h.p).collect(); let at = |a: usize| if a < runs { all[a].0.p } else { halls[a - runs] }; let mut got = vec![0.0f32; par.len()]; for &a in turn.iter().rev() { if a < runs && brook[a] { let (_, r, k) = all[a]; let p = &o.runs[r].pts[k]; /* what comes to the light here for the first time, or seeps in on the way */ if o.stand[r][k].is_none() && p.water > 0.0 { got[a] = got[a].max(0.025 * (1.0 + p.q.min(9.0))); } } let b = par[a]; if b != usize::MAX { got[b] += got[a]; } }
+    o.go = o.runs.iter().map(|r| vec![(Vec3::ZERO, 0); r.pts.len()]).collect(); for a in 0..runs { let b = par[a]; let (_, r, k) = all[a]; /* at the outlet it goes on as it came */ let (to, side) = if b == usize::MAX { let v = &o.runs[r].pts; if v.len() < 2 { continue; } let q = if k == 0 { 1 } else { k - 1 }; (all[a].0.p * 2.0 - v[q].p, if k == 0 { -1 } else { 1 }) } else { (at(b), if b < runs && all[b].1 == r && all[b].2 == k + 1 { 1 } else if b < runs && all[b].1 == r && all[b].2 + 1 == k { -1 } else { 0 }) }; o.go[r][k] = (flat(to - all[a].0.p).normalize_or_zero() * got[a], side); }
+}
 /// how high the running water stands: a hand under the floor beside it, or as high as it has to stand to run off. And where there is no rock for a bed
 fn lines(o: &mut Net, all: &[(Pt, usize, usize)], runs: usize, s: &[f32], near: &HashMap<(i32, i32), Vec<usize>>, g: impl Fn(Vec3) -> (i32, i32)) {
     o.line = o.runs.iter().map(|r| vec![None; r.pts.len()]).collect(); o.thin = o.runs.iter().map(|r| vec![false; r.pts.len()]).collect();
@@ -46,7 +51,7 @@ fn body_bowl(b: &Bowl, bed: u32, o: &mut Vec<Prim>) {
     let mut cup = |c: Vec3, a: f32, w: f32, d: f32, yaw: f32| { let e = d * 0.9 + 0.12; o.push(Prim::ellipsoid(b.p + c + Vec3::Y * e, yawq(yaw), vec3(a * 1.15, e + d, w * 1.15)).mat(sand).carve().layer(L_DUG).blend(0.35)); };
     cup(r.dir2() * b.r * 0.12, b.r * r.range(0.70, 0.80), b.r * r.range(0.52, 0.64), b.deep, yaw); let n = r.int(3, 5); let t0 = r.f() * 6.283; for i in 0..n { let t = t0 + (i as f32 + r.range(-0.35, 0.35)) / n as f32 * 6.283; let w = b.r * r.range(0.26, 0.46); cup(vec3(t.cos(), 0.0, t.sin()) * b.r * r.range(0.45, 0.72), w * r.range(1.0, 1.5), w, b.deep * r.range(0.45, 0.8), r.f() * 6.0); }
 }
-/// what becomes of running water at a place where the rock breaks it off, or where it comes from there. Found in each tile by itself, in the cells of its water (pour_in): whatever runs out of the square that is looked at is some other tile's affair
+/// what becomes of running water at a place where the rock breaks it off, or where it comes from there. Found once for a whole course (caverns_course.rs), in the cells of its water
 #[derive(Clone, Copy, Debug, PartialEq)] enum Does { /// a hole swallows it
     Sinks, /// it wells up, under the wall if there is one near
     Springs, /// it falls over an edge
@@ -59,17 +64,13 @@ fn body_bowl(b: &Bowl, bed: u32, o: &mut Vec<Prim>) {
     own: bool, /// what is dug for it, the pool it falls into, the water in the air
     made: Arc<Plan> }
 /// the water of a tile, and the ends and beginnings it needed
-struct Poured { v: Vec<Pond>, mouths: Vec<Mouth>, /// what of the pools round its own mouths lies over the rim, in the next tile
-    over: Vec<Over> }
-/// a scrap of water in cells: the corner of the first, cells along x, and the height and murk of each that has any
-struct Over { x: i32, z: i32, n: usize, /// `false`: that is this tile's own, only its height is needed, so that both meet without a step
-    cells: Vec<Option<(Tarn, bool)>> }
+struct Poured { v: Vec<Pond>, mouths: Vec<Mouth> }
 impl std::ops::Deref for Poured { type Target = Vec<Pond>; fn deref(&self) -> &Vec<Pond> { &self.v } }
 type Col = Vec<Option<(Tarn, f32, bool)>>;
 /// the rock round a place as it finally is, but for loose stones
 fn rock_at(seed: u32, lo: Vec3, hi: Vec3) -> Field { let bx = Aabb { lo, hi }; let mut pl = Plan::default(); for f in feats(seed, &bx) { pl.prims.extend(wets(seed, &f).plan.prims.iter().filter(|p| p.op != Op::Paint as u32).map(|p| roomy(*p))); pl.prims.extend(laid(seed, &f).iter().filter(|p| !(p.mat == BLOCK && p.op == Op::Add as u32 && p.layer == L_GROWN) && p.op != Op::Paint as u32).cloned()); } pl.finish(&bx.grow(1.0)); Field::over(pl.prims, lo, hi) }
 /// Follows all water of a tile cell by cell. Down: every running cell must reach a pool, an edge it falls over or the rim of the square without having to climb; the lowest cell of what cannot gets a hole. Up: the same the other way round, and springs. The water is bent and led to them. `n` cells along a side of the square from `lo`; `far`: 0 where a surface broke off, 1 beside that
-fn mouths(seed: u32, bodies: &mut [(Col, Vec<u8>)], fl: &Field, lo: Vec3, n: usize) -> Vec<Mouth> {
+fn mouths(seed: u32, bodies: &mut [(Col, Vec<u8>)], fl: &Field, lo: Vec3, n: usize, /* cells where the course goes on as another */ goal: &std::collections::HashSet<usize>) -> Vec<Mouth> {
     const SLACK: f32 = 0.022; let mut out: Vec<Mouth> = vec![]; let mut id: Vec<Vec<u32>> = vec![]; let mut c: Vec<(usize, usize)> = vec![]; for (b, (col, _)) in bodies.iter().enumerate() { id.push(col.iter().enumerate().map(|(k, q)| if q.is_some_and(|q| q.2) { c.push((b, k)); c.len() as u32 - 1 } else { u32::MAX }).collect()); }
     if !c.iter().any(|(b, k)| bodies[*b].0[*k].unwrap().0.flow >= RUN) { return out; }
     let y: Vec<std::cell::Cell<f32>> = c.iter().map(|(b, k)| std::cell::Cell::new(bodies[*b].0[*k].unwrap().0.level)).collect(); let at = |i: usize| { let k = c[i].1; vec3(lo.x + ((k % n) as f32 + 0.5) * WS, y[i].get(), lo.z + ((k / n) as f32 + 0.5) * WS) };
@@ -77,7 +78,7 @@ fn mouths(seed: u32, bodies: &mut [(Col, Vec<u8>)], fl: &Field, lo: Vec3, n: usi
     let edge = |k: usize| { let (x, z) = (k % n, k / n); x < 2 || z < 2 || x + 2 >= n || z + 2 >= n };
     // standing water is a goal too, but only where it is level over some width: between two waters of different heights it slopes, and there it has to go on. A puddle by itself needs nothing
     let still: Vec<bool> = c.iter().map(|(b, k)| bodies[*b].0[*k].unwrap().0.flow < RUN).collect(); let pieces = |near: f32| -> Vec<Vec<usize>> { let mut had = vec![false; c.len()]; let mut o = vec![]; for a in 0..c.len() { if had[a] { continue; } had[a] = true; let mut v = vec![a]; let mut i = 0; while i < v.len() { let y0 = y[v[i]].get(); for j in &nb[v[i]] { let j = *j as usize; if !had[j] && (y[j].get() - y0).abs() < near { had[j] = true; v.push(j); } } i += 1; } o.push(v); } o };
-    let mut rim: Vec<bool> = c.iter().map(|q| edge(q.1)).collect(); for v in pieces(0.0008) { if v.len() >= 48 || v.iter().any(|i| rim[*i]) { for i in v { rim[i] |= still[i]; } } } for v in pieces(9.0) { let (l, h) = v.iter().fold((1e9f32, -1e9f32), |a, i| (a.0.min(y[*i].get()), a.1.max(y[*i].get()))); if h - l < 0.03 && v.iter().all(|i| still[*i]) { for i in v { rim[i] = true; } } }
+    let mut rim: Vec<bool> = c.iter().map(|q| edge(q.1) || goal.contains(&q.1)).collect(); for v in pieces(0.0008) { if v.len() >= 48 || v.iter().any(|i| rim[*i]) { for i in v { rim[i] |= still[i]; } } } for v in pieces(9.0) { let (l, h) = v.iter().fold((1e9f32, -1e9f32), |a, i| (a.0.min(y[*i].get()), a.1.max(y[*i].get()))); if h - l < 0.03 && v.iter().all(|i| still[*i]) { for i in v { rim[i] = true; } } }
     // over the edges: cells beside a break that hang together are one fall, if it is a break in the rock and not only in the map
     let mut falls = vec![false; c.len()]; let mut foot = vec![false; c.len()]; let near: Vec<bool> = c.iter().map(|(b, k)| bodies[*b].1[*k] == 1).collect(); let mut had = vec![false; c.len()]; let mut groups: Vec<Vec<usize>> = vec![]; for a in 0..c.len() { if !near[a] || had[a] { continue; } had[a] = true; let mut v = vec![a]; let mut i = 0; while i < v.len() { for j in &nb[v[i]] { let j = *j as usize; if near[j] && !had[j] { had[j] = true; v.push(j); } } i += 1; } groups.push(v); }
     groups.sort_by(|a, b| b.len().cmp(&a.len()).then(a[0].cmp(&b[0]))); for v in groups {
@@ -98,7 +99,7 @@ fn mouths(seed: u32, bodies: &mut [(Col, Vec<u8>)], fl: &Field, lo: Vec3, n: usi
             let (b, wall) = if up { /* where the wall is nearest */ let mut best = (f32::MAX, a, Vec3::ZERO); for &i in &v { let p = at(i) + Vec3::Y * 0.55; if fl.d(p) < 0.03 { continue; } for t in 0..12 { let d = Quat::from_rotation_y(t as f32 * 0.5236) * Vec3::X; if let Some(q) = fl.cast(p, d, 4.5) { let l = q.distance(p); let e = l + 4.0 * (h(i) - h(a)); /* a wall, and not a stone or a bank: it goes up. And no water in between */ if e < best.0 && fl.d(q + d * 0.25 + Vec3::Y * 0.35) < 0.0 && fl.d(q + d * 0.9 - Vec3::Y * 0.4) < -0.2 { best = (e, i, d * l); } } } } (best.1, best.2) } else { (v.iter().copied().min_by(|i, j| site(*i).total_cmp(&site(*j))).unwrap(), Vec3::ZERO) };
             w[b] = h(b); q.push((key(w[b]), b)); for &i in &v { if flat(at(i) - at(b)).length() < 0.9 { w[i] = h(i); q.push((key(h(i)), i)); } }
             let p = at(b); let g = fl.cast(p, Vec3::NEG_Y, 1.4).unwrap_or(p - Vec3::Y * 0.1); out.push(Mouth { does: if up { Does::Springs } else { Does::Sinks }, p, dir: wall.normalize_or(Vec3::ZERO), w: 0.3, h: wall.length(), land: g, own: true, made: Arc::default() }); led(&mut bodies[c[b].0].0, out.last().unwrap(), lo, n); } }
-    let own = |p: Vec3| { let (a, b) = (lo + WM, lo + WM + WT); p.x >= a.x && p.x < b.x && p.z >= a.z && p.z < b.z }; for m in &mut out { let into = m.own; m.own = own(m.p); /* the niche of a spring and the hollow round a drain are needed on both sides of a rim: the water stands in them */ if m.own || m.does != Does::Falls { m.made = Arc::new(made(seed, m, into, fl)); } } out
+    for m in &mut out { let into = m.own; m.own = true; m.made = Arc::new(made(seed, m, into, fl)); } out
 }
 /// where water comes up, lands, or stands before it finds the way down, it has made itself room: three round hollows that run into one another. The same for all who ask, whichever tile they stand in
 fn pool_at(m: &Mouth) -> [(Vec3, f32); 3] { let at = m.p + m.dir * (m.h - 0.55).max(0.0) * if m.does == Does::Springs { 1.0 } else { 0.0 }; let q = |v: f32| (v * 8.0).round() as i32 as u32; let mut r = Rng::new(&[q(m.p.x), q(m.p.y), q(m.p.z), 0x9001]); let a = r.range(0.50, 0.86); let d = r.dir2(); let e = r.dir2(); [(at + r.dir2() * 0.12, a), (at + d * a * r.range(0.6, 0.95), a * r.range(0.45, 0.8)), (at + e * a * r.range(0.5, 0.9), a * r.range(0.4, 0.75))] }
