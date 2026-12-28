@@ -106,29 +106,25 @@ fn lamp1(p: vec3f, n: vec3f) -> bool { var best = 0.0; var day = false; var c = 
   DAY_ = day; by_ = c; if (best < 1e-4) { return false; } let o = p + n * 0.012; let v = to - o; let L = length(v); ray(o, v / L, L, 0.015, select(28, 40, day), vec2f(0.0006, 0.0003), vec3f(0.92, 0.008, 1.3), select(0.0, 1.0, day)); return true; }
 // Four splats together ask the lamps, each for itself, and the first of them looks round for bounced light, one way only: some hundred of these are averaged afterwards (share).
 // All of it is one loop with one question to the field in it. The card does 32 of these side by side, and with a loop for each ray all of them waited at every ray for the longest of the 32, and then again at the next: in a hall with its power on a share took 170 ms, most of it waiting, and the light six times as long as all else about a piece. Now who is done with a ray begins the next. And under the ground the way goes through the air that is known round the eye (airWalk in cast.wgsl): 5 to 28 ms, and no ray gives up half way any more, which made recesses black that light does reach
-const UNSEEN = 0xffffffffu; var<private> foldY_: f32 = -1e9; var<private> look_: vec3f;
+const UNSEEN = 0xffffffffu;
 @compute @workgroup_size(64) fn bake(@builtin(global_invocation_id) g: vec3u) {
   //CAST rough_ = true; even_ = 0.06;
   alone_ = true;
-  let end = min(atomicLoad(&ctr.splats), ch.cap); let at = ch.first + g.x * 4u; if (at >= end) { return; } let last = min(at + 4u, end); let dark = fld.dim.w == 1u; var W = 0.0; var sea = false; var way = -1.0; var met = false; var long = 18.02; var steps = 24;
+  let end = min(atomicLoad(&ctr.splats), ch.cap); let at = ch.first + g.x * 4u; if (at >= end) { return; } let last = min(at + 4u, end); let dark = fld.dim.w == 1u; var W = 0.0;
   /* splats from 2.4 cm on ask the air for all of the way, finer ones after the first 25 cm */
   //CAST if (ch.delta > 0.02) { W = ch.delta; }
    let off = clamp(W * 3.0, 0.06, 0.15);
-  /* the day over the sea reaches some way into its caves; there no lamp is needed for something to be seen, and one has to look farther */
-  //CAST if (seaHere() && seaOff(waters[0], outs[at].p.xz) < 70.0) { sea = true; long = 42.02; steps = 44; }
   // ph: 0 look for the next ray, 1 on the way to a lamp, 2 looking round, 3 which way that surface faces, 4 from there to a lamp, 5 done
   var ph = 0; let s0 = outs[at]; let n0 = octD(s0.n); var q = at; var fresh = true; var i = 0u; var near = vec2u(0u); var p = s0.p; var n = n0; var sum = vec3f(0.0); var with_ = vec3f(0.0); var told = 32u; var hp = vec3f(0.0); var hn = vec3f(1e-9); var hk = 0; var I = vec3f(0.0); var got = false; var asked1_ = false; /* has the air been asked for the rest of this way? */
   for (var it = 0; it < 20000; it++) {
     loop { if (ph != 0) { break; }
       if (fresh) {
-        if (q >= last) { /* under the ground, and no lamp reaches here: nothing to look for */ if (dark && !sea && lampsAt(s0.p).y == 0u) { ph = 5; continue; }
+        if (q >= last) { /* under the ground, and no lamp reaches here: nothing to look for */ if (dark && lampsAt(s0.p).y == 0u) { ph = 5; continue; }
           // sixteen neighbours look sixteen different ways each four times over; together they see the whole room evenly
-          let j0 = f32(((at >> 2u) * 37u) & 63u); let a = j0 * 2.39996 + 0.7; let z = sqrt((j0 + 0.5) / 64.0); ray(s0.p + n0 * 0.4 * W, tb(n0) * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))), long, 0.03 + even_, steps, vec2f(0.004, 0.003), vec3f(1.0, 0.5 * W, 1.2), 1.0); ph = 2; look_ = d_;
-          /* only a ray that looks round goes on from the water as from a mirror, and only where it does come to water: so each says so for itself. What goes to a lamp goes straight */
-          //CAST if (sea && s0.p.y > waters[0].level && seaMeets(s0.p, d_)) { fold_ = waters[0].level; foldY_ = fold_; }
-          //CAST { let a = airWalk(s0.p + n0 * off, s0.p + n0 * off + d_ * (long + 0.28)); if (a > 0.0) { t_ = L_; } else if (a == 0.0) { way = metT_; met = true; hp = folded(s0.p + n0 * off + d_ * metT_); ph = 3; } }
+          let j0 = f32(((at >> 2u) * 37u) & 63u); let a = j0 * 2.39996 + 0.7; let z = sqrt((j0 + 0.5) / 64.0); ray(s0.p + n0 * 0.4 * W, tb(n0) * vec3f(z * cos(a), z * sin(a), sqrt(max(0.0, 1.0 - z * z))), 18.02, 0.03 + even_, 24, vec2f(0.004, 0.003), vec3f(1.0, 0.5 * W, 1.2), 1.0); ph = 2;
+          //CAST { let a = airWalk(s0.p + n0 * off, s0.p + n0 * off + d_ * 18.3); if (a > 0.0) { t_ = L_; } else if (a == 0.0) { hp = s0.p + n0 * off + d_ * metT_; ph = 3; } }
           continue; }
-        let s = outs[q]; p = s.p; n = octD(s.n); sum = vec3f(0.0); i = 0u; fresh = false; if (distance(p, s0.p) > ch.delta * 6.0) { asked_ = 0u; } near = lampsAt(p); soft[q] = select(UNSEEN, hdrE(vec3f(0.0)), q == at || (dark && !sea && near.y == 0u)); }
+        let s = outs[q]; p = s.p; n = octD(s.n); sum = vec3f(0.0); i = 0u; fresh = false; if (distance(p, s0.p) > ch.delta * 6.0) { asked_ = 0u; } near = lampsAt(p); soft[q] = select(UNSEEN, hdrE(vec3f(0.0)), q == at || (dark && near.y == 0u)); }
       if (i >= near.y) { outs[q].irr = hdrE(sum); q++; fresh = true; continue; }
       let k = i; i++; let a = lights[idx[near.x + k]]; let sun = a.kind == 3u; let w = select(a.pos - p, -a.dir * 58.0, sun); let r = length(w); let l = w / r; let c = dot(l, n); told = 32u; if (c <= 0.0) { continue; }
       if (sun) { with_ = a.color * c; ray(p + n * 0.012, normalize(l + (h33(p * 777.0) - 0.5) * a.radius), 60.02, 0.02, 48, vec2f(0.0005, 0.0003), vec3f(0.95, 0.012, 1.35), 1.0); ph = 1; continue; }
@@ -140,24 +136,17 @@ const UNSEEN = 0xffffffffu; var<private> foldY_: f32 = -1e9; var<private> look_:
       }
     if (ph == 5) { break; }
     //CAST if (ph == 1 && t_ > 0.25 && !asked1_) { asked1_ = true; let a = airWalk(o_ + d_ * t_, o_ + d_ * L_); if (a >= 0.0) { if (told < 32u) { asked_ |= 1u << told; seen_[told] = a; } sum += with_ * a; ph = 0; continue; } }
-    //CAST if (ph == 3 && hk == 0) { var ok = true; var u = vec3f(1e-9); for (var k = 0; k < 4; k++) { let a = airSoft(hp + tet(k) * 0.12); ok = ok && a > -900.0; u += tet(k) * a; } if (ok) { hn = normalize(u); ph = select(5, 4, lamp1(hp, hn)); fold_ = -1e9; foldY_ = fold_; if (ph == 4) { let a = airWalk(hp + hn * 0.12, o_ + d_ * L_); if (a >= 0.0) { got = a > 0.0; ph = 5; } } continue; } }
-    //CAST if (ph != 3) { for (var k = 0; k < 24; k++) { let a = airAt(folded(o_ + d_ * t_)); if (a < 0.08) { break; } t_ += a; if (t_ > L_) { break; } } }
-    var v = -1.0; if (ph != 3 && t_ > L_ - 0.02) { v = 1.0; } else { let x = select(o_ + d_ * t_, hp + tet(hk) * 0.02, ph == 3); let e = dist(vec3f(x.x, max(x.y, 2.0 * foldY_ - x.y), x.z));
+    //CAST if (ph == 3 && hk == 0) { var ok = true; var u = vec3f(1e-9); for (var k = 0; k < 4; k++) { let a = airSoft(hp + tet(k) * 0.12); ok = ok && a > -900.0; u += tet(k) * a; } if (ok) { hn = normalize(u); ph = select(5, 4, lamp1(hp, hn)); if (ph == 4) { let a = airWalk(hp + hn * 0.12, o_ + d_ * L_); if (a >= 0.0) { got = a > 0.0; ph = 5; } } continue; } }
+    //CAST if (ph != 3) { for (var k = 0; k < 24; k++) { let a = airAt(o_ + d_ * t_); if (a < 0.08) { break; } t_ += a; if (t_ > L_) { break; } } }
+    var v = -1.0; if (ph != 3 && t_ > L_ - 0.02) { v = 1.0; } else { let x = select(o_ + d_ * t_, hp + tet(hk) * 0.02, ph == 3); let e = dist(x);
       if (ph == 3) { hn += tet(hk) * e; hk++; if (hk == 4) { hn = normalize(hn); ph = select(5, 4, lamp1(hp, hn));
-        //CAST fold_ = -1e9; foldY_ = fold_; if (ph == 4) { let a = airWalk(hp + hn * off, o_ + d_ * L_); if (a >= 0.0) { got = a > 0.0; ph = 5; } }
+        //CAST if (ph == 4) { let a = airWalk(hp + hn * off, o_ + d_ * L_); if (a >= 0.0) { got = a > 0.0; ph = 5; } }
         } continue; }
       if (e < lim_.x + t_ * lim_.y) { v = 0.0; } else { t_ += clamp(e * stride_.x, stride_.y, stride_.z); left_--; if (left_ <= 0) { v = rest_; } } }
     if (v < 0.0) { continue; }
-    if (ph == 1) { if (told < 32u) { asked_ |= 1u << told; seen_[told] = v; } sum += with_ * v; ph = 0; } else if (ph == 2) { if (v > 0.0) { I = min(scene_sky(d_), vec3f(2.5)) * PI; way = 90.0; ph = 5; } else { way = t_; met = true; hp = o_ + d_ * t_;
-        //CAST hp = folded(hp);
-        ph = 3; } } else { got = v > 0.0; ph = 5; } }
+    if (ph == 1) { if (told < 32u) { asked_ |= 1u << told; seen_[told] = v; } sum += with_ * v; ph = 0; } else if (ph == 2) { if (v > 0.0) { I = min(scene_sky(d_), vec3f(2.5)) * PI; ph = 5; } else { hp = o_ + d_ * t_; ph = 3; } } else { got = v > 0.0; ph = 5; } }
   if (got) { let mt = scene_material(hp, hn, hn, local(map(hp), hp), Ctx(0.0, 0.0, 1.0, 0.0)); let b = by_ * mt.albedo; I = b * min(1.0, select(0.045, 0.16, DAY_) / max(lum(b), 1e-5)); }
-  /* In a cave of the sea all day comes through its mouth, which one ray in a hundred meets: walls stood in blotches. So six more go out through the air that is known here, three of them towards the sea, and each counts by how likely any of the seven was to go that way */
-  //CAST if (sea) { let to = seaTo(s0.p); let nk = select(0.0, 3.0, to.w < 0.999); let nc = 7.0 - nk; let j0 = f32(((at >> 2u) * 37u) & 63u); var E = vec3f(0.0); let o = s0.p + n0 * max(off, 0.12);
-  //CAST for (var s = 0; s < 7; s++) { var d = look_; var T = way; var hit = met; var wet = s == 0 && seaMeets(s0.p, d); if (s > 0) { let u = fract((j0 + 0.5) / 64.0 + f32(s) * 0.618034); let a = (j0 + f32(s) * 64.0) * 2.39996 + 0.7; if (f32(s) > 6.0 - nk) { let z = mix(to.w, 1.0, u); let r = sqrt(1.0 - z * z); d = tb(to.xyz) * vec3f(r * cos(a), r * sin(a), z); } else { let r = sqrt(u); d = tb(n0) * vec3f(r * cos(a), r * sin(a), sqrt(1.0 - u)); } let c = dot(d, n0); if (c <= 0.0) { continue; } wet = seaMeets(s0.p, d); fold_ = select(-1e9, waters[0].level, wet && s0.p.y > waters[0].level); let w = airWalk(o, o + d * 42.0); /* what is not known out over the water is air */ hit = w == 0.0 || (w < 0.0 && seaOff(waters[0], o.xz + d.xz * metT_) > 0.0); T = select(90.0, metT_, hit); }
-  //CAST if (T < 0.0) { continue; } let c = max(dot(d, n0), 0.0); let p = nc * c / PI + select(0.0, nk / (2.0 * PI * (1.0 - to.w)), dot(d, to.xyz) > to.w); E += seaLook(s0.p, d, T, hit, wet) * c / max(p, 1e-4); }
-  //CAST I += E; }
-  if (dark && !sea && lampsAt(s0.p).y == 0u) { return; } soft[at] = hdrE(I * 1.35);
+  if (dark && lampsAt(s0.p).y == 0u) { return; } soft[at] = hdrE(I * 1.35);
 }
 // what the few rays of each splat found is poured together in coarse cells, one for each of six ways a surface can face, and every splat takes its bounced light from the cells round it
 @group(1) @binding(2) var<storage, read_write> sums: array<atomic<u32>>;

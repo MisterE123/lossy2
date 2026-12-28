@@ -9,26 +9,14 @@ fn cellOf(g: vec3u) -> vec2i { return wu.org.xy + ((vec2i(g.xy) - wu.org.xy) & v
 // Which water is meant over a place: the one whose column, from its ground to its surface, is nearest to the walker's height; of two that both reach it the one whose ground is nearer to the feet (two storeys of a flooded cave can stand under one level). y: 1 if there is one, 0.75 if there is only the height of water beside it (LAND)
 // The shore, and the walls of a flooded passage, run through the cells beside the water, so the first of them (25 cm) still counts as water: it goes by the water next to it, open water before water under rock.
 // what restAt has found: the water that is meant; does rock lie on it; between which heights its ground lies by the plan; at which place its current stands (driftAt)
-var<private> plannedGas: vec2f; var<private> which: i32; var<private> lid: bool; var<private> floor_: vec2f; var<private> by: vec2f;
+var<private> which: i32; var<private> lid: bool; var<private> floor_: vec2f; var<private> by: vec2f;
 // The ground that the plan has under a cell of water, from the least to the most that its rounded depth allows (plan.rs, wet_cell; `over`). The depth of a flood's sheet is counted from its highest stand, not from where the flood is now
 fn wetFloor(w: Water, c: u32) -> vec2f { var y = w.level + f32(c & 0xffffu) * 0.001 - 32.768; if ((w.mask.w >> 31u) == 1u) { y += w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 0x1fffu) * 0.001 - f32((c >> 16u) & 15u) * 0.5; return max(vec2f(y, y + 0.5), vec2f(w.lo.y)); } y -= f32((c >> 16u) & 255u) * 0.1; return max(vec2f(y, y + 0.1), vec2f(w.lo.y)); }
-fn restAt(q: vec2f) -> vec2f { which = -1; lid = false; by = q; var best = 1e9; var o = vec2f(0.0); for (var i = 0u; i < fld.cnt.z; i++) { let w = waters[i]; if (w.flow > 1.0 && w.mask.x == 0u) { continue; } let c = wetCell(w, q); if ((c & 0xffffu) == 0u) { continue; } var l = w.level; if ((w.mask.w & 0xffffu) > 0u) { l += wetUp(w, q); }
+fn restAt(q: vec2f) -> vec2f { which = -1; lid = false; by = q; var best = 1e9; var o = vec2f(0.0); for (var i = 0u; i < fld.cnt.z; i++) { let w = waters[i]; if (w.flow > 1.0) { continue; } let c = wetCell(w, q); if ((c & 0xffffu) == 0u) { continue; } var l = w.level; if ((w.mask.w & 0xffffu) > 0u) { l += wetUp(w, q); }
     var e = c; var p = q; if (!wetIn(c)) { for (var j = 0; j < 4 && !(wetIn(e) && wetTop(e)); j++) { let a = q + 0.25 * vec2f(f32(((j + 1) & 1) * (1 - j)), f32((j & 1) * (2 - j))); let d = wetCell(w, a); if (wetIn(d)) { e = d; p = a; } } } var low = vec2f(l); if (wetIn(e)) { low = min(wetFloor(w, e), low); }
-    var gas = vec2f(0.0);
-    if (wetIn(c) && (w.mask.w & 0xffffu) != 0u) {
-      let bits = wetLoad(w, vec2i((q - w.lo.xz) / 0.25));
-      gas = gasDepth(bits);
-      if (wetFilm(w, c) && ((bits >> 18u) & 127u) != 0u) {
-        let column = filmColumn(w, c, bits);
-        let bed = column.x;
-        l = column.y;
-        if (l <= bed) { continue; }
-        low = vec2f(bed, bed + 0.01);
-      }
-    }
-    /* what is only a height beside some other water must not take the place of water that is there */ let s = max(max(wu.at.x - l, low.x - wu.at.x), 0.0) + 0.01 * abs(wu.at.x - low.x) + select(4.0, 0.0, wetIn(c)); if (s < best) { best = s; plannedGas = gas; o = vec2f(l, select(0.75, 1.0, wetIn(e))); which = i32(i); lid = wetIn(e) && !wetTop(e) && !wetFilm(w, e); floor_ = low; by = select(q, p, lid); } } if (best > 14.0) { which = -1; lid = false; return vec2f(0.0); } return o; }
+    /* what is only a height beside some other water must not take the place of water that is there */ let s = max(max(wu.at.x - l, low.x - wu.at.x), 0.0) + 0.01 * abs(wu.at.x - low.x) + select(4.0, 0.0, wetIn(c)); if (s < best) { best = s; o = vec2f(l, select(0.75, 1.0, wetIn(e))); which = i32(i); lid = wetIn(e) && !wetTop(e); floor_ = low; by = select(q, p, lid); } } if (best > 14.0) { which = -1; lid = false; return vec2f(0.0); } return o; }
 // the current of the plan in the water that `restAt` has found: it stands behind the cells of that water, in mm/s. z: 1 where rock lies on it, w: for which height of the walker it was asked
-fn driftAt() -> vec4f { let q = by; let o = vec4f(0.0, 0.0, select(0.0, 1.0, lid), wu.at.x); if (which < 0) { return o; } let w = waters[which]; if (!celled(w)) { return o; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(q < w.lo.xz) || any(c >= w.mask.yz)) { return o; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y + w.mask.y * w.mask.z]; return vec4f(vec2f(f32(bitcast<i32>(v << 20u) >> 20u), f32(bitcast<i32>(v << 8u) >> 20u)) * 0.004, o.zw); }
+fn driftAt() -> vec4f { let q = by; let o = vec4f(0.0, 0.0, select(0.0, 1.0, lid), wu.at.x); if (which < 0) { return o; } let w = waters[which]; if (w.mask.x == 0u) { return o; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(q < w.lo.xz) || any(c >= w.mask.yz)) { return o; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y + w.mask.y * w.mask.z]; return vec4f(vec2f(f32(bitcast<i32>(v << 20u) >> 20u), f32(bitcast<i32>(v << 8u) >> 20u)) * 0.004, o.zw); }
 // Land beside the water: it has a height there only so that the surface runs on. Were it taken for water, all lower ground beside a brook would fill up to it: a hall under half a metre of water that nobody had planned, and of which only the edge was to be seen. How far under that height it is dry
 fn land(rest: f32, bed: f32, w: f32) -> f32 { return select(0.0, min(bed - rest - 0.003, 0.0), w < 0.9); }
 // the ground under the water. To feel for it is dear (all that lies about is asked, twenty times a cell): it took 9 ms of every picture beside a brook, when each cell was felt for anew sixteen pictures on. The rock does not move: now every cell looks each 64 pictures at how high its water should stand, which costs nothing, and feels for the ground only if that changed much, or each 256 pictures, for something may have grown there. New cells come within 32 pictures, so that a jump is no jolt (all at once if at.w is set: for pictures)
@@ -38,18 +26,14 @@ fn land(rest: f32, bed: f32, w: f32) -> f32 { return select(0.0, min(bed - rest 
 // How fast water h deep goes under the map's current once it is steady: as much as `flowPull` gives it (half the difference a second) the ground takes away (flowDrag). Water that is new in the square begins so. From rest a deep stream would need half a minute, and who comes to it would find it standing
 fn flowSteady(go: vec2f, h: f32) -> vec2f { let c = 9.8 * 0.0016 / pow(max(h, FILM), 1.333); let s = length(go); return go * 2.0 / (1.0 + sqrt(1.0 + 8.0 * c * s)); }
 @compute @workgroup_size(8, 8) fn ground(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let old = wbd[k]; let known = old.z == wvKey(c); let turn = g.y + g.x * 7u + u32(wu.org.z); if (wu.at.w < 0.5 && (turn & select(7u, 15u, known)) != 0u) { return; }
-  let q = (vec2f(c) + 0.5) * WD; let r = restAt(q); let on = driftAt();
-  if (r.y > 0.9 && wu.rain.w > 0.0) {
-    plannedGas += vec2f(0.64, 0.36) * impactAt(vec3f(q.x, r.x, q.y), false);
-  }
-  wsa[k + PRESS] = vec4f(wsa[k + PRESS].xy, plannedGas); let look = !known || r.y != old.w || on.z != wsa[k + DRIFT].z || abs(r.x - old.y) > 0.05; let same = on.z == wsa[k + DRIFT].z; wsa[k + DRIFT] = on;
+  let q = (vec2f(c) + 0.5) * WD; let r = restAt(q); let on = driftAt(); let look = !known || r.y != old.w || on.z != wsa[k + DRIFT].z || abs(r.x - old.y) > 0.05; let same = on.z == wsa[k + DRIFT].z; wsa[k + DRIFT] = on;
   /* it rises or falls a little: the water itself has to follow */ if (!look && ((turn >> 4u) + g.x * 5u) % 4u != 0u) { wsa[k].x -= r.x - old.y; wbd[k].y = r.x; return; }
   var bed = 0.0; var kind = 0.0; var room = 0.0; if (r.y > 0.5) { nn = -1; let start = select(r.x, floor_.x, lid); let most = 0.4 + select(0.0, floor_.y - floor_.x, lid); var y = start; var up = true; var h: Hit; var air = y; var rock = -1e9; var found = false; var hb = h; for (var i = 0; i < 100; i++) { h = map(vec3f(q.x, y, q.y)); if (found) { /* towards the roof */ if (h.d < 0.004) { y += min(h.d, 0.0); break; } y += max(h.d, 0.08); if (y >= r.x) { y = r.x; break; } continue; }
     if (up && h.d < 0.0) { if (y - start > most) { break; } y += 0.05; continue; } up = false; if (h.d < 0.0) { rock = y; } else { air = y; } if (air - rock < 0.004 || (h.d >= 0.0 && (h.d < 0.004 || start - y > 3.0))) { found = true; bed = y; hb = h; if (!lid) { break; } y += 0.08; continue; } if (rock < -1e8) { y -= max(h.d, 0.08); continue; } y = 0.5 * (air + rock); } if (!found) { bed = y; hb = h; } kind = f32(scene_bed(vec3f(q.x, bed, q.y), hb)); if (up) { bed = r.x + 9.0; } room = max(y - bed, 0.05); }
   var a = wsa[k]; var m = wsa[k + SILT]; let other = !known || r.y < 0.5 || old.w < 0.5 || abs(bed - old.x) > 0.3 || abs(r.x - old.y) > 0.3;
   let o = land(r.x, bed, r.y); var full = select(0.0, max(r.x + o - bed, 0.0), r.y > 0.5); if (on.z > 0.5) { full = min(full, room); }
-  if (other) { a = vec4f(o, select(vec2f(0.0), flowSteady(on.xy, full), full > FILM && on.z < 0.5), airWord(plannedGas)); m = vec4f(0.0, 0.0, full, kind + 0.99); } else if (on.z > 0.5 || !same) { /* under rock it is always full, up to the roof */ a.x = o; m = vec4f(m.xy, full, kind + fract(m.w)); } else { /* the surface stays where it is, though the ground was found some millimetres higher or lower */ a.x -= r.x - old.y; if (m.z > FILM) { m.z = max(m.z + old.x - bed, 0.0); } m.w = kind + fract(m.w); }
-  wsa[k] = a; wsa[k + SILT] = m; if (other || !same) { wsa[k + PRESS] = vec4f(0.0, 0.0, plannedGas); wsb[k + HALF_PRESS] = vec4f(0.0); } if (other) { wsa[k + PASSED] = vec4f(0.0); } wbd[k] = vec4f(bed, r.x, wvKey(c), r.y); }
+  if (other) { a = vec4f(o, select(vec2f(0.0), flowSteady(on.xy, full), full > FILM && on.z < 0.5), 0.0); m = vec4f(0.0, 0.0, full, kind + 0.99); } else if (on.z > 0.5 || !same) { /* under rock it is always full, up to the roof */ a.x = o; m = vec4f(m.xy, full, kind + fract(m.w)); } else { /* the surface stays where it is, though the ground was found some millimetres higher or lower */ a.x -= r.x - old.y; if (m.z > FILM) { m.z = max(m.z + old.x - bed, 0.0); } m.w = kind + fract(m.w); }
+  wsa[k] = a; wsa[k + SILT] = m; if (other || !same) { wsa[k + PRESS] = vec4f(0.0); wsb[k + HALF_PRESS] = vec4f(0.0); } if (other) { wsa[k + PASSED] = vec4f(0.0); } wbd[k] = vec4f(bed, r.x, wvKey(c), r.y); }
 // one cell: height of its surface, its ground, its rest, is there water of any kind, how far under its rest it is dry, how the water goes at its two far faces
 struct Pot { s: f32, b: f32, r: f32, ok: bool, dry: f32, v: vec2f }
 fn potOf(b: vec4f, a: vec4f) -> Pot { if (b.w < 0.5) { return Pot(0.0, 0.0, 0.0, false, 0.0, vec2f(0.0)); } return Pot(b.y + a.x, b.x, b.y, true, land(b.y, b.x, b.w), a.yz); }
@@ -59,8 +43,11 @@ fn homeIs(c: vec2i, me: Pot) { home = vec4f(me.r, me.b, wsa[wvAt(c) + DRIFT].w, 
 fn bedOf(c: vec2i) -> vec4f { let b = wvBed(c); if (home.w > 0.5 && b.w > 0.5 && (abs(b.y - home.x) > 0.42 || abs(b.x - home.y) > 0.8)) { if (wsa[wvAt(c) + DRIFT].w != home.z) { return vec4f(0.0); } } return b; }
 fn flowA(c: vec2i) -> Pot { return potOf(bedOf(c), wsa[wvAt(c)]); }
 fn flowB(c: vec2i) -> Pot { return potOf(bedOf(c), wsb[wvAt(c)]); }
+fn flowOld(c: vec2i) -> vec4f { let b = bedOf(c); if (b.w < 0.5) { return vec4f(0.0); } return wsa[wvAt(c)]; }
 // how the water of a cell goes at its far faces, for the cells whose ground is not asked for
 fn goB(c: vec2i) -> vec2f { return select(vec2f(0.0), wsb[wvAt(c)].yz, wvIn(c)); }
+// what the water carried here a moment ago (p in cells, counted from the place where that value sits)
+fn flowBack(p: vec2f) -> vec4f { let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(flowOld(c), flowOld(c + vec2i(1, 0)), f.x), mix(flowOld(c + vec2i(0, 1)), flowOld(c + vec2i(1, 1)), f.x), f.y); }
 // the ground holds it back (Manning, n = 0.04: stones and rough rock): dv/dt = -g n n v v / h^(4/3), solved for the end of the step, so that the thinnest film is braked and never thrown back
 fn flowDrag(v: f32, h: f32) -> f32 { return 2.0 / (1.0 + sqrt(1.0 + 4.0 * wu.at.y * 9.8 * 0.0016 * v / pow(h, 1.333))); }
 fn flowLegs(q: vec2f) -> f32 { if (wu.bvel.w < 0.5) { return 0.0; } return 1.0 - smoothstep(wu.body.w * 0.55, wu.body.w * 1.35, distance(q, wu.body.xz)); }
@@ -160,18 +147,18 @@ fn waveHead(a: Pot, b: Pot, diff: vec2f) -> f32 {
   let de = across(c + ex, me, e, pa, false);
   let ds = across(c + ez, me, s, pa, false);
   let lap = de + across(c - ex, me, potOf(bw, uN), pa, false) + ds + across(c - ez, me, potOf(bn, vW), pa, false);
-  wsb[k + HALF_PRESS] = vec4f(advancePressure(me, pa, pressure(k, true), lap, 0.0), wsa[k + PRESS].zw);
+  wsb[k + HALF_PRESS] = vec4f(advancePressure(me, pa, pressure(k, true), lap, 0.0), 0.0, 0.0);
   let vm = vec2f(o.y + uN.y, o.z + vW.z) * 0.5; let vs = length(vm); let worth = min(vs * vs / 19.6, 0.13) * smoothstep(0.25, 0.70, vs) * smoothstep(0.05, 0.25, me.s - me.b) * 0.6; var pe = 0.0; var ps = 0.0; if (worth > 0.0003) { let q = (p + 0.5) * WD; let kk = smoothstep(0.55, 1.35, vs); let t = wu.at.z; let p0 = stir(q, vm, kk, t); pe = worth * (stir(q + vec2f(WD, 0.0), vm, kk, t) - p0); ps = worth * (stir(q + vec2f(0.0, WD), vm, kk, t) - p0); }
   if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > FILM) { let kc = whose(c + ex - ez); let Pe = wsa[wvAt(c + ex) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, e, wsa[wvAt(c + ex) + SILT].z); let vv = 0.25 * (o.z + e.v.y + vW.z + numbers(kc, 0u).z); u = handed(o.y, f.x, vec4f(P.z, -Pe.z, 0.5 * (f.y * Pn.y + f.z * Pc.y), -0.5 * (f.y * P.y + f.z * Pe.y)), vec4f(uN.y, e.v.x, vW.y, s.v.x)) - G * (waveHead(me, e, de) + pe); let q = (p + vec2f(1.0, 0.5)) * WD; u = mix(u * flowDrag(length(vec2f(u, vv)), h), wu.bvel.x, flowLegs(q)); } }
   if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > FILM) { let kc = whose(c + ez - ex); let Ps = wsa[wvAt(c + ez) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, s, wsa[wvAt(c + ez) + SILT].z); let vv = 0.25 * (o.y + s.v.x + uN.y + numbers(kc, 0u).y); v = handed(o.z, f.x, vec4f(P.w, -Ps.w, 0.5 * (f.y * Pw.x + f.z * Pc.x), -0.5 * (f.y * P.x + f.z * Ps.x)), vec4f(vW.z, s.v.y, uN.z, e.v.y)) - G * (waveHead(me, s, ds) + ps); let q = (p + vec2f(0.5, 1.0)) * WD; v = mix(v * flowDrag(length(vec2f(vv, v)), h), wu.bvel.z, flowLegs(q)); } }
-  // The old gas column goes to heave unchanged. No air is made by speed alone.
-  var f = o.w;
+  // froth: where it falls over itself, faster than its own waves can run, or is thrown together
+  let mv = vec2f(o.y + uN.y, o.z + vW.z) * 0.5; let deep = max(me.s - me.b, 0.0); let sp = length(mv); let F = sp / sqrt(9.8 * max(deep, 0.01)); let into = max(uN.y - o.y + vW.z - o.z, 0.0); var f = flowBack(p - mv * dt / WD).w; f *= exp(-dt * 1.1); f += dt * (smoothstep(1.2, 2.2, F) * smoothstep(0.8, 1.8, sp) * 1.6 + smoothstep(0.10 + 5.0 * worth, 0.45 + 9.0 * worth, into) * smoothstep(0.7, 1.6, sp) * 2.5) * smoothstep(0.01, 0.04, deep);
   // someone jumped in: for a moment the body shoves the water out to all sides. It leaves a hollow, which falls shut, and the ring runs to the shore
-  if (wu.splash.w > 0.0 && wu.splash.z < 0.8) { let F = wu.splash.w; let push = F * smoothstep(0.13, 0.05, wu.splash.z); let a = (p + vec2f(1.0, 0.5)) * WD - wu.splash.xy; let b = (p + vec2f(0.5, 1.0)) * WD - wu.splash.xy; let ra = length(a); let rb = length(b); let hw = 0.30 + 0.10 * F; u += push * a.x / max(ra, 0.05) * smoothstep(0.0, 0.16, ra) * exp(-pow(ra / hw, 4.0)) * 25.0 * dt * wu.rain.z; v += push * b.y / max(rb, 0.05) * smoothstep(0.0, 0.16, rb) * exp(-pow(rb / hw, 4.0)) * 25.0 * dt * wu.rain.z; let r = distance((p + 0.5) * WD, wu.splash.xy); f = airWord(max(airOf(f), vec2f(0.032, 0.019) * min(F, 1.0) * 0.95 * exp(-pow(r / (0.45 + 0.35 * F), 2.0)) * smoothstep(0.5, 0.05, wu.splash.z))); }
+  if (wu.splash.w > 0.0 && wu.splash.z < 0.8) { let F = wu.splash.w; let push = F * smoothstep(0.13, 0.05, wu.splash.z); let a = (p + vec2f(1.0, 0.5)) * WD - wu.splash.xy; let b = (p + vec2f(0.5, 1.0)) * WD - wu.splash.xy; let ra = length(a); let rb = length(b); let hw = 0.30 + 0.10 * F; u += push * a.x / max(ra, 0.05) * smoothstep(0.0, 0.16, ra) * exp(-pow(ra / hw, 4.0)) * 25.0 * dt * wu.rain.z; v += push * b.y / max(rb, 0.05) * smoothstep(0.0, 0.16, rb) * exp(-pow(rb / hw, 4.0)) * 25.0 * dt * wu.rain.z; let r = distance((p + 0.5) * WD, wu.splash.xy); f = max(f, min(F, 1.0) * 0.95 * exp(-pow(r / (0.45 + 0.35 * F), 2.0)) * smoothstep(0.5, 0.05, wu.splash.z)); }
   if (wu.splash.w > 0.0 && wu.splash.z > 0.30 && wu.splash.z < 1.4) { let a = spray(c); u += a - spray(c + ex); v += a - spray(c + ez); }
   /* the current of the map carries it on. In the open the slope of the water drives it too, and that is seen to where the water stands; under rock there is only the current, and the rock holds the rest back */ let go = wsa[k + DRIFT]; var pull = vec2f(dt * select(0.06, 4.0, go.z > 0.5)); if (go.z <= 0.5 && dot(go.xy, go.xy) > 0.0004) { let he = max(me.s, e.s) - max(me.b, e.b); let hs = max(me.s, s.s) - max(me.b, s.b); pull = dt * vec2f(flowPull(go.xy, vec2f(u, vm.y), he), flowPull(go.xy, vec2f(vm.x, v), hs)); } u = mix(u, go.x, pull.x); v = mix(v, go.y, pull.y);
   /* where no water is none goes, whatever pushes it */ if (!e.ok || max(me.s, e.s) - max(me.b, e.b) <= FILM) { u = 0.0; } if (!s.ok || max(me.s, s.s) - max(me.b, s.b) <= FILM) { v = 0.0; }
-  wsb[k + SILT] = stirred(c, me, vm); wsb[k] = vec4f(o.x, clamp(u, -3.2, 3.2), clamp(v, -3.2, 3.2), f); }
+  wsb[k + SILT] = stirred(c, me, mv); wsb[k] = vec4f(o.x, clamp(u, -3.2, 3.2), clamp(v, -3.2, 3.2), clamp(f, 0.0, 1.0)); }
 // How much there is then: what came in less what went out. The depth of a cell (wsa[k + SILT].z) is what is kept, the height of the surface follows from it. Every face passes on one amount, taken from the cell it comes out of and given to the other, and a cell never gives more than it holds: so no water comes from nowhere or is lost, and dry ground is wetted only by what really runs on to it.
 // (Before, a dry cell took on the height of the water beside it, one cell a step: 9.6 m/s, however slowly the water went.)
 // What a cell gives away in one step if its water goes out at these speeds, all faces together, must not be more than all, less the little that its silt may lose by spreading in the same step (SPREAD, four faces): how much of it can go
@@ -186,27 +173,9 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
   // the speeds out of this cell, and out of the four beside it by their other faces (a cell without water has none: shove)
   let go = vec4f(o.y, -n[1].v.x, o.z, -n[3].v.y); let nw = goB(c - ex - ez); let mine = gate(away(go));
   let theirs = vec4f(gate(away(vec4f(n[0].v, -go.x, -goB(c + ex - ez).y))), gate(away(vec4f(n[1].v, -goB(c - ex - ex).x, -nw.y))), gate(away(vec4f(n[2].v, -go.z, -goB(c + ez - ex).x))), gate(away(vec4f(n[3].v, -nw.x, -goB(c - ez - ez).y))));
-  let deep = min(me.s - me.b, m.z); let roof = roofOf(me, m.z); var sum = 0.0; var many = 0.0; var fall = 0.0; var dh = 0.0; var dm = vec2f(0.0); var went = vec4f(0.0);
-  let carried = airOf(o.w);
-  var gas = carried;
-  var injected = 0.0; var sills = vec4f(me.b);
+  let deep = min(me.s - me.b, m.z); let roof = roofOf(me, m.z); var sum = 0.0; var many = 0.0; var fall = 0.0; var dh = 0.0; var dm = vec2f(0.0); var went = vec4f(0.0); var sills = vec4f(me.b);
   for (var i = 0; i < 4; i++) { let b = n[i]; if (!b.ok) { continue; } fall += abs(b.r - me.r); let there = wsb[wvAt(at[i]) + SILT].xyz; let hb = min(b.s - b.b, there.z); if (hb > 0.003) { sum += b.s - b.r; many += 1.0; } let l = max(me.b, b.b); let way = dt / WD * go[i]; let was = dh;
     if (way > 0.0) { let q = way * mine * clamp(min(me.b + deep, roofOf(b, there.z)) - l, 0.0, 2.5); dh -= q; dm -= m.xy * q / max(deep, FILM); } else { let q = -way * theirs[i] * clamp(min(b.b + hb, roof) - l, 0.0, 2.5); dh += q; dm += there.xy * q / max(hb, FILM); } went[i] = was - dh; sills[i] = l;
-    // Use the signed, limited transfer itself, exactly once on either side.
-    if (went[i] > 0.0) {
-      gas -= carried * (went[i] / max(deep, FILM));
-    } else if (went[i] < 0.0) {
-      let upstream = wsb[wvAt(at[i])].w;
-      if (upstream != 0.0) { gas += airOf(upstream) * (-went[i] / max(hb, FILM)); }
-      // The fall in excess of the grade below, or momentum arrested by
-      // rock or a slower front. Only the incoming discharge is charged.
-      let opposite = i ^ 1;
-      let run = select(b.s - me.s, max(me.s - n[opposite].s, 0.0), n[opposite].ok);
-      let stopped = max(-go[i] - max(go[opposite], 0.0), 0.0);
-      let loss = max(b.s - me.s - run, 0.0) + stopped * stopped / 19.62;
-      let excess = max(loss - 0.018, 0.0);
-      injected -= went[i] * min(2.1 * excess * excess / (excess + 0.11), 0.65);
-    }
     let both = min(deep, hb); if (both > FILM) { dm += SPREAD * dt / (WD * WD) * both * (there.xy / hb - m.xy / deep); } }
   // This pull does not flatten the water that a bend piles up on its outer side: that hangs on the speed (v v / R across the stream), which carries far more than the pull takes. Measured with `tale` (flow.rs): 0.9 to 1.0 of what the bent streamlines ask for, and no more with the pull at 0.1
   // springs and seeps keep a stream at its height; a pool only comes slowly to rest. What has run up on land goes back or seeps away: there the rest is nothing
@@ -221,19 +190,7 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
   var lap = vec2f(0.0);
   for (var i = 0; i < 4; i++) { lap += across(at[i], me, n[i], pb, true); }
   let change = signal(me, o.x) - signal(me, me.s - me.r);
-  let planned = wsb[k + HALF_PRESS].zw;
-  wsa[k + PRESS] = vec4f(advancePressure(me, pb, pressure(k, false), lap, change), planned);
-  if (m.z <= FILM || lid || gas.x + gas.y + injected + planned.x + planned.y <= 0.0) { o.w = 0.0; }
-  else {
-    let rise = 0.16 / clamp(m.z, 0.025, 0.22);
-    gas = max(gas, vec2f(0.0)) + vec2f(0.64, 0.36) * injected * sat((m.z - 0.009) * 24.0);
-    gas.x /= 1.0 + dt * (0.85 + rise);
-    gas.y = (gas.y + dt * rise * gas.x) / (1.0 + dt * 3.6);
-    // Exchange with the unresolved inflow, including jets and springs.
-    gas = mix(gas, planned, min(dt * (back + 10.0 * rim), 1.0));
-    gas *= min(1.0, min(0.085, 0.38 * m.z) / max(gas.x + gas.y, 1e-6));
-    o.w = airWord(gas);
-  }
+  wsa[k + PRESS] = vec4f(advancePressure(me, pb, pressure(k, false), lap, change), 0.0, 0.0);
   wsa[k + SILT] = m; wsa[k] = o; /* through its middle goes what can go over both sills: each side counts by the part of the column that stands over the other one */ let part = max(vec4f(me.b + m.z) - sills, vec4f(0.0)) / max(m.z, FILM); wsa[k + PASSED] = vec4f(went.xz, (part.xz * -went.yw + part.yw * went.xz) / max(part.xz + part.yw, vec2f(1e-3))); }
 // what the walker feels of it: height, speed, depth
 // And at the walker's eye, exactly what the picture finds there (waveAt): is there any, how high it stands at rest, how much higher now; and last how much higher than at rest it stands close by, on the mean. How high it is at rest everybody knows for themselves and at once (`over` in plan.rs); this comes some pictures late.

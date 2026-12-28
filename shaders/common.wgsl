@@ -34,7 +34,7 @@ struct Alive { pos: vec3f, kind: u32, size: vec3f, count: u32, color: vec3f, see
 // one soft splat: centre, two half axes (b = 0: a round one facing the eye, radius |a|), its own light, what it throws back of the torch and of `sky` (light falling on it), density, cover (0 only adds light, 1 hides what is behind), lift: how far (m) it may lie behind the surface in front of it and still be seen: for what clings to rock, whose fine relief is not known here
 struct Soft { p: vec3f, a: vec3f, b: vec3f, glow: vec3f, body: vec3f, sky: vec3f, alpha: f32, cover: f32, lift: f32 }
 // one leaf or blade: centre, half width, half length, normal, colour, gloss, how much light comes through it, how open to the sky it is (0..1)
-struct Leaf { p: vec3f, a: vec3f, b: vec3f, n: vec3f, alb: vec3f, rough: f32, thru: f32, open: f32, shape: u32 }
+struct Leaf { p: vec3f, a: vec3f, b: vec3f, n: vec3f, alb: vec3f, rough: f32, thru: f32, open: f32 }
 struct Pane { c: vec4f, x: vec4f, y: vec4f, tint: vec4f }
 // ---- a surface as the light finds it
 struct Mat { albedo: vec3f, rough: f32, metal: f32, wet: f32, glow: vec3f, sss: f32 }
@@ -69,3 +69,10 @@ fn mudBreak(q: vec2f, dry: f32, along: f32, j: f32, foot: f32) -> Broken {
 // The net is long, and the driver copies it to every place that asks: one copy more cost a third of the light pass, even where no mud lies. So there is one asker only, in the scene's own scene_micro. Who wants the net writes his question down before that; the answer is netK_. netOnly_: nothing but the net is wanted (mud that lies on the ground, cover.wgsl)
 var<private> netOn_: bool = false; var<private> netOnly_: bool = false; var<private> netQ_: vec2f; var<private> netD_: vec3f; var<private> netK_: Broken;
 fn netAsk(q: vec2f, dry: f32, along: f32, j: f32) { netOn_ = true; netQ_ = q; netD_ = vec3f(dry, along, j); }
+
+// Optional mineral colour shared with the simple solids of the same seep.
+fn mineralWater(tag: f32) -> vec4f {
+  let k = u32(tag);
+  let rgb = vec3f(vec3u(k, k >> 6u, k >> 12u) & vec3u(63u)) / 63.0;
+  return vec4f(rgb * rgb, f32((k >> 18u) & 7u) / 7.0);
+}

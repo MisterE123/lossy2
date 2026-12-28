@@ -20,7 +20,7 @@ fn relief(q: f32) -> f32 { let b = bed(q); let up = b.hi - q < q - b.lo; let a =
 pub fn fault(p: Vec3) -> (f32, f32) { let (mut o, mut d) = (0.0, 99f32); for k in 0..2 { let f = k as f32; let t = 0.68 + 1.47 * f; let s = p.dot(vec3(t.cos(), 0.24 - 0.44 * f, t.sin())); let c = split(s, 0.0, 88.0 + 47.0 * f, 0.0, 31.0 + f); o += (cp(c.0, 41.0 + f, 7.0).x - 0.5) * (2.6 + 1.6 * f); d = d.min((s - c.1).min(c.2 - s)); } (o, d.max(0.0)) }
 /// height in the pile of rock at p
 pub fn height(p: Vec3) -> f32 { height_at(p, fault(p).0) }
-pub(super) fn height_at(p: Vec3, slip: f32) -> f32 { p.y + 0.07 * p.x - 0.045 * p.z + 4.0 * gn(vec3(p.x * 0.007, 0.0, p.z * 0.007) + 3.5) + 0.10 * gn(p * 0.17) + slip }
+fn height_at(p: Vec3, slip: f32) -> f32 { p.y + 0.07 * p.x - 0.045 * p.z + 4.0 * gn(vec3(p.x * 0.007, 0.0, p.z * 0.007) + 3.5) + 0.10 * gn(p * 0.17) + slip }
 /// everything there is to know about the rock at p
 pub fn strata(p: Vec3) -> Bed { bed(height(p)) }
 /// what the beds and faults add to the distance (scene_macro in the shader)
