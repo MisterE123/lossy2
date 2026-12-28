@@ -208,6 +208,9 @@ An idea to think through, not decided. Some openings may be climbed after all: a
 - Most openings stay out of reach. Those that can be climbed show it by what somebody left: a rusted ladder that begins too high, a rope, cut steps, iron pins.
 - Needs first: climbing by true holds and strength, trees and true plants, two levels loaded at once.
 
+## One system for all animals [engine, feature, realism]
+Caves, sea, shore, jungle, forest and the Night Aquarium share it, as they share the water: the place says who can live there, each kind has its rules, every way of moving is written once. Plan: docs/LIFE.md.
+
 ## Life in the caves [caves, realism, feature]
 True kinds only, each where its food, damp and dark allow it, few and easily missed. Where one is, how it moves and what frightens it follow from place, time and seed; none from a list of set places.
 - Near openings: bats in clusters, their droppings below and stains on the roof, cave crickets on the ceiling, spiders and their egg sacs, harvestmen, moths, salamanders on wet rock.
@@ -219,7 +222,7 @@ True kinds only, each where its food, damp and dark allow it, few and easily mis
 - Bats asleep in winter should be left alone: light and noise wake them, and that costs them. Understated, no lecture.
 - The dead belong to it: a bat under its roost with white mould, a cricket shell, a deer or raccoon that fell down a shaft, whole at the foot of it and scattered by water and gnawers further in. Fresh ones feed beetles and flies.
 - Old bones: heaps on the cone below a pit where animals fell in for thousands of years, bones brown and half in the clay, some washed together at a bend, some under flowstone or grown fast in it. Rarely an animal that no longer lives: a cave bear's hollow where it slept through winters, claw marks on the wall, a peccary skull. In deep caves without openings: none.
-- One generator for everything alive, shared with the Night Aquarium.
+- One system for everything alive in the whole game, see docs/LIFE.md.
 
 ## True trees [open levels, realism, feature]
 Grown by rule from seed, kind, age, light and wind: trunk, bark, branches, roots over rock at the lip of a sinkhole, fallen trunks and branches on the cone below. The same generator as for ferns and moss; far trees merge into fewer, larger splats. First ones at sinkholes, then the forest and the jungle behind the shore.
