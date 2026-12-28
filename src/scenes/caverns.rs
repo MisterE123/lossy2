@@ -65,12 +65,15 @@ impl Field {
         for grown in [false, true] { if grown { if let (true, Some(q)) = (d.abs() < 0.5, m) { let v = macro_of(q, w, amp); d += v; mac = Some(v); based = true; } } for &i in if grown { &near[split..] } else { &near[..split] } { let b = &self.bx[i as usize]; let bd = (b.lo - w).max(w - b.hi).max(Vec3::ZERO); if bd.max_element() > 1.5 { continue; } let bd = bd.length(); if bd > 0.0 && (b.op == 0 && bd > d + 0.35 || b.op == 1 && 0.35 - bd < d || b.op == 2) { continue; } /* what the engine leaves out */ if b.op == 0 && d + b.thick < 0.0 { /* deeper in the rock than this body is thick: it changes nothing */ continue; } if not(i as usize) { continue; }
             let p = &self.ps[i as usize]; let mut e = crate::sdf::prim(p, w); amp = mixed(amp, p, d, e); let mut keep = false; if let Some(v) = mac { if shaped(p) { keep = true; e += if p.op == 0 { v } else { -v }; } } match p.op { 0 => { if e < d { m = Some(p); based = keep; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = Some(p); based = keep; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = Some(p); } } } }
         (match m { Some(q) if d.abs() < 0.5 && !based => d + macro_of(q, w, amp), _ => d }, m) }
-    fn cast(&self, o: Vec3, dir: Vec3, max: f32) -> Option<Vec3> { let mut t = 0.0; for _ in 0..140 { let p = o + dir * t; let d = self.d(p); if d < 0.004 { return if t > 0.01 && p.cmpge(self.lo).all() && p.cmple(self.hi).all() { Some(p) } else { None }; } t += (d * 0.75).clamp(0.004, 0.8); if t > max { return None; } } None }
+    fn cast(&self, o: Vec3, dir: Vec3, max: f32) -> Option<Vec3> { self.cast_from(o, dir, max, self.d(o)) }
+    // Often we have just asked whether the starting point is in the rock. The first step is known already.
+    fn cast_from(&self, o: Vec3, dir: Vec3, max: f32, d0: f32) -> Option<Vec3> { let mut t = 0.0; for k in 0..140 { let p = o + dir * t; let d = if k == 0 && p.to_array().map(f32::to_bits) == o.to_array().map(f32::to_bits) { d0 } else { self.d(p) }; if d < 0.004 { return if t > 0.01 && p.cmpge(self.lo).all() && p.cmple(self.hi).all() { Some(p) } else { None }; } t += (d * 0.75).clamp(0.004, 0.8); if t > max { return None; } } None }
     fn n(&self, p: Vec3) -> Vec3 { let e = 0.06; vec3(self.d(p + Vec3::X * e) - self.d(p - Vec3::X * e), self.d(p + Vec3::Y * e) - self.d(p - Vec3::Y * e), self.d(p + Vec3::Z * e) - self.d(p - Vec3::Z * e)).normalize_or(Vec3::Y) }
     /// straight down on to the ground. Close to it the way that is left is told by how fast it came nearer, which takes half as many looks as to creep up to it
     fn floor(&self, p: Vec3) -> Option<Vec3> { self.floor_from(p, self.d(p)) }
     /// the same, with the distance at p known already
     fn floor_from(&self, p: Vec3, d0: f32) -> Option<Vec3> { let mut t = 0.0; let mut was: Option<(f32, f32)> = None; for k in 0..140 { let q = p - Vec3::Y * t; let d = if k == 0 { d0 } else { self.d(q) }; if d < 0.004 { return if t > 0.01 && q.cmpge(self.lo).all() && q.cmple(self.hi).all() { Some(if d < -0.004 { /* a little too deep: back to where the ground was crossed */ let (a, b) = was.unwrap_or((t, 0.004)); q + Vec3::Y * ((t - a) * -d / (b - d).max(1e-4)) } else { q }) } else { None }; } let step = match was { Some((a, b)) if d < 0.12 && b > d => { let k = ((b - d) / (t - a)).clamp(0.4, 1.0); d / k * 0.98 } _ => d * 0.75 }; was = Some((t, d)); t += step.clamp(0.004, 0.8); if t > 30.0 { return None; } } None } fn roof(&self, p: Vec3) -> Option<Vec3> { self.cast(p, Vec3::Y, 40.0) }
+    fn roof_from(&self, p: Vec3, d0: f32) -> Option<Vec3> { self.cast_from(p, Vec3::Y, 40.0, d0) }
 }
 
 struct Feat { key: u32, what: What, body: Plan, heaps: Vec<Heap>, lo: Vec3, hi: Vec3 }
@@ -153,6 +156,8 @@ impl Scene for Caverns {
     fn chart(&self, seed: u32, half: f32, new: bool) -> String { if new { chart_net(seed, half) } else { chart(seed, half) } }
     fn finds_at(&self, seed: u32, i: usize) -> Option<Vec<(String, String, Vec3, f32, f32)>> { survey_at(seed, i) }
     fn finds(&self, seed: u32, half: f32, only: Option<&str>, say: &mut dyn FnMut(String)) -> Vec<(String, Vec3, f32, f32)> { survey(seed, half, only, say).into_iter().map(|(n, q)| (format!("{n}: {}", q.note), q.eye, q.yaw, q.pitch)).collect() }
+    /// the map of the regions one may come to next: each takes a second or more, and used to be begun only when a plan stood waiting for it
+    fn soon(&self, seed: u32, a: &Aabb) { if seed & GAME == 0 { return; } let b = a.grow(4.0 + 135.0 + 90.0); let mid = (a.lo + a.hi) * 0.5; let f = |v: f32| (v / REG).floor() as i32; let mut v = vec![]; for z in f(b.lo.z)..=f(b.hi.z) { for x in f(b.lo.x)..=f(b.hi.x) { v.push((x, z)); } } v.sort_by_key(|q| flat(vec3((q.0 as f32 + 0.5) * REG, 0.0, (q.1 as f32 + 0.5) * REG) - mid).length() as i32); for q in v { net_feats(seed, q.0, q.1); } }
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { LAST.store(seed, std::sync::atomic::Ordering::Relaxed);
         let t0 = std::time::Instant::now(); if seed & GAME != 0 { /* the regions round here at once */ let b = a.grow(4.0 + 135.0); let f = |v: f32| (v / REG).floor() as i32; let mut v = vec![]; for z in f(b.lo.z)..=f(b.hi.z) { for x in f(b.lo.x)..=f(b.hi.x) { v.push((x, z)); } } many(v.len(), &|i| { let t = std::time::Instant::now(); net_feats(seed, v[i].0, v[i].1); if std::env::var("PROF").is_ok() { eprintln!("PROF region {:?} {:.2?}", v[i], t.elapsed()); } }); } let fs = feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }); let t1 = t0.elapsed(); if seed & GAME != 0 { ahead(seed, &fs, a); } if std::env::var("PROF").is_ok() { eprintln!("PROF {} feats: map {:.1?}, dress {:.1?}", fs.len(), t1, t0.elapsed() - t1); }
         let mut raw: Vec<Drip> = vec![]; /* the small pools of the dressing */ let mut small: Vec<usize> = vec![]; let mut sets: Vec<crate::plan::Set> = vec![]; for f in feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }) { out.prims.extend(laid(seed, &f).iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let d = dressed(seed, &f); out.pour(&f.body); out.prims.extend(d.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let k = out.waters.len(); out.pour(&d); small.extend(k..out.waters.len()); sets.extend(d.sets.iter().cloned()); raw.extend(d.drips.iter().copied()); out.alive.extend(d.alive.iter().cloned()); out.tufts.extend(d.tufts.iter().cloned()); let has = |p: Vec3| a.grow(1.0).has(p); out.sounds.extend(d.sounds.iter().filter(|s| has(s.pos)).cloned()); out.notes.extend(d.notes.iter().filter(|s| has(s.pos)).cloned()); }
@@ -162,6 +167,44 @@ impl Scene for Caverns {
         /* a lamp of the show cave that burns: its glass glows */ for p in out.prims.iter_mut().filter(|p| p.mat == LENS && p.par.w as i32 & 1 == 1) { if is_lit(seed, p.seed) { p.par.y = 1.0; } } if seed & GAME != 0 { turn_gels(seed, out); let t = std::time::Instant::now(); let n = raw.len(); drops_in(raw, a, out); if std::env::var("PROF").is_ok() { eprintln!("PROF drops: {} of {n} leaks, {:.1?}", out.drips.len(), t.elapsed()); } }
     }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { find_views(seed) }
+}
+
+#[cfg(test)] mod same_tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn hash64(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)) }
+    const PLACES: [Vec3; 7] = [vec3(9.2, 9.3, -2.2), vec3(104.89, 6.12, 391.85), vec3(-91.6, 14.2, 35.7), vec3(82.3, 21.3, -570.8), vec3(283.09, 41.45, 176.19), vec3(-842.15, -6.36, 645.54), vec3(378.49, 8.87, -1516.64)];
+    fn at(p: Vec3) -> Plan { crate::trace::plan(&*crate::scenes::get("caves").unwrap(), 7, &Aabb::around(p, vec3(26.0, 40.0, 26.0))) }
+
+    #[test] fn same() { if std::env::var("SAME").is_err() { return; }
+        let mut maps = vec![];
+        for seed in [7, 18, 3] { for j in -1..=1 { for i in -1..=1 {
+            let n = net(seed | GAME, i, j);
+            let h = hash64(format!("{n:?}").as_bytes());
+            println!("net {seed} {i} {j} {h:#018x}"); maps.push(h);
+        } } }
+        let solids = PLACES.map(|p| {
+            let plan = at(p);
+            let h = hash64(bytemuck::cast_slice(&plan.prims));
+            println!("solids {p} {h:#018x}"); h
+        });
+        // For work that must change nothing: SAME=file writes the numbers down when there is no such file yet, and holds them against it when there is.
+        let all = maps.iter().chain(&solids).map(|h| format!("{h:#018x}\n")).collect::<String>();
+        if let Ok(f) = std::env::var("SAME") { match std::fs::read_to_string(&f) { Ok(was) => assert_eq!(was, all), Err(_) => std::fs::write(&f, all).unwrap() } }
+    }
+
+    // Run each by itself in a fresh process. The map is kept once it has been asked for.
+    #[test] #[ignore] fn regions() {
+        let mut time = std::time::Duration::ZERO;
+        for j in -1..=1 { for i in -1..=1 {
+            let t = Instant::now(); let n = net(7 | GAME, i, j); let map = t.elapsed(); time += map;
+            let t = Instant::now(); let f = net_feats(7 | GAME, i, j);
+            println!("region {i} {j} net {map:.3?} ({} runs), features {:.3?} ({})", n.runs.len(), t.elapsed(), f.len());
+        } }
+        println!("net per region {:.3?}", time / 9);
+    }
+    #[test] #[ignore] fn cold() { let t = Instant::now(); let plan = at(PLACES[0]); println!("cold plan {:.4?} ({} solids)", t.elapsed(), plan.prims.len()); }
 }
 
 #[cfg(test)] mod tests { use super::*;
