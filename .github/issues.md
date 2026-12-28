@@ -170,6 +170,14 @@ Comes after the local network and uses the same messages. Nobody runs, pays for 
 - Where neither works (some mobile and shared connections), say plainly why, and point to the other two ways: open a port by hand, or a private network of one's own between the two computers, over which the game for one local network runs as it is.
 - Late or lost messages: each moves without waiting; the other is drawn a little behind and smoothly; the host decides about doors, boats and floods.
 
+## A headset on the PC [vr, engine, speed, feature]
+Fits the game as few others: dark, close, a lamp on the head, hands that look for holds. Not possible at today's speed.
+- Today one picture of about 0.5 to 1.4 million pixels takes 15 to 40 ms in dense places. A headset wants two pictures, together some 5 to 9 million, in 11 ms, or in 22 ms with every second one made up by the headset.
+- What helps: full detail only where the eye looks; what is outside the lamp's cone is black and nearly free; both eyes share pieces, shadows, water and most of what the exact search found.
+- A first trial needs no headset: draw two eyes, sharp only in the middle, and read the milliseconds.
+- Then OpenXR beside wgpu (Vulkan), the body following head and hands, a way to move that does not make one sick, menu and text in the room.
+- Order: speed first, then the body, then this.
+
 ## Rock can be climbed without an end [movement]
 Holding the jump key climbs any wall. Climbing should need a hold and a surface that is not too slick.
 
