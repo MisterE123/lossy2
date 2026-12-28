@@ -8,15 +8,6 @@ Seen in BB at 116.42,28.31,56.91 5.858 -0.062 (the bottom of a shaft with daylig
 
 What it should be: a skylight falls steeply and dims fast with depth; ferns stand up as rosettes, then liverwort and moss, then algae, then bare rock, in rings that follow the light; a cone of fallen soil, leaves, branches and stones under the opening. The opening stays out of reach: there is no way out.
 
-## True plants: ferns, soft moss, liverwort, lichen [caves, realism, feature]
-Every plant is a true kind, grown by rule from its own number, and stands where its light, water and rock are.
-- Ferns: wood fern on soil, bladder fern from ledges, maidenhair spleenwort in cracks of the wall, walking fern on mossy blocks. Leaflets with teeth, fronds that arch and hang.
-- Moss is soft: cushions and carpets of single shoots a few millimetres to centimetres high, bright tips over dark depth, light through the edges, drops in it, flattened and slowly rising where somebody stepped. Not a green colour on stone.
-- Liverwort: flat, forked, shining lobes on dripping rock.
-- Lichen: thin crusts and small leaves on dry, bright rock near the lip only: grey, ochre, sulphur yellow, with rims, cracks and old rings that grow into each other. None in the dark, none where it is always wet.
-- Lamp plants: in show caves green algae, moss and small ferns grow round lamps that burned for years, dying off now that the lights are out.
-- Later the same generator serves the open levels (High Meadow, More Forest Than Fits, the weeds of the car parks).
-
 ## Daylight halls are slow while they load [caves, speed]
 A hall under a sinkhole runs at about ten pictures a second until its detail has come.
 
@@ -142,7 +133,6 @@ For everything built from now on that changes the world: state with keys, kept a
 ## A main menu, and a way to choose the seed [menu, feature]
 For version BC. Today every world is seed 7.
 - Go on: where one was last. New world: level, seed (a number or a word, or left to chance), survival or creative. Worlds: those one has been in. Settings, credits, leave.
-- Picture: presets low, medium, high; pictures a second to aim for; least sharpness; reach of fine detail; memory on the card; shadows; angle of view; full screen. Only what truly does something, with what it costs. A card that is too small for a preset gets the next lower one instead of an error.
 - The seed can be read and copied at any time, so that somebody else can walk the same cave.
 
 ## Ask to be brought to the partner [multiplayer, feature]
