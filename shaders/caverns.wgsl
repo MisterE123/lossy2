@@ -362,7 +362,9 @@ fn tillTone(m0: Mat, p: vec3f, h: Hit) -> Mat { var m = m0; let stone = h.tag.y 
 // Where the ice of a glacier ends against the rock its edge is thin, ragged and laps over it; the rock beside it is wet
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
   var h = h0; var damp = 0.0; if (winL_ < 4u && mixI_ > 0.01 && mixI_ < 0.99 && isRock(h0.mat) && h0.mat != 26u && h0.mat != 16u) { let t = mixI_; let k = t + 4.0 * t * (1.0 - t) * (1.5 * gn(p * 0.9 + 5.0) + 0.9 * gn(p * 3.1) + 0.40 * gn(p * 11.0) + 0.15 * gn(p * 45.0)); if (k > 0.5) { if (h.mat != 27u) { h.mat = 27u; h.tag = vec2f(0.0); } } else { if (h.mat == 27u) { h.mat = 1u; h.tag = vec2f(0.0); } damp = smoothstep(0.10, 0.48, k); } }
-  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, h0); } if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
+  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, h0); }
+  //CAST if (seaHere()) { m = tide(m, p, n, isRock(h.mat) || h.mat == 20u || h.mat == 5u, h.mat == 4u); }
+  if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
 }
 fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   if (h.mat == 29u) { var g = rockOf(5u, p, n, ng, h, c); let k = smoothstep(0.98, 0.55, length(h.lp / h.dim) + 0.22 * gn(p * 0.9) + 0.12 * gn(p * 4.0)); let gr = 0.5 + 0.6 * gn(p * 11.0) + 0.5 * gn(p * 60.0); let soil = k * smoothstep(0.45, 0.8, n.y + 0.3 * gn(p * 1.7)); g.albedo = mix(g.albedo, vec3f(0.085, 0.062, 0.042) * (1.0 + 0.6 * gn(p * 23.0) + 0.5 * gn(p * 90.0)), soil * 0.85); let on = k * smoothstep(0.15, 0.65, n.y + 0.35 * gn(p * 2.3) + 0.2 * gn(p * 9.0)); g.albedo = mix(g.albedo, mix(vec3f(0.030, 0.050, 0.014), vec3f(0.105, 0.140, 0.036), sat(gr)), on * 0.92); g.rough = mix(g.rough, 0.95, on); return g; }
