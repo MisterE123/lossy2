@@ -33,7 +33,7 @@ fn flowSteady(go: vec2f, h: f32) -> vec2f { let c = 9.8 * 0.0016 / pow(max(h, FI
   var a = wsa[k]; var m = wsa[k + SILT]; let other = !known || r.y < 0.5 || old.w < 0.5 || abs(bed - old.x) > 0.3 || abs(r.x - old.y) > 0.3;
   let o = land(r.x, bed, r.y); var full = select(0.0, max(r.x + o - bed, 0.0), r.y > 0.5); if (on.z > 0.5) { full = min(full, room); }
   if (other) { a = vec4f(o, select(vec2f(0.0), flowSteady(on.xy, full), full > FILM && on.z < 0.5), 0.0); m = vec4f(0.0, 0.0, full, kind + 0.99); } else if (on.z > 0.5 || !same) { /* under rock it is always full, up to the roof */ a.x = o; m = vec4f(m.xy, full, kind + fract(m.w)); } else { /* the surface stays where it is, though the ground was found some millimetres higher or lower */ a.x -= r.x - old.y; if (m.z > FILM) { m.z = max(m.z + old.x - bed, 0.0); } m.w = kind + fract(m.w); }
-  wsa[k] = a; wsa[k + SILT] = m; if (other) { wsa[k + PASSED] = vec4f(0.0); } wbd[k] = vec4f(bed, r.x, wvKey(c), r.y); }
+  wsa[k] = a; wsa[k + SILT] = m; if (other || !same) { wsa[k + PRESS] = vec4f(0.0); wsb[k + HALF_PRESS] = vec4f(0.0); } if (other) { wsa[k + PASSED] = vec4f(0.0); } wbd[k] = vec4f(bed, r.x, wvKey(c), r.y); }
 // one cell: height of its surface, its ground, its rest, is there water of any kind, how far under its rest it is dry, how the water goes at its two far faces
 struct Pot { s: f32, b: f32, r: f32, ok: bool, dry: f32, v: vec2f }
 fn potOf(b: vec4f, a: vec4f) -> Pot { if (b.w < 0.5) { return Pot(0.0, 0.0, 0.0, false, 0.0, vec2f(0.0)); } return Pot(b.y + a.x, b.x, b.y, true, land(b.y, b.x, b.w), a.yz); }
@@ -89,11 +89,68 @@ fn numbers(k: i32, plane: u32) -> vec4f { if (k < 0) { return vec4f(0.0); } retu
 fn flowPull(go: vec2f, off: vec2f, h: f32) -> f32 { return min(0.5, 9.8 * 0.0016 * dot(go, go) / (pow(max(h, FILM), 1.333) * max(length(go - off), 0.001))); }
 // The most by which the heights of two cells beside each other count (m). Over a lip water falls free, and no more than the edge of it pulls on what is above: 5 cm. But where both stand over the sill they are one water, and the whole difference presses, as far as the lower one reaches. (With 5 cm there too a notch at the foot of a lip, into which films fall from three sides, stayed a metre lower than the pool before it.)
 fn flowHeld(a: Pot, b: Pot) -> f32 { return max(0.05, min(a.s, b.s) - max(a.b, b.b)); }
+// A wave only moves the top of a deep column. Its pressure gradient, averaged
+// over the column, is the hydrostatic one times tanh(kh)/(kh). Approximate
+// that factor by a constant plus two terms w/(1 + (kh/f)^2). The first pole
+// of tanh gives f = pi/2 and w = 8/pi^2. The second represents the tail,
+// leaving about half a cell of water moving at the shortest grid scales.
+// The weights sum to one at k = 0. Use the same 2.5 m as the flux in heave.
+//
+// Instead of solving two Helmholtz equations each step, let their pressures
+// travel across the grid. In half-step and cell units each satisfies
+// p'' = speed * laplacian(p) + spring * (eta - p) + damp * (eta' - p').
+// The derivative of eta matters: lagging pressure alone pumps waves up.
+// Advance once in shove and once in heave. Each reads its own previous value
+// and only the other time slice at neighbours. The largest squared frequency
+// is speed * (8 + z) <= 3, below the leapfrog limit 4 - 2*damp.
+const PRESS = 262144u;
+const HALF_PRESS = 131072u;
+fn column(a: Pot) -> f32 { return clamp(a.r - a.b, 0.0, 2.5); }
+// Linear waves about the planned level. Leave the slope of the stream and
+// the excess head of bores hydrostatic. Limit the linear part by both
+// relative amplitude and grid-scale steepness, |eta| / min(h, dx) <= 0.15.
+fn signal(a: Pot, x: f32) -> f32 { let limit = 0.15 * min(column(a), WD); return clamp(x, -limit, limit); }
+fn sharedDepth(a: Pot, b: Pot) -> f32 { return min(min(a.r, b.r) - max(a.b, b.b), 2.5); }
+fn pressure(k: u32, midStep: bool) -> vec2f {
+  if (midStep) { return wsb[k + HALF_PRESS].xy; }
+  return wsa[k + PRESS].xy;
+}
+fn across(c: vec2i, a: Pot, b: Pot, p: vec2f, midStep: bool) -> vec2f {
+  if (!b.ok || sharedDepth(a, b) <= FILM) { return vec2f(0.0); }
+  return pressure(wvAt(c), midStep) - p;
+}
+fn advancePressure(a: Pot, p: vec2f, old: vec2f, lap: vec2f, change: f32) -> vec2f {
+  let h = column(a);
+  if (h <= FILM) { return vec2f(0.0); }
+  let r = WD / max(h, WD);
+  let freq = vec2f(1.54 * r, 4.5 * r + 0.108);
+  let z = freq * freq;
+  let speed = min(vec2f(0.35), 3.0 / (8.0 + z));
+  let spring = speed * z;
+  let damp = 0.18 * sqrt(spring);
+  return p + (1.0 - damp) * (p - old) + spring * (signal(a, a.s - a.r) + 0.5 * change - p)
+           + speed * lap + damp * change;
+}
+fn waveHead(a: Pot, b: Pot, diff: vec2f) -> f32 {
+  let h = sharedDepth(a, b);
+  var head = max(b.s, b.b) - max(a.s, a.b);
+  if (h > FILM) {
+    let w = max(1.0 - 0.55 * WD / h, 0.0);
+    let delta = signal(b, b.s - b.r) - signal(a, a.s - a.r);
+    head += dot(vec2f(min(w, 0.82), max(w - 0.82, 0.0)), diff - delta);
+  }
+  return clamp(head, -flowHeld(a, b), flowHeld(a, b));
+}
 // how fast it goes: handed on, pulled down the slope, held back by the ground, pushed by legs
-@compute @workgroup_size(8, 8) fn shove(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let me = flowA(c); if (!me.ok) { wsb[k] = vec4f(0.0); wsb[k + SILT] = vec4f(0.0); return; } homeIs(c, me); let o = wsa[k]; let dt = wu.at.y; let G = 9.8 * dt / WD; let ex = vec2i(1, 0); let ez = vec2i(0, 1); let e = flowA(c + ex); let s = flowA(c + ez); let p = vec2f(c); var u = 0.0; var v = 0.0; let kn = whose(c - ez); let kw = whose(c - ex); let vW = numbers(kn, 0u); let uN = numbers(kw, 0u); let P = wsa[k + PASSED]; let deep_ = wsa[k + SILT].z; let Pn = numbers(kn, PASSED); let Pw = numbers(kw, PASSED); /* dry ground beside water counts with its own height */ let top = max(me.s, me.b);
+@compute @workgroup_size(8, 8) fn shove(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let me = flowA(c); if (!me.ok) { wsb[k] = vec4f(0.0); wsb[k + SILT] = vec4f(0.0); return; } homeIs(c, me); let o = wsa[k]; let dt = wu.at.y; let G = 9.8 * dt / WD; let ex = vec2i(1, 0); let ez = vec2i(0, 1); let e = flowA(c + ex); let s = flowA(c + ez); let p = vec2f(c); var u = 0.0; var v = 0.0; let bn = bedOf(c - ez); let bw = bedOf(c - ex); let kn = select(-1, i32(wvAt(c - ez)), bn.w > 0.5); let kw = select(-1, i32(wvAt(c - ex)), bw.w > 0.5); let vW = numbers(kn, 0u); let uN = numbers(kw, 0u); let P = wsa[k + PASSED]; let deep_ = wsa[k + SILT].z; let Pn = numbers(kn, PASSED); let Pw = numbers(kw, PASSED); 
+  let pa = pressure(k, false);
+  let de = across(c + ex, me, e, pa, false);
+  let ds = across(c + ez, me, s, pa, false);
+  let lap = de + across(c - ex, me, potOf(bw, uN), pa, false) + ds + across(c - ez, me, potOf(bn, vW), pa, false);
+  wsb[k + HALF_PRESS] = vec4f(advancePressure(me, pa, pressure(k, true), lap, 0.0), 0.0, 0.0);
   let vm = vec2f(o.y + uN.y, o.z + vW.z) * 0.5; let vs = length(vm); let worth = min(vs * vs / 19.6, 0.13) * smoothstep(0.25, 0.70, vs) * smoothstep(0.05, 0.25, me.s - me.b) * 0.6; var pe = 0.0; var ps = 0.0; if (worth > 0.0003) { let q = (p + 0.5) * WD; let kk = smoothstep(0.55, 1.35, vs); let t = wu.at.z; let p0 = stir(q, vm, kk, t); pe = worth * (stir(q + vec2f(WD, 0.0), vm, kk, t) - p0); ps = worth * (stir(q + vec2f(0.0, WD), vm, kk, t) - p0); }
-  if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > FILM) { let kc = whose(c + ex - ez); let Pe = wsa[wvAt(c + ex) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, e, wsa[wvAt(c + ex) + SILT].z); let vv = 0.25 * (o.z + e.v.y + vW.z + numbers(kc, 0u).z); u = handed(o.y, f.x, vec4f(P.z, -Pe.z, 0.5 * (f.y * Pn.y + f.z * Pc.y), -0.5 * (f.y * P.y + f.z * Pe.y)), vec4f(uN.y, e.v.x, vW.y, s.v.x)) - G * (clamp(max(e.s, e.b) - top, -flowHeld(me, e), flowHeld(me, e)) + pe); let q = (p + vec2f(1.0, 0.5)) * WD; u = mix(u * flowDrag(length(vec2f(u, vv)), h), wu.bvel.x, flowLegs(q)); } }
-  if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > FILM) { let kc = whose(c + ez - ex); let Ps = wsa[wvAt(c + ez) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, s, wsa[wvAt(c + ez) + SILT].z); let vv = 0.25 * (o.y + s.v.x + uN.y + numbers(kc, 0u).y); v = handed(o.z, f.x, vec4f(P.w, -Ps.w, 0.5 * (f.y * Pw.x + f.z * Pc.x), -0.5 * (f.y * P.x + f.z * Ps.x)), vec4f(vW.z, s.v.y, uN.z, e.v.y)) - G * (clamp(max(s.s, s.b) - top, -flowHeld(me, s), flowHeld(me, s)) + ps); let q = (p + vec2f(0.5, 1.0)) * WD; v = mix(v * flowDrag(length(vec2f(vv, v)), h), wu.bvel.z, flowLegs(q)); } }
+  if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > FILM) { let kc = whose(c + ex - ez); let Pe = wsa[wvAt(c + ex) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, e, wsa[wvAt(c + ex) + SILT].z); let vv = 0.25 * (o.z + e.v.y + vW.z + numbers(kc, 0u).z); u = handed(o.y, f.x, vec4f(P.z, -Pe.z, 0.5 * (f.y * Pn.y + f.z * Pc.y), -0.5 * (f.y * P.y + f.z * Pe.y)), vec4f(uN.y, e.v.x, vW.y, s.v.x)) - G * (waveHead(me, e, de) + pe); let q = (p + vec2f(1.0, 0.5)) * WD; u = mix(u * flowDrag(length(vec2f(u, vv)), h), wu.bvel.x, flowLegs(q)); } }
+  if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > FILM) { let kc = whose(c + ez - ex); let Ps = wsa[wvAt(c + ez) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, s, wsa[wvAt(c + ez) + SILT].z); let vv = 0.25 * (o.y + s.v.x + uN.y + numbers(kc, 0u).y); v = handed(o.z, f.x, vec4f(P.w, -Ps.w, 0.5 * (f.y * Pw.x + f.z * Pc.x), -0.5 * (f.y * P.x + f.z * Ps.x)), vec4f(vW.z, s.v.y, uN.z, e.v.y)) - G * (waveHead(me, s, ds) + ps); let q = (p + vec2f(0.5, 1.0)) * WD; v = mix(v * flowDrag(length(vec2f(vv, v)), h), wu.bvel.z, flowLegs(q)); } }
   // froth: where it falls over itself, faster than its own waves can run, or is thrown together
   let mv = vec2f(o.y + uN.y, o.z + vW.z) * 0.5; let deep = max(me.s - me.b, 0.0); let sp = length(mv); let F = sp / sqrt(9.8 * max(deep, 0.01)); let into = max(uN.y - o.y + vW.z - o.z, 0.0); var f = flowBack(p - mv * dt / WD).w; f *= exp(-dt * 1.1); f += dt * (smoothstep(1.2, 2.2, F) * smoothstep(0.8, 1.8, sp) * 1.6 + smoothstep(0.10 + 5.0 * worth, 0.45 + 9.0 * worth, into) * smoothstep(0.7, 1.6, sp) * 2.5) * smoothstep(0.01, 0.04, deep);
   // someone jumped in: for a moment the body shoves the water out to all sides. It leaves a hollow, which falls shut, and the ring runs to the shore
@@ -129,6 +186,11 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
   // no more than 40 cm over its rest (a guard, not a law: no wave of a walker comes near it); what is cut off takes its silt along
   let top = max(me.r + 0.4 - me.b, 0.0); if (m.z > top) { m = vec4f(m.xy * top / m.z, top, m.w); }
   if (m.z > FILM) { o.x = select(me.b + m.z - me.r, 0.0, lid); } else { /* what clings to dry rock does not flow. For the eye the surface goes on into the rock at the height of the water beside it, without a step */ if (many > 0.0) { o.x = mix(o.x, sum / many, 0.5); } else { o.x *= 0.98; } o.x = min(o.x, me.b - me.r - 0.003); }
+  let pb = pressure(k, true);
+  var lap = vec2f(0.0);
+  for (var i = 0; i < 4; i++) { lap += across(at[i], me, n[i], pb, true); }
+  let change = signal(me, o.x) - signal(me, me.s - me.r);
+  wsa[k + PRESS] = vec4f(advancePressure(me, pb, pressure(k, false), lap, change), 0.0, 0.0);
   wsa[k + SILT] = m; wsa[k] = o; /* through its middle goes what can go over both sills: each side counts by the part of the column that stands over the other one */ let part = max(vec4f(me.b + m.z) - sills, vec4f(0.0)) / max(m.z, FILM); wsa[k + PASSED] = vec4f(went.xz, (part.xz * -went.yw + part.yw * went.xz) / max(part.xz + part.yw, vec2f(1e-3))); }
 // what the walker feels of it: height, speed, depth
 // And at the walker's eye, exactly what the picture finds there (waveAt): is there any, how high it stands at rest, how much higher now; and last how much higher than at rest it stands close by, on the mean. How high it is at rest everybody knows for themselves and at once (`over` in plan.rs); this comes some pictures late.
