@@ -14,11 +14,7 @@ const ROPE: u32 = 11; const IRON: u32 = 12; const WAX: u32 = 13; const WOOD: u32
 const L_SKIN: u32 = 1; const L_FILL: u32 = 4; const L_DUG: u32 = 5; const L_GROWN: u32 = 6; const L_THING: u32 = 7; const L_MARK: u32 = 8; // from 4 on, solids are set on the finished rock
 
 // ---- the shader's noise, bit for bit, so that things can be set on the surface as it will really be
-fn gn(p: Vec3) -> f32 {
-    let i = p.floor(); let f = p - i; let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); let k = |v: f32, m: u32| (v as i32 as u32).wrapping_mul(m); let (mx, my, mz) = (0x27d4eb2du32, 0x165667b1u32, 0x9e3779b1u32); let a = [k(i.x, mx), k(i.y, my), k(i.z, mz)]; let b = [a[0].wrapping_add(mx), a[1].wrapping_add(my), a[2].wrapping_add(mz)];
-    let c = |x: usize, y: usize, z: usize| { let mut h = [a[0], b[0]][x] ^ [a[1], b[1]][y] ^ [a[2], b[2]][z]; h = (h ^ (h >> 15)).wrapping_mul(0x2c1b3c6d); h ^= h >> 13; (vec3((h & 1023) as f32, (h >> 10 & 1023) as f32, (h >> 20 & 1023) as f32) * (2.0 / 1023.0) - 1.0).dot(f - vec3(x as f32, y as f32, z as f32)) };
-    let l = |a: f32, b: f32, t: f32| a + (b - a) * t; let x = |y: usize, z: usize| l(c(0, y, z), c(1, y, z), u.x); 1.35 * l(l(x(0, 0), x(1, 0), u.y), l(x(0, 1), x(1, 1), u.y), u.z)
-}
+use crate::sdf::gn;
 fn rot3(p: Vec3) -> Vec3 { vec3(0.8 * p.y + 0.6 * p.z, -0.8 * p.x + 0.36 * p.y - 0.48 * p.z, -0.6 * p.x - 0.48 * p.y + 0.64 * p.z) }
 fn fbm(p0: Vec3, oct: i32) -> f32 { let (mut p, mut a, mut s) = (p0, 0.5, 0.0); for _ in 0..oct { s += a * gn(p); p = rot3(p) * 2.03 + vec3(17.1, 3.7, 9.2); a *= 0.5; } s }
 /// height of the old water table: the whole cave drapes over it
@@ -35,8 +31,8 @@ const FAR: usize = 350;
 /// bodies near a place, for casting rays at: sorted into cells of two metres
 use glam::{IVec3, ivec3};
 /// what must be known of a solid before one asks it: `thick` is how deep a point can lie in it at most, and its fillet
-#[derive(Clone, Copy)] struct Brief { lo: Vec3, thick: f32, hi: Vec3, op: u8, grown: bool }
-fn brief(p: &Prim) -> Brief { let thick = match p.kind { 1 if p.par.z < -9.0 => (-p.par.z - 10.0) * 0.4, 1 => p.size.max_element() + 0.3 + 2.4 * p.par.z.max(0.0), _ => 1e9 } + p.blend.max(0.0) + if shaped(p) { 2.0 } else { 0.0 }; Brief { lo: p.lo, thick, hi: p.hi, op: p.op as u8, grown: p.layer >= L_FILL } }
+#[derive(Clone, Copy)] struct Brief { lo: Vec3, thick: f32, hi: Vec3, op: u8, grown: bool, cut: u32 }
+fn brief(p: &Prim) -> Brief { let thick = match p.kind { 1 if p.par.z < -9.0 => (-p.par.z - 10.0) * 0.4, 1 => p.size.max_element() + 0.3 + 2.4 * p.par.z.max(0.0), _ => 1e9 } + p.blend.max(0.0) + if shaped(p) { 2.0 } else { 0.0 }; Brief { lo: p.lo, thick, hi: p.hi, op: p.op as u8, cut: u32::MAX, grown: p.layer >= L_FILL } }
 /// what can be seen from the middle of a plan, before anything grown stands in it
 struct Sight { f: Field, eyes: Vec<Vec3>, a: Aabb }
 impl Sight {
@@ -46,15 +42,20 @@ impl Sight {
     fn sees(&self, s: &crate::plan::Set) -> bool { let (mut lo, mut hi) = (s.pos - 0.3 * s.scale, s.pos + 0.3 * s.scale); for p in &s.until { lo = lo.min(p.lo); hi = hi.max(p.hi); } let (c, h) = ((lo + hi) * 0.5, (hi - lo) * 0.5); if self.eyes[0].distance(c) < 5.0 + h.length() { return true; } let near = h.max_element().min(3.0) * 0.8 + 0.45; let at = [c, c + vec3(0.0, h.y, 0.0), c - vec3(0.0, h.y, 0.0), c + vec3(h.x, 0.0, h.z) * 0.9, c - vec3(h.x, 0.0, h.z) * 0.9, c + vec3(h.x, 0.0, -h.z) * 0.9, c - vec3(h.x, 0.0, -h.z) * 0.9]; self.eyes.iter().any(|o| at.iter().any(|q| { let v = *q - *o; let l = v.length(); let (t, out) = self.far(*o, v / l, l); out || t > l - near })) }
     fn ends(&self) -> Vec<Vec3> { let n = crate::plan::SIGHTS; let hit = Mutex::new(vec![]); many(n / 50, &|q| for i in q * 50..q * 50 + 50 { let y = 1.0 - (2 * i + 1) as f32 / n as f32; let r = (1.0 - y * y).sqrt(); let a = i as f32 * 2.39996; let d = vec3(r * a.cos(), y, r * a.sin()); if self.far(self.eyes[0], d, 200.0).1 { hit.lock().unwrap().push(d); } }); hit.into_inner().unwrap() }
 }
-struct Field { ps: Vec<Prim>, bx: Vec<Brief>, org: IVec3, dim: IVec3, /// what comes near each cube of 2 m: first the rock, then from the number on what lies and grows on it
-    cells: Vec<(Vec<u32>, u32)>, /// what is known here ends there: beyond it all looks like rock, and is not. A look that ends outside has found nothing (stalactites hung from that false roof in mid-air)
+struct Field { ps: Vec<Prim>, bx: Vec<Brief>, cuts: Vec<(Vec3, f32)>, org: IVec3, dim: IVec3,
+    /// what comes near each cube of 2 m: first the rock, then from the number on what lies and grows on it
+    cells: Vec<(Vec<u32>, u32)>,
+    /// what is known here ends there: beyond it all looks like rock, and is not. A look that ends outside has found nothing (stalactites hung from that false roof in mid-air)
     lo: Vec3, hi: Vec3 }
 trait Put { fn put(&mut self, k: u32, grown: bool); } impl Put for (Vec<u32>, u32) { fn put(&mut self, k: u32, grown: bool) { if grown { self.0.push(k); } else { self.0.insert(self.1 as usize, k); self.1 += 1; } } }
 impl Field {
     fn new(ps: Vec<Prim>) -> Self { let (mut l, mut h) = (Vec3::splat(1e9), Vec3::splat(-1e9)); for p in &ps { l = l.min(p.lo); h = h.max(p.hi); } if l.x > h.x { l = Vec3::ZERO; h = Vec3::ZERO; } let mut f = Field::over(ps, l, h); f.lo = Vec3::splat(-1e9); f.hi = Vec3::splat(1e9); f }
     /// only what lies between lo and hi can be asked for
-    fn over(ps: Vec<Prim>, lo: Vec3, hi: Vec3) -> Self { let org = ((lo - 1.5) * 0.5).floor().as_ivec3(); let dim = ((hi + 1.5) * 0.5).floor().as_ivec3() - org + 1; let mut f = Field { ps: Vec::with_capacity(ps.len() + 64), bx: Vec::with_capacity(ps.len() + 64), org, dim, cells: vec![(vec![], 0); (dim.x * dim.y * dim.z) as usize], lo, hi }; for p in ps { f.push(p); } f }
-    fn push(&mut self, p: Prim) { let k = self.ps.len() as u32; let br = brief(&p); let a = (((p.lo - 1.5) * 0.5).floor().as_ivec3() - self.org).max(IVec3::ZERO); let b = (((p.hi + 1.5) * 0.5).floor().as_ivec3() - self.org).min(self.dim - 1); for z in a.z..=b.z { for y in a.y..=b.y { for x in a.x..=b.x { self.cells[(x + self.dim.x * (y + self.dim.y * z)) as usize].put(k, br.grown); } } } self.bx.push(br); self.ps.push(p); }
+    fn over(ps: Vec<Prim>, lo: Vec3, hi: Vec3) -> Self { let org = ((lo - 1.5) * 0.5).floor().as_ivec3(); let dim = ((hi + 1.5) * 0.5).floor().as_ivec3() - org + 1; let mut f = Field { ps: Vec::with_capacity(ps.len() + 64), bx: Vec::with_capacity(ps.len() + 64), cuts: vec![], org, dim, cells: vec![(vec![], 0); (dim.x * dim.y * dim.z) as usize], lo, hi }; for p in ps { f.push(p); } f }
+    fn push(&mut self, p: Prim) { let k = self.ps.len() as u32; let mut br = brief(&p);
+        // A block is asked about thousands of times. Its cutting planes depend only on the block.
+        if p.kind == 7 && p.par.z >= 0.0 { br.cut = self.cuts.len() as u32; self.cuts.extend(crate::sdf::cuts(&p)); }
+        let a = (((p.lo - 1.5) * 0.5).floor().as_ivec3() - self.org).max(IVec3::ZERO); let b = (((p.hi + 1.5) * 0.5).floor().as_ivec3() - self.org).min(self.dim - 1); for z in a.z..=b.z { for y in a.y..=b.y { for x in a.x..=b.x { self.cells[(x + self.dim.x * (y + self.dim.y * z)) as usize].put(k, br.grown); } } } self.bx.push(br); self.ps.push(p); }
     fn near(&self, w: Vec3) -> &[u32] { self.parts(w).0 }
     fn parts(&self, w: Vec3) -> (&[u32], usize) { let c = (w * 0.5).floor().as_ivec3() - self.org; if c.cmplt(IVec3::ZERO).any() || c.cmpge(self.dim).any() { return (&[], 0); } let c = &self.cells[(c.x + self.dim.x * (c.y + self.dim.y * c.z)) as usize]; (&c.0, c.1 as usize) }
     fn d(&self, w: Vec3) -> f32 { self.but(w, &|_| false) }
@@ -63,7 +64,12 @@ impl Field {
     /// the same, and which solid it is that one meets there
     fn who(&self, w: Vec3, not: &dyn Fn(usize) -> bool) -> (f32, Option<&Prim>) { let mut d = -50.0f32; let mut m: Option<&Prim> = None; let mut based = false; let mut amp = 1.0f32; let mut mac: Option<f32> = None; let (near, split) = self.parts(w); /* first the rock and what was hewn out of it, then what lies and grows on it */
         for grown in [false, true] { if grown { if let (true, Some(q)) = (d.abs() < 0.5, m) { let v = macro_of(q, w, amp); d += v; mac = Some(v); based = true; } } for &i in if grown { &near[split..] } else { &near[..split] } { let b = &self.bx[i as usize]; let bd = (b.lo - w).max(w - b.hi).max(Vec3::ZERO); if bd.max_element() > 1.5 { continue; } let bd = bd.length(); if bd > 0.0 && (b.op == 0 && bd > d + 0.35 || b.op == 1 && 0.35 - bd < d || b.op == 2) { continue; } /* what the engine leaves out */ if b.op == 0 && d + b.thick < 0.0 { /* deeper in the rock than this body is thick: it changes nothing */ continue; } if not(i as usize) { continue; }
-            let p = &self.ps[i as usize]; let mut e = crate::sdf::prim(p, w); amp = mixed(amp, p, d, e); let mut keep = false; if let Some(v) = mac { if shaped(p) { keep = true; e += if p.op == 0 { v } else { -v }; } } match p.op { 0 => { if e < d { m = Some(p); based = keep; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = Some(p); based = keep; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = Some(p); } } } }
+            let p = &self.ps[i as usize]; let mut e = if b.cut == u32::MAX { crate::sdf::prim(p, w) } else {
+                let start = b.cut as usize;
+                let l = Quat::from_vec4(p.rot).conjugate() * (w - p.pos);
+                crate::sdf::block(p, l, self.cuts[start..start + p.par.x as usize].iter().copied())
+            };
+            amp = mixed(amp, p, d, e); let mut keep = false; if let Some(v) = mac { if shaped(p) { keep = true; e += if p.op == 0 { v } else { -v }; } } match p.op { 0 => { if e < d { m = Some(p); based = keep; } d = crate::sdf::smin(d, e, p.blend); } 1 => { if -e > d { m = Some(p); based = keep; } d = -crate::sdf::smin(-d, e, p.blend); } _ => if e < 0.0 { m = Some(p); } } } }
         (match m { Some(q) if d.abs() < 0.5 && !based => d + macro_of(q, w, amp), _ => d }, m) }
     fn cast(&self, o: Vec3, dir: Vec3, max: f32) -> Option<Vec3> { self.cast_from(o, dir, max, self.d(o)) }
     // Often we have just asked whether the starting point is in the rock. The first step is known already.
@@ -168,6 +174,9 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
     struct Work { seed: u32, rain: bool, fs: Vec<Arc<Feat>>, ids: HashMap<(u32, u32, u32), usize>, jobs: Vec<Job>, by: HashMap<Job, usize>, after: Vec<Vec<usize>>, need: Vec<usize>, cost: Vec<usize> }
     impl Work {
         fn feature(&mut self, f: Arc<Feat>) -> usize { *self.ids.entry(f.id()).or_insert_with(|| { self.fs.push(f); self.fs.len() - 1 }) }
+        fn wet(&mut self, i: usize, before: &mut Vec<usize>) {
+            if gets_wet(&self.fs[i]) { before.push(self.add(Wet(i))); }
+        }
         fn add(&mut self, job: Job) -> usize {
             if let Some(&i) = self.by.get(&job) { return i; }
             let seed = self.seed; let mut before = vec![];
@@ -176,24 +185,33 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
                 Wet(i) | Lay(i) | Dress(i) => {
                     let f = self.fs[i].clone(); let area = Aabb { lo: f.lo, hi: f.hi };
                     let area = if matches!(job, Lay(_)) { area } else { area.grow(3.0) };
-                    if !matches!(job, Wet(_)) || gets_wet(&f) {
-                        for q in feats(seed, &area) { let j = self.feature(q); match job {
+                    for q in feats(seed, &area) {
+                        let j = self.feature(q);
+                        match job {
                             Wet(_) => before.push(self.add(Keep(j))),
-                            Lay(_) => { before.push(self.add(Keep(j))); before.push(self.add(Wet(j))); }
-                            _ => { before.push(self.add(Lay(j))); before.push(self.add(Wet(j))); }
-                        } }
+                            Lay(_) => { before.push(self.add(Keep(j))); self.wet(j, &mut before); }
+                            _ => { before.push(self.add(Lay(j))); self.wet(j, &mut before); }
+                        }
                     }
                     f.body.prims.len() * if matches!(job, Dress(_)) { 3 } else { 1 }
                 }
                 Raw(x, z, high) => {
-                    let (d, l, h) = own_dew(seed, x, z, high);
-                    if !d.is_empty() { let (lo, hi, _) = course_area(l, h); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); before.push(self.add(Wet(i))); } }
+                    let input = course_points(seed, x, z, high);
+                    let (d, l, h) = &*input;
+                    if !d.is_empty() { let (lo, hi, _) = course_area(*l, *h); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); self.wet(i, &mut before); } }
                     d.len() * 12
                 }
                 Course(x, z, high) => {
-                    before.push(self.add(Raw(x, z, high)));
-                    let d = own_dew(seed, x, z, high).0;
-                    if !d.is_empty() { for (u, v) in RING { if d.iter().any(|q| weigh(q.s.p, x + u, z + v) > 0.0) { before.push(self.add(Raw(x + u, z + v, high))); } }
+                    let input = course_points(seed, x, z, high);
+                    let d = &input.0;
+                    if !d.is_empty() {
+                        before.push(self.add(Raw(x, z, high)));
+                        for (u, v) in RING {
+                            let (i, j) = (x + u, z + v);
+                            if d.iter().any(|q| weigh(q.s.p, i, j) > 0.0) && !course_points(seed, i, j, high).0.is_empty() {
+                                before.push(self.add(Raw(i, j, high)));
+                            }
+                        }
                         if high { for v in z-1..=z+1 { for u in x-1..=x+1 { before.push(self.add(Course(u, v, false))); } } }
                     }
                     d.len()
@@ -218,17 +236,27 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
     for i in (0..n).rev() { w.cost[i] += w.after[i].iter().map(|&j| w.cost[j]).max().unwrap_or(0); }
     let rank = |i: usize| (w.cost[i] * (8 + w.after[i].len().min(32)), i);
     let ready: std::collections::BinaryHeap<_> = (0..n).filter(|&i| w.need[i] == 0).map(rank).collect();
-    let prof = std::env::var("PROF").is_ok(); let slow = Mutex::new((0.0f32, 0usize));
+    let prof = std::env::var("PROF").is_ok(); let slow = Mutex::new((0.0f32, 0usize)); let sums = Mutex::new([(0usize, 0.0f32); 7]); let began = std::time::Instant::now();
     let queue = Mutex::new((ready, w.need, false)); let wake = std::sync::Condvar::new();
     // Every input was put in the list before its user. Thus the first unfinished job is running or ready, even with just one worker.
     // Nobody holds the queue while making anything. A lookup missed here makes its own inputs in the same order, never waiting for a queued job.
     many(n, &|_| {
-        let i = { let mut q = queue.lock().unwrap(); loop { if q.2 { return; } if let Some((_, i)) = q.0.pop() { break i; } q = wake.wait(q).unwrap(); } };
+        let i = {
+            let mut q = queue.lock().unwrap();
+            loop {
+                if q.2 { return; }
+                if let Some((_, i)) = q.0.pop() { break i; }
+                // Lend the core to the columns of the remaining courses while no job is ready.
+                let _idle = Busy::with(-1);
+                q = wake.wait(q).unwrap();
+            }
+        };
         let start = std::time::Instant::now();
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match w.jobs[i] {
             Keep(k) => { kept(seed, &w.fs[k]); } Wet(k) => { wets(seed, &w.fs[k]); } Lay(k) => { laid(seed, &w.fs[k]); } Dress(k) => { dressed(seed, &w.fs[k]); }
             Raw(x, z, high) => { raw(seed, x, z, high); } Course(x, z, high) => { course(seed, x, z, high); } Pond(x, z) => { ponds_in(seed, x, z, w.rain); }
         }));
+        if prof { let s = match w.jobs[i] { Keep(_) => 0, Wet(_) => 1, Lay(_) => 2, Dress(_) => 3, Raw(..) => 4, Course(..) => 5, Pond(..) => 6 }; let mut c = sums.lock().unwrap(); c[s].0 += 1; c[s].1 += start.elapsed().as_secs_f32(); }
         if prof { if let Wet(k) | Lay(k) | Dress(k) = w.jobs[i] {
             let t = start.elapsed().as_secs_f32(); let f = &w.fs[k];
             let what = match w.jobs[i] { Wet(_) => "wet", Lay(_) => "laid", _ => { let mut s = slow.lock().unwrap(); if t > s.0 { *s = (t, k); } "dressed" } };
@@ -238,6 +266,7 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
         if let Err(e) = done { q.2 = true; drop(q); wake.notify_all(); std::panic::resume_unwind(e); }
         for &j in &w.after[i] { q.1[j] -= 1; if q.1[j] == 0 { q.0.push(rank(j)); wake.notify_one(); } }
     });
+    if prof { let c = sums.into_inner().unwrap(); eprintln!("PROF ahead {:.2} s for {} asked: {}", began.elapsed().as_secs_f32(), fs.len(), ["kept", "wet", "laid", "dressed", "raw", "course", "pond"].iter().zip(c).map(|(n, (k, t))| format!("{n} {k} in {t:.1} s")).collect::<Vec<_>>().join(", ")); }
     if prof { let (t, i) = slow.into_inner().unwrap(); if t > 0.0 { let f = &w.fs[i]; eprintln!("PROF slowest {t:.2} s: {} to {}", f.lo, f.hi); } }
 }
 /// how many cores the planning keeps busy just now
@@ -247,8 +276,56 @@ struct Busy(isize); impl Busy { /// a thread that is counted: only such a one ha
     fn own() -> bool { OWN.with(|o| o.get()) } fn with(n: isize) -> Busy { BUSY.fetch_add(n, std::sync::atomic::Ordering::Relaxed); Busy(n) } } impl Drop for Busy { fn drop(&mut self) { BUSY.fetch_sub(self.0, std::sync::atomic::Ordering::Relaxed); } }
 fn many(n: usize, f: &(dyn Fn(usize) + Sync)) { let next = std::sync::atomic::AtomicUsize::new(0); let k = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2).clamp(1, n.max(1)); std::thread::scope(|s| { for _ in 0..k { s.spawn(|| { let _b = Busy::with(1); OWN.with(|o| o.set(true)); loop { let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed); if i >= n { break; } f(i); } }); } }); }
 
-/// what f makes of 0..n, in order, with the cores that have nothing else to do: many short rounds of threads beside full ones only stand in each other's way
-fn each<T: Send>(n: usize, f: &(dyn Fn(usize) -> T + Sync)) -> Vec<T> { let ask = (n / 16).saturating_sub(1) as isize; if ask < 1 { return (0..n).map(f).collect(); } /* taken first and then given back what is too much: two who ask at once do not get the same core */ let all = std::thread::available_parallelism().map_or(4, |n| n.get()) as isize - 2; let before = BUSY.fetch_add(ask, std::sync::atomic::Ordering::Relaxed); let get = ask.min(all - before).max(0); BUSY.fetch_sub(ask - get, std::sync::atomic::Ordering::Relaxed); let _b = Busy(get); let k = get as usize + 1; if k < 2 { return (0..n).map(f).collect(); } let next = std::sync::atomic::AtomicUsize::new(0); let mut v: Vec<(usize, T)> = std::thread::scope(|s| { let h: Vec<_> = (0..k).map(|_| s.spawn(|| { let mut o = vec![]; loop { let i = next.fetch_add(4, std::sync::atomic::Ordering::Relaxed); if i >= n { break; } o.extend((i..(i + 4).min(n)).map(|i| (i, f(i)))); } o })).collect(); h.into_iter().flat_map(|h| h.join().unwrap()).collect() }); v.sort_by_key(|q| q.0); v.into_iter().map(|q| q.1).collect() }
+/// A course can take hundreds of rounds. Start helpers only when cores are free,
+/// then reuse them. All workers read one snapshot and return their columns in order.
+fn rounds<'s, 'env: 's, D: Send + Sync + 's, T: Send + 's>(
+    scope: &'s std::thread::Scope<'s, 'env>, f: &'s (dyn Fn(&D, usize) -> T + Sync),
+) -> impl FnMut(D, usize) -> (D, Vec<T>) + 's + use<'s, 'env, D, T> {
+    use std::sync::{atomic::{AtomicUsize, Ordering::Relaxed}, mpsc};
+    struct Round<D> { data: D, next: AtomicUsize, n: usize }
+    let work = move |r: &Round<D>| {
+        let mut v = vec![];
+        loop {
+            let i = r.next.fetch_add(4, Relaxed);
+            if i >= r.n { break; }
+            v.extend((i..(i + 4).min(r.n)).map(|j| (j, f(&r.data, j))));
+        }
+        v
+    };
+    let all = std::thread::available_parallelism().map_or(4, |n| n.get()).saturating_sub(2) as isize;
+    let mut helpers = vec![];
+    move |data, n: usize| {
+        let ask = (n / 32).saturating_sub(1) as isize;
+        let get = if ask == 0 { 0 } else {
+            let before = BUSY.fetch_add(ask, Relaxed);
+            let get = ask.min((all - before).max(0));
+            BUSY.fetch_sub(ask - get, Relaxed);
+            get
+        };
+        if get == 0 {
+            let v = (0..n).map(|i| f(&data, i)).collect();
+            return (data, v);
+        }
+        let _busy = Busy(get);
+        let k = get as usize;
+        while helpers.len() < k {
+            let (send, input) = mpsc::channel::<Arc<Round<D>>>();
+            let (output, recv) = mpsc::channel();
+            scope.spawn(move || while let Ok(r) = input.recv() {
+                let v = work(&r);
+                drop(r);
+                if output.send(v).is_err() { break; }
+            });
+            helpers.push((send, recv));
+        }
+        let r = Arc::new(Round { data, next: AtomicUsize::new(0), n });
+        for (send, _) in &helpers[..k] { send.send(r.clone()).unwrap(); }
+        let mut v = work(&r);
+        for (_, recv) in &helpers[..k] { v.extend(recv.recv().unwrap()); }
+        v.sort_unstable_by_key(|q| q.0);
+        (Arc::try_unwrap(r).ok().unwrap().data, v.into_iter().map(|q| q.1).collect())
+    }
+}
 
 /// solids that touch neither the rock nor anything that does: they hang in the air
 pub fn floats(p: &Plan, a: &Aabb) -> Vec<String> { let cand: Vec<&Prim> = p.prims.iter().filter(|q| q.op == Op::Add as u32 && q.layer >= L_FILL && q.size.max_element() > 0.05 && a.has(q.lo) && a.has(q.hi)).collect(); let rest: Vec<Prim> = p.prims.iter().filter(|q| q.op != Op::Paint as u32 && !(q.op == Op::Add as u32 && q.layer >= L_FILL && q.size.max_element() > 0.05 && a.has(q.lo) && a.has(q.hi))).cloned().collect(); let f = Field::over(rest, a.lo, a.hi); let all = Field::over(cand.iter().map(|q| **q).collect(), a.lo, a.hi);
@@ -276,7 +353,7 @@ impl Scene for Caverns {
     /// the map of the regions one may come to next: each takes a second or more, and used to be begun only when a plan stood waiting for it
     fn soon(&self, seed: u32, a: &Aabb) { if seed & GAME == 0 { return; } let b = a.grow(4.0 + 135.0 + 90.0); let mid = (a.lo + a.hi) * 0.5; let f = |v: f32| (v / REG).floor() as i32; let mut v = vec![]; for z in f(b.lo.z)..=f(b.hi.z) { for x in f(b.lo.x)..=f(b.hi.x) { v.push((x, z)); } } v.sort_by_key(|q| flat(vec3((q.0 as f32 + 0.5) * REG, 0.0, (q.1 as f32 + 0.5) * REG) - mid).length() as i32); for q in v { net_feats(seed, q.0, q.1); } }
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { let _plan = Planning::begin(); LAST.store(seed, std::sync::atomic::Ordering::Relaxed);
-        let t0 = std::time::Instant::now(); if seed & GAME != 0 { /* the regions round here at once */ let b = a.grow(4.0 + 135.0); let f = |v: f32| (v / REG).floor() as i32; let mut v = vec![]; for z in f(b.lo.z)..=f(b.hi.z) { for x in f(b.lo.x)..=f(b.hi.x) { v.push((x, z)); } } many(v.len(), &|i| { let t = std::time::Instant::now(); net_feats(seed, v[i].0, v[i].1); if std::env::var("PROF").is_ok() { eprintln!("PROF region {:?} {:.2?}", v[i], t.elapsed()); } }); } let fs = feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }); let t1 = t0.elapsed(); if seed & GAME != 0 { ahead(seed, &fs, a); } if std::env::var("PROF").is_ok() { eprintln!("PROF {} feats: map {:.1?}, dress {:.1?}", fs.len(), t1, t0.elapsed() - t1); }
+        let t0 = std::time::Instant::now(); if seed & GAME != 0 { first_regions(seed, a); } let fs = feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }); let t1 = t0.elapsed(); if seed & GAME != 0 { ahead(seed, &fs, a); } if std::env::var("PROF").is_ok() { eprintln!("PROF {} feats: map {:.1?}, dress {:.1?}", fs.len(), t1, t0.elapsed() - t1); }
         let mut raw: Vec<Drip> = vec![]; /* the small pools of the dressing */ let mut small: Vec<usize> = vec![]; let mut sets: Vec<crate::plan::Set> = vec![]; for f in feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }) { out.prims.extend(laid(seed, &f).iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let d = dressed(seed, &f); out.pour(&f.body); out.prims.extend(d.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let k = out.waters.len(); out.pour(&d); small.extend(k..out.waters.len()); sets.extend(d.sets.iter().cloned()); raw.extend(d.drips.iter().copied()); out.alive.extend(d.alive.iter().cloned()); out.tufts.extend(d.tufts.iter().cloned()); let has = |p: Vec3| a.grow(1.0).has(p); out.sounds.extend(d.sounds.iter().filter(|s| has(s.pos)).cloned()); out.notes.extend(d.notes.iter().filter(|s| has(s.pos)).cloned()); }
         /* the nearest are made first */ let mid = (a.lo + a.hi) * 0.5; if seed & GAME != 0 { let t = std::time::Instant::now(); pools_in(seed, a, out); /* nothing grows where water falls */ sets.retain(|s| !out.falls.iter().any(|f| f.passes(s.pos))); /* where the water of the map stands or runs already it fills a small hollow too */ { /* asked of the water at its middle, wherever the plan ends: else it would be there in one plan and not in the next */ let drop: std::collections::HashSet<usize> = small.iter().copied().filter(|i| { let w = &out.waters[*i]; heights(seed, (w.lo + w.hi) * 0.5).iter().any(|l| *l > w.level - 0.06 && *l < w.level + 1.5) }).collect(); let mut i = 0; out.waters.retain(|_| { i += 1; !drop.contains(&(i - 1)) }); } if std::env::var("PROF").is_ok() { eprintln!("PROF water: {} bodies, {:.2} MB of outlines, {:.1?}", out.waters.len(), out.marks.len() as f32 / 262144.0, t.elapsed()); } } sets.sort_by(|x, y| x.pos.distance_squared(mid).total_cmp(&y.pos.distance_squared(mid)).then(x.r.key.cmp(&y.r.key))); /* every body near enough to be seen is made here and now, coarse and in its own shape: nothing stands in for it that would have to change under one's eyes. Further off the torch does not reach; there the plain shapes stand, unless the body is known already */ let t2 = std::time::Instant::now(); /* beyond 30 m the coarsest is what is drawn */ let near: Vec<(crate::casts::Recipe, u32)> = sets.iter().map(|s| (s, s.pos.distance(mid))).filter(|s| s.1 < 52.0).map(|(s, r)| (s.r.clone(), if r < 30.0 { crate::casts::FIRST } else { crate::casts::FIRST + 1 })).collect(); let mut near = near; /* who arrives waits in the dark until these are made: so first only those he can see from where he stands, and a step to each side of it. Two thirds stand behind rock */ let sight = out.arrive.then(|| Sight::new(out, a)); if let Some(v) = &sight { out.ends = v.ends(); out.open = out.ends.len() as f32 / crate::plan::SIGHTS as f32; if seed & GAME != 0 { let t = std::time::Instant::now(); let b = a.grow(2.5); let look: Vec<&crate::plan::Set> = sets.iter().filter(|s| s.pos.distance(mid) < 52.0 || b.has(s.pos)).collect(); let ok: Vec<std::sync::atomic::AtomicBool> = look.iter().map(|_| Default::default()).collect(); many(look.len(), &|i| ok[i].store(crate::casts::there(look[i].r.key) || v.sees(look[i]), std::sync::atomic::Ordering::Relaxed)); let n = look.len(); near = look.iter().zip(&ok).filter(|q| q.1.load(std::sync::atomic::Ordering::Relaxed)).map(|(s, _)| (s.r.clone(), if s.pos.distance(mid) < 30.0 { crate::casts::FIRST } else { crate::casts::FIRST + 1 })).collect(); out.rest = near.len() < n; if std::env::var("PROF").is_ok() { eprintln!("PROF sight: {} of {n} bodies, {:.0} % open, {:.2?}", near.len(), out.open * 100.0, t.elapsed()); } } } /* and those further off as well, the nearest first, so many in each plan: a plain shape that stood there while the splats were made was still seen from five metres, and then a formation twice as high grew before one's eyes */ if seed & GAME != 0 && !out.arrive { let b = a.grow(2.5); let mut had = std::collections::HashSet::new(); let far: Vec<_> = sets.iter().filter(|s| s.pos.distance(mid) >= 52.0 && b.has(s.pos) && !crate::casts::there(s.r.key) && had.insert(s.r.key)).collect(); out.rest |= far.len() > FAR; near.extend(far.into_iter().take(FAR).map(|s| (s.r.clone(), crate::casts::FIRST + 1))); } let new = crate::casts::ensure(&near); if std::env::var("PROF").is_ok() { eprintln!("PROF bodies: {} in the plan, {} near, {new} made in {:.2?}", sets.len(), near.len(), t2.elapsed()); } /* the bodies themselves are longer or stouter than the plain shapes that stood for them: measured once more against the paths */ let (slabs, lamps) = built(&out.prims); if !slabs.is_empty() { /* and no block out of a neighbouring region */ out.prims.retain(|p| p.mat != BLOCK || p.op != Op::Add as u32 || !in_way(&slabs, &lamps, p)); } for s in &sets { let mut s = s.clone(); if !slabs.is_empty() { if let Some(b) = crate::casts::get(s.r.key) { match room_for(&slabs, &lamps, &Prim::cast(s.r.key, s.pos, s.rot, s.scale, b.lo, b.hi)) { Some(d) => s.pos.y += d, None => continue } } } s.lay(a, out); }
         for f in feats(seed, &a.grow(45.0)) { out.lights.extend(f.body.lights.iter().filter(|l| l._p == 0 || is_lit(seed, l._p)).cloned()); }
@@ -290,7 +367,7 @@ impl Scene for Caverns {
     use super::*;
     use std::time::Instant;
 
-    fn hash64(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)) }
+    pub(super) fn hash64(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3)) }
     const PLACES: [Vec3; 7] = [vec3(9.2, 9.3, -2.2), vec3(104.89, 6.12, 391.85), vec3(-91.6, 14.2, 35.7), vec3(82.3, 21.3, -570.8), vec3(283.09, 41.45, 176.19), vec3(-842.15, -6.36, 645.54), vec3(378.49, 8.87, -1516.64)];
     fn at(p: Vec3) -> Plan { crate::trace::plan(&*crate::scenes::get("caves").unwrap(), 7, &Aabb::around(p, vec3(26.0, 40.0, 26.0))) }
 
@@ -346,7 +423,11 @@ impl Scene for Caverns {
     /// how crowded the regions are: rooms, and how many of them hold one and the same point. CROWD=radius in regions
     #[test] fn crowded() { let r: i32 = std::env::var("CROWD").ok().and_then(|v| v.parse().ok()).unwrap_or(0); if r == 0 { return; } let sd: u32 = std::env::var("SD").ok().and_then(|v| v.parse().ok()).unwrap_or(7); let s = sd | GAME; let v: Vec<(i32, i32)> = (-r..=r).flat_map(|z| (-r..=r).map(move |x| (x, z))).collect(); let out = Mutex::new(vec![]); many(v.len(), &|i| { let t = std::time::Instant::now(); let fs = net_feats(s, v[i].0, v[i].1); let t = t.elapsed().as_secs_f32(); let rooms: Vec<&Arc<Feat>> = fs.iter().filter(|f| matches!(f.what, What::C(_))).collect(); let mut g = Rng::new(&[3, i as u32]); let mut top = 0; let mut sum = 0; let mut n = 0; let mut at = Vec3::ZERO; for q in &rooms { for _ in 0..6 { let w = q.lo + (q.hi - q.lo) * vec3(g.range(0.25, 0.75), g.range(0.25, 0.75), g.range(0.25, 0.75)); let k = rooms.iter().filter(|o| w.cmpge(o.lo).all() && w.cmple(o.hi).all()).count(); sum += k; n += 1; if k > top { top = k; at = w; } } } let kind = rooms.first().map(|f| match &f.what { What::C(c) => format!("{:?}", c.h.prov), _ => String::new() }).unwrap_or_default(); let show = fs.iter().any(|f| f.body.prims.iter().any(|p| p.mat == CONC || p.mat == WOOD)); out.lock().unwrap().push((sum as f32 / n.max(1) as f32, format!("{:?} {kind} {} features, {} rooms, on the average {:.1} at a point, most {top} at {:.0}; {t:.1} s{}", v[i], fs.len(), rooms.len(), sum as f32 / n.max(1) as f32, at, if show { ", show" } else { "" }))); }); let mut o = out.into_inner().unwrap(); o.sort_by(|a, b| b.0.total_cmp(&a.0)); for q in o { println!("CROWD {}", q.1); } }
     /// how long the plan of a place takes: WHEN=x,y,z (seed 7), REACH_=metres round it (74 as in the game)
-    #[test] fn planned() { let Ok(v) = std::env::var("WHEN") else { return }; let at: Vec<f32> = v.split(',').map(|x| x.trim().parse().unwrap()).collect(); let r: f32 = std::env::var("REACH_").ok().and_then(|v| v.parse().ok()).unwrap_or(74.0); let s = 7 | GAME; let a = Aabb::around(vec3(at[0], at[1], at[2]), vec3(r, 40.0, r)); let t = std::time::Instant::now(); let v: Vec<(i32, i32)> = { let b = a.grow(139.0); let f = |v: f32| (v / REG).floor() as i32; (f(b.lo.z)..=f(b.hi.z)).flat_map(|z| (f(b.lo.x)..=f(b.hi.x)).map(move |x| (x, z))).collect() }; many(v.len(), &|i| { net_feats(s, v[i].0, v[i].1); }); let map = t.elapsed(); let fs = feats(s, &a.grow(4.0)); ahead(s, &fs, &a); let all = t.elapsed(); let sets: usize = fs.iter().map(|f| dressed(s, f).sets.len()).sum(); println!("PLANNED {v:?} map {map:.2?}, all {all:.2?}, {} features, {sets} bodies, {} blades", fs.len(), BLADED.load(std::sync::atomic::Ordering::Relaxed)); let t = std::time::Instant::now(); let mut o = Plan::default(); pools_in(s, &a, &mut o); println!("water {:.0?}, {} bodies", t.elapsed(), o.waters.len()); }
+    #[test] fn planned() { let Ok(v) = std::env::var("WHEN") else { return }; let at: Vec<f32> = v.split(',').map(|x| x.trim().parse().unwrap()).collect(); let r: f32 = std::env::var("REACH_").ok().and_then(|v| v.parse().ok()).unwrap_or(74.0); let s = 7 | GAME; let a = Aabb::around(vec3(at[0], at[1], at[2]), vec3(r, 40.0, r)); let t = std::time::Instant::now(); let v = first_regions(s, &a); let map = t.elapsed(); let fs = feats(s, &a.grow(4.0)); ahead(s, &fs, &a); let all = t.elapsed(); let sets: usize = fs.iter().map(|f| dressed(s, f).sets.len()).sum(); println!("PLANNED {v:?} map {map:.2?}, all {all:.2?}, {} features, {sets} bodies, {} blades", fs.len(), BLADED.load(std::sync::atomic::Ordering::Relaxed)); let t = std::time::Instant::now(); let mut o = Plan::default(); pools_in(s, &a, &mut o); println!("water {:.0?}, {} bodies", t.elapsed(), o.waters.len());
+        if std::env::var_os("PROF").is_some() {
+            let hash = same_tests::hash64;
+            println!("WATER {} {} {}", hash(bytemuck::cast_slice(&o.waters)), hash(bytemuck::cast_slice(&o.marks)), hash(bytemuck::cast_slice(&o.prims)));
+        } }
     /// what one question to the rock costs in a crowded place: AT=x,y,z (seed 7), R=metres round it
     /// CUT=x,y,z,yaw: what stands across the line of sight, slice by slice (NEAR, FAR, STEP in metres): # rock, . air
     /* AT=x,y,z R=m: the floors there and which of them floods left stones on */

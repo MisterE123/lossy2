@@ -118,8 +118,37 @@ fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
         if !wet.is_empty() { for p in body.prims.iter_mut().filter(|p| p.kind == 1 && p.par.z < 0.0) { let to = dodge(p.pos, p.size.x.max(p.size.z), h, &wet); if to != p.pos { p.pos = to; *p = p.fit(); } } for q in &mut heaps { q.c = dodge(q.c, q.w, h, &wet); } } for b in &bowl { body_bowl(b, c.bed, &mut body.prims); } cleared(&mut body); put(key, What::C(c), body, heaps); }
     Arc::new(out) })
 }
+/// Regions used by the inclusive rectangle of feature tiles, in map order.
+fn tile_regions(lo: Vec3, hi: Vec3) -> impl Iterator<Item = (i32, i32)> {
+    let f = |v: f32| (v / REG).floor() as i32;
+    let m = 135.0;
+    (f(lo.z - m)..=f(hi.z + m)).flat_map(move |z| (f(lo.x - m)..=f(hi.x + m)).map(move |x| (x, z)))
+}
+/// The very first feats lookup reads whole tiles. Make their maps together, including
+/// those that only the far edge of a tile needs.
+fn first_regions(seed: u32, a: &Aabb) -> Vec<(i32, i32)> {
+    let b = a.grow(4.0);
+    let corner = |p: Vec3| (p / TILE).floor() * TILE;
+    let v: Vec<_> = tile_regions(corner(b.lo), corner(b.hi) + TILE).collect();
+    many(v.len(), &|i| {
+        let t = std::time::Instant::now();
+        net_feats(seed, v[i].0, v[i].1);
+        if std::env::var("PROF").is_ok() { eprintln!("PROF region {:?} {:.2?}", v[i], t.elapsed()); }
+    });
+    v
+}
 /// one tile of the new map: what of the regions round it reaches in
-fn net_tile(seed: u32, i: i32, j: i32) -> Tile { let lo = vec3(i as f32 * TILE, 0.0, j as f32 * TILE); let hi = lo + vec3(TILE, 0.0, TILE); let f = |v: f32| (v / REG).floor() as i32; let m = 135.0; let mut o = vec![]; for z in f(lo.z - m)..=f(hi.z + m) { for x in f(lo.x - m)..=f(hi.x + m) { for q in net_feats(seed, x, z).iter() { if q.lo.x <= hi.x && q.hi.x >= lo.x && q.lo.z <= hi.z && q.hi.z >= lo.z { o.push(q.clone()); } } } } o }
+fn net_tile(seed: u32, i: i32, j: i32) -> Tile {
+    let lo = vec3(i as f32 * TILE, 0.0, j as f32 * TILE);
+    let hi = lo + vec3(TILE, 0.0, TILE);
+    let mut o = vec![];
+    for (x, z) in tile_regions(lo, hi) {
+        for q in net_feats(seed, x, z).iter() {
+            if q.lo.x <= hi.x && q.hi.x >= lo.x && q.lo.z <= hi.z && q.hi.z >= lo.z { o.push(q.clone()); }
+        }
+    }
+    o
+}
 
 /// half the width of the piece of roof that a hanging body brings with it (forms/src: bells, fingers), at scale 1. `age` as in the causes
 fn broad(name: &str, age: f32) -> f32 { match name { "Hells Bells" => (0.055 * (age / 25.0).powf(0.62) * 1.9).clamp(0.16, 0.95) * 0.38 * 1.42 + 0.105, "Pool fingers" => 0.20, "Gypsum chandelier" | "Hoarfrost plates" => 0.15, _ => 0.06 } }
