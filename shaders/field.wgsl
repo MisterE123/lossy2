@@ -46,10 +46,12 @@ var<private> lap_: f32 = 0.0;
 var<private> flr_: vec2f; var<private> flw_: vec3f; var<private> flk_: u32;
 // how far the finished floor lay from here before anything was dug into it
 var<private> flD_: f32;
-fn floorOn(k: u32, d: f32, e: f32) { let on = prims[k].par.w <= -9.5; if (prims[k].op == 0u) { if (!on) { return; } if (e < flr_.y) { flk_ = k; } flr_ = min(flr_, vec2f(e)); }
-  else { /* what is dug out later took the stones with it */ if (flD_ > 1e2) { flD_ = d; } flr_ = max(flr_, vec2f(-e, select(0.25, 0.0, on) - e)); if (!on) { return; } /* on the bottom of a stream's bed there are stones, on its rim none */ let g = max(d, -e); let s = g + 0.25 * (1.0 - smoothstep(0.0, 0.18, -e - flD_)); if (s < flr_.y) { flk_ = k; } flr_ = min(flr_, vec2f(g, s)); }
+// the solid that shapes the ground here: that floor, or what was dug into it
+var<private> flS_: u32;
+fn floorOn(k: u32, d: f32, e: f32) { let on = prims[k].par.w <= -9.5; if (prims[k].op == 0u) { if (!on) { return; } if (e < flr_.y) { flk_ = k; } if (e < flr_.x) { flS_ = k; } flr_ = min(flr_, vec2f(e)); }
+  else { /* what is dug out later took the stones with it */ if (flD_ > 1e2) { flD_ = d; } if (-e > flr_.x) { flS_ = k; } flr_ = max(flr_, vec2f(-e, select(0.25, 0.0, on) - e)); if (!on) { return; } /* on the bottom of a stream's bed there are stones, on its rim none */ let g = max(d, -e); let s = g + 0.25 * (1.0 - smoothstep(0.0, 0.18, -e - flD_)); if (s < flr_.y) { flk_ = k; } flr_ = min(flr_, vec2f(g, s)); }
   let w = max(0.5 - abs(e), 0.0); let f = -10.0 - prims[k].par.w; flw_ += w * w * vec3f(fract(f), select(0.0, 1.0, f >= 1.99), 1.0); }
-fn strewnOn(p: vec3f, d: f32) -> f32 { if (flr_.y > 0.55 || flw_.z <= 0.0) { return flr_.y - 0.24; } /* stones lie where they can lie: on a face steeper than some 35 degrees they would be drawn out into long pegs, there the bare rock is seen */ let off = 0.25 * smoothstep(0.84, 0.72, levelOf(prims[flk_], p)); return strewn(p, flr_.y + off - clamp(flr_.x - d, 0.0, 0.0625), flw_.x / flw_.z, flw_.y / flw_.z); }
+fn strewnOn(p: vec3f, d: f32) -> f32 { if (flr_.y > 0.55 || flw_.z <= 0.0) { return flr_.y - 0.24; } /* stones lie where they can lie: on a face steeper than some 35 degrees they would be drawn out into long pegs, there the bare rock is seen */ let off = 0.25 * smoothstep(0.84, 0.72, levelOf(prims[flS_], p)); return strewn(p, flr_.y + off - clamp(flr_.x - d, 0.0, 0.0625), flw_.x / flw_.z, flw_.y / flw_.z); }
 fn mixOn(k: u32, p: vec3f, d: f32, e: f32) { let o = select(d - e, -e - d, prims[k].op == 1u); lap_ = 0.0; if (o <= -1.10) { return; } let ice = prims[k].mat == 27u;
   if (ice != (mixI_ > 0.5) && o < 1.10 && d > -1.0) { lap_ = select(-1.0, 1.0, ice) * clamp(1.7 * gn(p * 0.75 + 5.0) + 0.8 * gn(p * 2.3 + 9.0), -0.80, 0.80); }
   mixI_ = mix(mixI_, select(0.0, 1.0, ice), smoothstep(-0.30, 0.30, o + lap_)); if (o <= -0.30) { return; } let t = smoothstep(-0.30, 0.30, o); let i = ice || prims[k].mat == 26u; mixA_ = mix(mixA_, select(1.0, 1.0 - 0.7 * clamp(prims[k].par.w, 0.0, 1.0), i), t); }
