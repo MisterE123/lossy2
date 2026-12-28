@@ -118,7 +118,7 @@ include!("caverns_dress.rs");
 include!("caverns_loose.rs");
 include!("caverns_survey.rs");
 include!("caverns_new.rs");
-include!("caverns_brook.rs"); include!("caverns_fall.rs"); include!("caverns_water.rs"); include!("caverns_course.rs"); include!("caverns_drops.rs"); include!("caverns_show.rs"); include!("caverns_find.rs");
+include!("caverns_brook.rs"); include!("caverns_dams.rs"); include!("caverns_fall.rs"); include!("caverns_water.rs"); include!("caverns_course.rs"); include!("caverns_drops.rs"); include!("caverns_show.rs"); include!("caverns_find.rs");
 
 /// the dressing of many ways at once, on as many cores as there are but two; each is kept, and is the same whoever makes it first
 fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) { let prof = std::env::var("PROF").is_ok(); let say = |w: &str, i: usize, t: std::time::Instant| { let t = t.elapsed().as_secs_f32(); if prof && t > 0.5 { let f = &fs[i]; eprintln!("PROF {w} {t:.2} s: {} {} to {}, {} solids", match &f.what { What::P(_) => "way", What::C(_) => "room", What::N(..) => "knot", _ => "edge" }, f.lo, f.hi, f.body.prims.len()); } }; let t0 = std::time::Instant::now();
