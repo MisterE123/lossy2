@@ -124,6 +124,8 @@ pub const WET: f32 = 0.25;
 pub fn wet_cell(up: f32, deep: f32, open: bool, murk: f32, wet: bool) -> u32 { ((up * 1000.0).round().clamp(-32000.0, 32000.0) as i32 + 32768) as u32 | ((deep * 10.0).ceil().clamp(0.0, 255.0) as u32) << 16 | (open as u32) << 24 | (wet as u32) << 25 | ((murk * 80.0).round().clamp(0.0, 63.0) as u32) << 26 }
 /// the current in a cell of water: along x and z, in mm/s
 pub fn current(v: Vec2) -> u32 { let g = |v: f32| (v * 1000.0).round().clamp(-32000.0, 32000.0) as i16 as u16 as u32; g(v.x) | g(v.y) << 16 }
+/// the water over one place: how high it stands, and how fast it goes (m/s). None: nobody knows, which is not the same as at rest
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct Pool { pub level: f32, pub speed: Option<f32> }
 /// what else the last number of the mask says: this water stands there only in a flood; the flood takes its place; it is not there now. Bits 16-28: how far the flood has risen (mm), or how cloudy the water has grown (0.001 per m)
 pub const HIGH: u32 = 1 << 31; pub const DROWNED: u32 = 1 << 30; pub const GONE: u32 = 1 << 29;
 impl Water {
@@ -193,6 +195,8 @@ impl Plan {
     pub fn mark(&mut self, mut w: Water, nx: usize, nz: usize, cells: &[u32]) { w.mask = [self.marks.len() as u32 + 1, nx as u32, nz as u32, w.mask[3]]; self.marks.extend(cells); self.marks.resize(w.mask[0] as usize - 1 + nx * nz * 2, 0); self.waters.push(w); }
     /// the waters of another plan, with their outlines
     pub fn pour(&mut self, o: &Plan) { let at = self.marks.len() as u32; self.marks.extend(&o.marks); self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
+    /// how fast the plan lets this water run over a place (m/s): the most in the nine cells round it, for the current changes from one to the next. Where no currents are kept it is at rest
+    pub fn drift(&self, w: &Water, p: Vec3) -> f32 { let n = w.mask[1] as i32 * w.mask[2] as i32; if w.mask[0] == 0 { return 0.0; } let (i, j) = (((p.x - w.lo.x) / WET).floor() as i32, ((p.z - w.lo.z) / WET).floor() as i32); let mut most = 0.0f32; for (x, z) in (-1..=1).flat_map(|z| (-1..=1).map(move |x| (i + x, j + z))) { if x < 0 || z < 0 || x >= w.mask[1] as i32 || z >= w.mask[2] as i32 { continue; } let c = self.marks.get((w.mask[0] as i32 - 1 + n + x + w.mask[1] as i32 * z) as usize).copied().unwrap_or(0); most = most.max(vec2(c as u16 as i16 as f32, (c >> 16) as u16 as i16 as f32).length() * 0.001); } most }
     /// the highest water this place lies in: which, and how high its surface stands here. `slack`: how far under its bottom still counts (m)
     pub fn wet_at(&self, p: Vec3, slack: f32) -> Option<(&Water, f32)> { self.waters.iter().filter_map(|w| { let (l, b, _) = w.over(&self.marks, p.x, p.z)?; (p.y < l && p.y > b - slack).then_some((w, l)) }).max_by(|a, b| a.1.total_cmp(&b.1)) }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
