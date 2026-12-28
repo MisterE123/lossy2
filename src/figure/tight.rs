@@ -22,6 +22,7 @@ pub struct Tight {
     pub drive: Vec3 }
 impl Tight {
     pub fn new(b: &Flesh) -> Tight { let mut t = Tight { rest: vec![], way: VecDeque::with_capacity(64), ease: 1.0, tried: 0.0, held: 0.0, raise: [0.0; 2], bump: [0.0; 4], snag: None, slid: 0.0, last: Vec3::ZERO, pace: Vec3::ZERO, drive: Vec3::ZERO }; t.fit(b); t }
+    pub fn shift(&mut self, by: Vec3) { for p in &mut self.way { *p += by; } if let Some(s) = &mut self.snag { s.at += by; } self.last += by; }
     pub fn push(&mut self, f: Vec3) { self.drive = f; }
     pub fn fit(&mut self, b: &Flesh) { self.rest = b.skins[..SOFT].iter().map(|s| match s.on { On::End(End::Core(_, o)) => o, _ => Vec3::ZERO }).collect(); }
 }

@@ -11,6 +11,8 @@ impl Ground {
     pub fn sure(&self) -> Option<&Feel> { self.have.as_ref().filter(|h| h.1 == self.turn).map(|h| &h.0) }
     /// the number of the block that is felt: another one, another rock, perhaps
     pub fn turn(&self) -> u32 { self.have.as_ref().map_or(0, |h| h.1) }
+    /// the number the solids have now
+    pub fn number(&self) -> u32 { self.turn }
     /// the body has gone elsewhere: nothing that is known, or on its way, is the rock there
     pub fn forget(&mut self) { self.have = None; self.ask = None; }
     /// other solids, all of them

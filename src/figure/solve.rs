@@ -80,6 +80,7 @@ impl Flesh {
     fn spot_shove(&mut self, on: On, j: Vec3) { match on { On::End(e) => self.shove(e, j), On::Mid(a, b, t) => { self.shove(a, j * (1.0 - t)); self.shove(b, j * t); } } }
     pub fn spot_kick(&mut self, on: On, j: Vec3) { match on { On::End(e) => self.kick(e, j), On::Mid(a, b, t) => { self.kick(a, j * (1.0 - t)); self.kick(b, j * t); } } }
 
+    pub fn shift(&mut self, by: Vec3) { for s in &mut self.skins { if s.near { s.c += s.n.dot(by); } s.anchor += by; s.seen += by; if let Some(p) = &mut s.plant { p.0 += by; } } }
     pub fn mass(&self) -> f32 { self.cores.iter().map(|c| c.m).sum::<f32>() + self.nodes.iter().map(|n| n.m).sum::<f32>() }
     /// middle of mass and its speed
     pub fn middle(&self) -> (Vec3, Vec3) { let (mut m, mut x, mut v) = (0.0, Vec3::ZERO, Vec3::ZERO); for c in &self.cores { m += c.m; x += c.x * c.m; v += c.v * c.m; } for n in &self.nodes { m += n.m; x += n.x * n.m; v += n.v * n.m; } (x / m, v / m) }

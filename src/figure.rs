@@ -71,7 +71,8 @@ pub struct Figure {
     /// the public face (as play::Body has it): the ground under the body, the speed of its middle, the eyes over the feet, m walked (for the beat of the steps), in the air, hands carry it up, afloat, the water's surface, how deep the knees gave
     pub feet: Vec3, pub vel: Vec3, pub high: f32, pub stride: f32, pub fall: bool, pub climb: bool, pub swim: bool, pub level: Option<f32>, pub dip: f32,
     /// from the body's upright world to the place: the body never reads it, it works in its own world where up is y
-    pub turn: Quat,
+    pub turn: Quat, /// how much stronger the strokes are than a real swimmer's (1: true)
+    pub strong: f32,
     pub report: Report,
     sizes: Sizes, body: Flesh, was: Snap, limbs: [Limb; 4], tight: Tight, wish: drive::Wish, feel: sense::Sense,
     stance: Stance, since: f32,
@@ -91,7 +92,7 @@ impl Figure {
     /// standing (or, under a roof, as low as `high` says: height of the eyes) with the ground at `feet`
     pub fn new(kind: BodyType, load: &Load, feet: Vec3, yaw: f32, high: f32) -> Figure {
         let sizes = kind.sizes(load); let body = build::flesh(&sizes); let snap = Snap { cores: [(Vec3::ZERO, Quat::IDENTITY); 4], nodes: [Vec3::ZERO; 14] };
-        let mut f = Figure { feet, vel: Vec3::ZERO, high, stride: 0.0, fall: false, climb: false, swim: false, level: None, dip: 0.0, turn: Quat::IDENTITY, report: Report { freedom: 1.0, ..Default::default() }, tight: Tight::new(&body), sizes, body, was: snap, limbs: gait::limbs(), wish: drive::Wish::default(), feel: sense::Sense::default(), stance: Stance::Upright, since: 9.0, yaw, side: 0.0, path: Vec3::ZERO, breath: 0.5, tone: 1.0, limp: 0.0, jump: None, asked_up: false, support: 1.0, air: 0.0, speed: Vec3::ZERO, stroke: 0.0, sunk: 0.0, flat: 0.0, left: 0.0, ticks: 0 };
+        let mut f = Figure { feet, vel: Vec3::ZERO, high, stride: 0.0, fall: false, climb: false, swim: false, level: None, dip: 0.0, turn: Quat::IDENTITY, strong: 1.0, report: Report { freedom: 1.0, ..Default::default() }, tight: Tight::new(&body), sizes, body, was: snap, limbs: gait::limbs(), wish: drive::Wish::default(), feel: sense::Sense::default(), stance: Stance::Upright, since: 9.0, yaw, side: 0.0, path: Vec3::ZERO, breath: 0.5, tone: 1.0, limp: 0.0, jump: None, asked_up: false, support: 1.0, air: 0.0, speed: Vec3::ZERO, stroke: 0.0, sunk: 0.0, flat: 0.0, left: 0.0, ticks: 0 };
         f.settle(feet, yaw, high); f }
     /// gear changed: the same body in the same place with other sizes. Speeds stay
     pub fn wear(&mut self, load: &Load) { let old = Figure::new(self.sizes.kind, load, self.feet, self.yaw, self.high); let mut new = old.body; for k in 0..4 { let c = &self.body.cores[k]; let n = &mut new.cores[k]; n.x = c.x; n.q = c.q; n.v = c.v; n.w = c.w; } for k in 0..14 { new.nodes[k].x = self.body.nodes[k].x; new.nodes[k].v = self.body.nodes[k].v; } self.sizes = old.sizes; self.tight.fit(&new); self.body = new; }
@@ -101,6 +102,11 @@ impl Figure {
         let ahead = facing(yaw); let c = pose::chain(&z, Vec3::ZERO, yaw, &p.lean, 0.0); let off = if self.stance == Stance::Upright { let m: f32 = z.core.iter().sum(); let mid = c.iter().zip(z.core).map(|(c, m)| c.0 * m).sum::<Vec3>() / m; vec3(-mid.x, 0.0, -mid.z) } else { Vec3::ZERO };
         for k in 0..4 { let b = &mut self.body.cores[k]; b.x = feet + off + Vec3::Y * p.hip + c[k].0; b.q = c[k].1; b.v = Vec3::ZERO; b.w = Vec3::ZERO; }
         gait::plant(self, feet.y, ahead); for n in &mut self.body.nodes { n.v = Vec3::ZERO; } self.was = self.snap(); self.show(1.0); }
+    /// all speeds are this one: a body that comes out of a flight, or whose down has just become another
+    pub fn fling(&mut self, v: Vec3) { for c in &mut self.body.cores { c.v = v; } for n in &mut self.body.nodes { n.v = v; } self.speed = level(v); self.vel = v; }
+    /// The same moment, told from another origin (everything lies `by` further on). A step is so short that far from the origin the last digit of a place is already a speed: at 1 km 3 cm/s. So whoever goes far moves the origin along
+    pub fn shift(&mut self, by: Vec3) { let b = &mut self.body; for c in &mut b.cores { c.x += by; } for n in &mut b.nodes { n.x += by; } b.shift(by); for c in &mut self.was.cores { c.0 += by; } for n in &mut self.was.nodes { *n += by; } for l in &mut self.limbs { l.shift(by); } for a in &mut self.wish.aims { a.x += by; }
+        if self.wish.hip.is_finite() { self.wish.hip += by.y; } self.feel.ground += by.y; if let Some(f) = &mut self.feel.floor { *f += by.y; } if let Some(l) = &mut self.level { *l += by.y; } self.tight.shift(by); self.feet += by; }
     pub fn sizes(&self) -> &Sizes { &self.sizes }
     pub fn stance(&self) -> Stance { self.stance }
     /// 0 lungs empty, 1 full

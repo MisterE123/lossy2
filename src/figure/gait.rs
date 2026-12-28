@@ -23,6 +23,7 @@ pub struct Limb { pub arm: bool, pub s: usize, pub tip: Tip, pub state: State,
     pub plant: [Option<(Vec3, Vec3)>; 2],
     /// share of the body's weight it is asked to carry
     pub share: f32 }
+impl Limb { pub fn shift(&mut self, by: Vec3) { for p in self.from.iter_mut().chain(&mut self.to).chain(&mut self.goal.0) { *p += by; } self.over += by.y; self.goal.1 += by.y; for p in self.plant.iter_mut().flatten() { p.0 += by; } } }
 pub fn limbs() -> [Limb; 4] { std::array::from_fn(|l| Limb { arm: l < 2, s: l % 2, tip: if l < 2 { Tip::Palm } else { Tip::Sole }, state: State::Free, leans: false, t: 0.0, long: 0.3, off: 0.0, from: [Vec3::ZERO; 2], to: [Vec3::ZERO; 2], over: 0.0, aimed: 0, goal: ([Vec3::ZERO; 2], 0.0), toe: Vec3::NEG_Z, flat: Vec3::NEG_Z, roll: 0.0, plant: [None; 2], share: 0.0 }) }
 
 /// How one pair of limbs goes. stride: m from one print of a limb to its next; duty: share of the time it stands; lift: how high it swings over what lies there; quick: the shortest swing (s); out, fore: where it stands under (or before) its joint
