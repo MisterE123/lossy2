@@ -18,9 +18,9 @@ A first-person walk through endless places that a half-forgotten memory kept. It
 
 **[The newest version for Windows](https://github.com/MisterE123/lossy2/releases/latest)**: unpack the zip into a folder of its own and start the program. It needs a graphics card with Vulkan or Direct3D 12. It is made on an RTX 3090; smaller cards have not been tested. The first start takes some minutes, because the shaders are compiled.
 
-## Real caves are dangerous
+## Going into a real cave
 
-This is a game, and nothing in it teaches caving. Real caving can injure or kill you. **Never attempt it alone or with amateurs.** Go only with experienced cavers, with the right equipment, and with someone outside who knows where you are and when you will be back. In the United States, the [National Speleological Society](https://caves.org) can put you in touch with a local group.
+This is a game, and nothing in it teaches caving. Real caving can be very dangerous: **never attempt it alone or with amateurs.** With experienced cavers it is safe and a lot of fun. The way in is a *grotto*, a local caving club that takes beginners along, lends or explains the equipment, and looks after its caves. In the United States, the [National Speleological Society](https://caves.org) lists them; most other countries have clubs of their own.
 
 ## Where it stands
 
