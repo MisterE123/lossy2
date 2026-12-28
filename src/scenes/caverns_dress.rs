@@ -1,9 +1,10 @@
 // What stands, hangs, lies and was left behind in the caves. Part of caverns.rs.
 /// what water dug and laid in one feature: pools and their banks, and the joints in the roofs of shafts, with the water that leaves them. Done before anything is set down, so that nothing that lies there has its ground taken away afterwards
 #[derive(Default)] struct Wet { plan: Plan, keep: Vec<(Vec3, f32)>, banks: Vec<(Vec3, f32, i32)>, skins: Vec<(Vec3, f32)>, jets: Vec<Jet> }
+fn gets_wet(f: &Feat) -> bool { match &f.what { What::E(e) => !matches!(e.prov, Prov::Lava | Prov::Ice) && !(e.way == Way::Slot && e.flow == 0.0) && !e.day, What::N(n, _) => matches!(n.room, Room::Dome | Room::Aven | Room::Mud | Room::Jewel | Room::Decorated | Room::Sump) && !matches!(n.prov, Prov::Lava | Prov::Ice), What::P(e) => e.prov != Prov::Lava && e.pts.iter().any(|p| p.water > 0.0), What::C(c) => c.live && c.h.mouth <= NO_BODY && matches!(c.h.why, Why::Shaft | Why::Sink), What::S(_) => false } }
 fn wets(seed: u32, f: &Arc<Feat>) -> Arc<Wet> {
     static C: Kept<(u32, (u32, u32, u32)), Arc<Wet>> = OnceLock::new(); once(&C, (seed, f.id()), 3000, || {
-    let has = match &f.what { What::E(e) => !matches!(e.prov, Prov::Lava | Prov::Ice) && !(e.way == Way::Slot && e.flow == 0.0) && !e.day, What::N(n, _) => matches!(n.room, Room::Dome | Room::Aven | Room::Mud | Room::Jewel | Room::Decorated | Room::Sump) && !matches!(n.prov, Prov::Lava | Prov::Ice), What::P(e) => e.prov != Prov::Lava && e.pts.iter().any(|p| p.water > 0.0), What::C(c) => c.live && c.h.mouth <= NO_BODY && matches!(c.h.why, Why::Shaft | Why::Sink), What::S(_) => false };
+    let has = gets_wet(f);
     let p = if !has { Arc::default() } else { let mut d = Dress::new(seed, f, 37, field(seed, f.lo - 3.0, f.hi + 3.0)); match &f.what { What::E(e) => d.wet_edge(e), What::N(n, w) => d.wet_node(n, w), What::P(e) => { d.wet_piece(e); /* the stream itself fills them (caverns_water.rs) */ d.o.waters.clear(); } What::C(c) => if d.r.chance(0.6) { d.joint(c.h.p + Vec3::Y * 2.0); } What::S(_) => {} } Arc::new(Wet { plan: d.o, keep: d.keep, banks: d.banks, skins: d.skins, jets: d.jets }) }; p })
 }
 /// where many hollows met, a bit of rock may have been left between them that hangs on nothing: it is looked for just behind the wall of every hollow, and dug away

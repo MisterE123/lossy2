@@ -9,6 +9,10 @@ const FOOT: f32 = 3.0; const MIDST: f32 = 7.0;
 #[derive(Clone, Copy, Debug)] struct Bay { /// on the shore, in the middle of the stretch
     at: Vec3, /// over the sea it belongs to
     sea: u32, open: bool }
+impl Bay {
+    /// where `hanging` looks for rock that nothing holds: half the length of a stretch, and as far as its neighbours look too. The order of the jobs (caverns.rs, ahead) must know it as well
+    fn looks(&self) -> Aabb { const HALF: f32 = 18.0; Aabb { lo: self.at - vec3(HALF, FOOT + 2.0, HALF), hi: self.at + vec3(HALF, 33.0, HALF) } }
+}
 /// is the sea in the game? SEA=0 leaves it out, to compare. The trial map has it always
 fn seas_on() -> bool { static ON: OnceLock<bool> = OnceLock::new(); *ON.get_or_init(|| std::env::var("SEA").map_or(true, |v| v != "0")) }
 impl Sea {
@@ -60,7 +64,7 @@ fn cliff(seed: u32, q: &Sea, c: &Country, line: &[(Vec3, Vec3)], rm: u32, key: u
 }
 /// Where a cave comes out beside a notch or a chute, a bit of rock may have been cut free on all sides. Whatever hangs together with neither the walls nor the bed has long fallen: it is dug away. Looked for on a grid of half a metre; where the rock or the air is thick a coarser one will do. What only a skin joins to the wall hangs too
 fn hanging(seed: u32, f: &Feat, b: &Bay) -> Vec<Prim> {
-    const ST: f32 = 0.5; const SKIN_: f32 = -0.12; /* half its length and as far as its neighbours look too */ const HALF: f32 = 18.0; let a = Aabb { lo: b.at - vec3(HALF, FOOT + 2.0, HALF), hi: b.at + vec3(HALF, 33.0, HALF) }; let mut all = Plan::default(); for q in feats(seed, &a) { all.prims.extend(kept(seed, &q).iter().filter(|p| p.op != Op::Paint as u32 && p.layer < L_THING).cloned()); } all.finish(&a); let rock = Field::over(all.prims, a.lo, a.hi);
+    const ST: f32 = 0.5; const SKIN_: f32 = -0.12; let a = b.looks(); let mut all = Plan::default(); for q in feats(seed, &a) { all.prims.extend(kept(seed, &q).iter().filter(|p| p.op != Op::Paint as u32 && p.layer < L_THING).cloned()); } all.finish(&a); let rock = Field::over(all.prims, a.lo, a.hi);
     let m = ((a.hi - a.lo) / (9.0 * ST)).floor().as_ivec3().max(IVec3::ONE) * 3; let n = m * 3; let id = |c: IVec3| (c.x + n.x * (c.z + n.z * c.y)) as usize; let at = |c: IVec3| a.lo + (c.as_vec3() + 0.5) * ST; let mut full = vec![false; (n.x * n.y * n.z) as usize];
     let wide: Vec<Option<bool>> = { let w = m / 3; (0..w.x * w.y * w.z).map(|i| { let d = rock.d(at(ivec3(i % w.x, i / (w.x * w.z), i / w.x % w.z) * 9 + 4)); (d.abs() > 4.0).then_some(d < 0.0) }).collect() };
     for y in 0..m.y { for z in 0..m.z { for x in 0..m.x { let c = ivec3(x, y, z) * 3; if let Some(d) = wide[((x / 3) + m.x / 3 * (z / 3 + m.z / 3 * (y / 3))) as usize] { if d { for k in 0..27 { full[id(c + ivec3(k % 3, k / 9, k / 3 % 3))] = true; } } continue; } let d = rock.d(at(c + 1)); for k in 0..27 { let e = c + ivec3(k % 3, k / 9, k / 3 % 3); full[id(e)] = if d.abs() > 1.25 { d < 0.0 } else { rock.d(at(e)) < SKIN_ }; } } } }
