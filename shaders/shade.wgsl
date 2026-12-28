@@ -282,13 +282,13 @@ fn meetSheet(w: Water, o: vec3f, d: vec3f) -> f32 {
   let fall = f32(w.mask.w & 0xffffu) * 0.001; let level = fall == 0.0; let moves = w.flow <= 1.0; let len = length(d.xz); let steep = abs(d.y) > 0.3 * len; let e = select(d, select(vec3f(-1e-6), vec3f(1e-6), d >= vec3f(0.0)), abs(d) < vec3f(1e-6)); let plane = (w.level - o.y) / e.y;
   let room = select(0.002, CREST, moves); let lo = (vec3f(w.lo.x - 1.0, w.level - fall - room, w.lo.z - 1.0) - o) / e; let hi = (vec3f(w.hi.x + 1.0, w.level + room, w.hi.z + 1.0) - o) / e; let near = min(lo, hi); let back = max(lo, hi); let t0 = max(max(near.x, max(near.y, near.z)), LENS); var t1 = min(back.x, min(back.y, back.z)); if (t0 >= t1) { return -1.0; }
   if (level) { if (!moves || t0 >= WAVES) { return select(-1.0, plane, plane >= LENS); } t1 = min(t1, WAVES); }
-  let once = level && steep; let least = (t1 - t0) / select(14.0, 10.0, level); let most = max(0.6 / max(len, 1e-3), least); let sinks = max(abs(d.y) + select(0.3 * len, 0.0, steep), 1e-3);
+  let once = level && steep; let sinks = max(abs(d.y) + select(0.3 * len, 0.0, steep), 1e-3);
   /* a, b: the last places on this side and on the other; way: 0 it begins, 1 it walks, 2 and more: it closes in */ var t = select(t0, plane, once); var a = t; var b = t; var ha = 0.0; var hb = 0.0; var way = 0;
-  for (var k = 0; k < 20; k++) { let h = overSheet(w, o + d * t, moves && t < WAVES);
+  for (var k = 0; k < 24; k++) { let h = overSheet(w, o + d * t, moves && t < WAVES);
     if (once) { /* close before the eye it is not the last millimetre that decides but the side the eye is on */ if (way == 1) { return select(-1.0, max(a, LENS), (h < 0.0) == (d.y > 0.0)); } t -= h / d.y; if (abs(h) < 0.003 || k == 3) { if (t >= 2.0 * LENS) { return t; } a = t; t = LENS; way = 1; } continue; }
     if (way > 1) { if (abs(h) < 0.002) { return t; } if ((h < 0.0) == (ha < 0.0)) { a = t; ha = h; } else { b = t; hb = h; } }
     else if (way == 1 && (h < 0.0) != (ha < 0.0)) { b = t; hb = h; }
-    else { if (t >= t1) { break; } way = 1; a = t; ha = h; t = min(t + clamp(abs(h) / sinks, least, most), t1); continue; }
+    else { if (t >= t1) { break; } way = 1; a = t; ha = h; /* as far as the surface cannot have come up to it, and no less than what there is to see at this distance; the last steps share what is left */ t = min(t + max(max(abs(h) / sinks, 0.2 + 0.08 * t), select(0.0, (t1 - t) / f32(max(18 - k, 1)), k > 12)), t1); continue; }
     way++; t = mix(a, b, clamp(ha / (ha - hb), 0.02, 0.98)); if (way == 5) { return t; } }
   /* beyond the waves a level sheet is a plane again */ return select(-1.0, max(plane, t1), level && t1 == WAVES && plane > 0.0); }
 fn milkOf(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let v = idx[w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y)]; return select(f32(v >> 26u) * 0.0125, f32((v >> 20u) & 15u) / 15.0, (w.mask.w >> 31u) == 1u); }
