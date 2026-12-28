@@ -33,7 +33,7 @@ fn within(p: &Prim, r: &mut Rng) -> Vec3 { if p.kind == 9 { return p.lo + (p.hi 
 
 impl Dress {
     /// the ground right under a place, looked for from `up` above it; None if that is inside something
-    fn under(&self, x: f32, z: f32, y: f32) -> Option<f32> { let o = vec3(x, y, z); if self.f.d(o) < 0.012 { return None; } self.f.floor(o).map(|g| g.y) }
+    fn under(&self, x: f32, z: f32, y: f32) -> Option<f32> { let o = vec3(x, y, z); let d0 = self.f.d(o); if d0 < 0.012 { return None; } self.f.floor_from(o, d0).map(|g| g.y) }
     /// Lay a body down at a place: which way round, turned by yaw, leaning by `lean` out of the lie of the ground (then it is that much deeper in it). `deep`: how much of its height may vanish. Gives its place and turn, or None if it cannot lie there without a gap.
     fn settle(&self, sh: &Shape, face: usize, at: Vec3, yaw: f32, lean: Vec3, deep: f32) -> Option<(Vec3, Quat)> {
         let n = sh.faces[face].0; let q0 = yawq(yaw) * Quat::from_rotation_arc(n, Vec3::NEG_Y); let ys: Vec<f32> = sh.corners.iter().map(|c| (q0 * *c).y).collect(); let (lo, hi) = (ys.iter().copied().fold(9e9, f32::min), ys.iter().copied().fold(-9e9, f32::max)); let tall = hi - lo; let size = sh.faces[face].2.sqrt(); let sole = sh.sole(face, (size * 0.2).clamp(0.02, 0.10)); let clear = tall * 0.6 + size * 0.35 + 0.08;
