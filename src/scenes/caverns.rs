@@ -107,9 +107,48 @@ fn curves(s: &[St]) -> Vec<(Vec3, Vec3, Vec3, f32, f32)> { (1..s.len() - 1).map(
 include!("caverns_make.rs");
 include!("caverns_kinds.rs"); include!("caverns_sea.rs"); include!("caverns_grow.rs"); include!("caverns_net.rs");
 
+// Who asks for a piece of the plan may need it again after all the neighbouring pieces have been made.
+// Keep everything asked for since the oldest plan still at work. Only a full cache needs to ask when that was.
+fn tick() -> u64 { static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
+static PLANS: Mutex<(Vec<u64>, Vec<Box<dyn FnOnce() + Send>>)> = Mutex::new((vec![], vec![]));
+struct Planning(u64);
+impl Planning { fn begin() -> Self { let mut p = PLANS.lock().unwrap(); let start = tick(); p.0.push(start); Self(start) } }
+impl Drop for Planning {
+    fn drop(&mut self) {
+        let later = { let mut p = PLANS.lock().unwrap(); p.0.retain(|&t| t != self.0); std::mem::take(&mut p.1) };
+        for trim in later { trim(); }
+    }
+}
+
 /// what is worked out once and remembered. Where two threads want the same, one works and the other waits: they used to do the whole work side by side, up to ten times over
-type Kept<K, V> = OnceLock<Mutex<HashMap<K, Arc<OnceLock<V>>>>>;
-fn once<K: std::hash::Hash + Eq, V: Clone>(c: &Kept<K, V>, k: K, most: usize, f: impl FnOnce() -> V) -> V { let cell = { let mut c = c.get_or_init(Default::default).lock().unwrap(); /* what is being made stays, or another begins the same again */ if c.len() > most && !c.contains_key(&k) { c.retain(|_, v| v.get().is_none()); } c.entry(k).or_default().clone() }; if let Some(v) = cell.get() { return v.clone(); } let prof = { static P: OnceLock<bool> = OnceLock::new(); *P.get_or_init(|| std::env::var("PROF").is_ok()) }; /* who waits for another keeps no core busy: a course may take it meanwhile */ let rest = std::cell::Cell::new(Busy::own().then(|| Busy::with(-1))); let f = || { rest.set(None); f() }; if !prof { return cell.get_or_init(f).clone(); } let t0 = std::time::Instant::now(); let mut mine = false; let v = cell.get_or_init(|| { mine = true; f() }).clone(); let t = t0.elapsed().as_secs_f32(); if t > 0.4 { eprintln!("PROF once {t:.2} s {}: {} for {}", if mine { "made" } else { "waited" }, std::any::type_name::<V>().rsplit("caverns::").next().unwrap_or(""), std::any::type_name::<K>()); } v }
+type Kept<K, V> = OnceLock<Mutex<Remember<K, V>>>;
+struct Remember<K, V> { by: HashMap<K, (u64, Arc<OnceLock<V>>)>, age: std::collections::BTreeMap<u64, K>, later: bool }
+impl<K: Copy + std::hash::Hash + Eq + Send + 'static, V: Send + Sync + 'static> Remember<K, V> {
+    fn trim(cache: &'static Mutex<Self>, most: usize, again: bool) {
+        let mut gone = vec![];
+        let mut c = cache.lock().unwrap(); if c.later && !again { return; } c.later = false;
+        if c.by.len() <= most { return; }
+        let mut plans = PLANS.lock().unwrap(); let first = plans.0.first().copied().unwrap_or(u64::MAX);
+        // A cell without an answer may be in somebody's hands. Passing it over costs less than doing the same work twice.
+        let old: Vec<_> = c.age.range(..first).filter_map(|(&t, &k)| c.by[&k].1.get().map(|_| (t, k))).take(c.by.len() - most).collect();
+        for (t, k) in old { c.age.remove(&t); gone.push(c.by.remove(&k).unwrap()); }
+        if c.by.len() > most && !plans.0.is_empty() { c.later = true; plans.1.push(Box::new(move || Self::trim(cache, most, true))); }
+        // A single map may own thousands of bodies. Let the next reader in before freeing them.
+        drop(plans); drop(c); drop(gone);
+    }
+}
+fn once<K: Copy + std::hash::Hash + Eq + Send + 'static, V: Clone + Send + Sync + 'static>(c: &'static Kept<K, V>, k: K, most: usize, f: impl FnOnce() -> V) -> V {
+    let cache = c.get_or_init(|| Mutex::new(Remember { by: HashMap::new(), age: Default::default(), later: false }));
+    let (cell, full) = {
+        let mut c = cache.lock().unwrap(); let t = tick();
+        let cell = if let Some((old, cell)) = c.by.get_mut(&k) { let last = std::mem::replace(old, t); let cell = cell.clone(); c.age.remove(&last); cell }
+            else { let cell = Arc::new(OnceLock::new()); c.by.insert(k, (t, cell.clone())); cell };
+        c.age.insert(t, k); (cell, c.by.len() > most)
+    };
+    if let Some(v) = cell.get() { return v.clone(); }
+    let make = || { let prof = { static P: OnceLock<bool> = OnceLock::new(); *P.get_or_init(|| std::env::var("PROF").is_ok()) }; /* who waits for another keeps no core busy: a course may take it meanwhile */ let rest = std::cell::Cell::new(Busy::own().then(|| Busy::with(-1))); let f = || { rest.set(None); f() }; if !prof { return cell.get_or_init(f).clone(); } let t0 = std::time::Instant::now(); let mut mine = false; let v = cell.get_or_init(|| { mine = true; f() }).clone(); let t = t0.elapsed().as_secs_f32(); if t > 0.4 { eprintln!("PROF once {t:.2} s {}: {} for {}", if mine { "made" } else { "waited" }, std::any::type_name::<V>().rsplit("caverns::").next().unwrap_or(""), std::any::type_name::<K>()); } v };
+    let v = make(); if full { Remember::trim(cache, most, false); } v
+}
 fn tile(seed: u32, i: i32, j: i32) -> Arc<Tile> { static C: Kept<(u32, i32, i32), Arc<Tile>> = OnceLock::new(); once(&C, (seed, i, j), 400, || Arc::new(if seed & GAME != 0 { net_tile(seed, i, j) } else { make_tile(seed, i, j) })) }
 fn feats(seed: u32, a: &Aabb) -> Vec<Arc<Feat>> { let f = |v: f32| (v / TILE).floor() as i32; let mut o: Vec<Arc<Feat>> = vec![]; for j in f(a.lo.z)..=f(a.hi.z) { for i in f(a.lo.x)..=f(a.hi.x) { for q in tile(seed, i, j).iter() { if a.hits(q.lo, q.hi) && !o.iter().any(|x| x.key == q.key) { o.push(q.clone()); } } } } o.sort_by_key(|x| x.key); o }
 fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let mut p = Plan::default(); for f in feats(seed, &a) { p.prims.extend(kept(seed, &f).iter().cloned()); } p.lights.clear(); p.finish(&a); Field::over(p.prims, lo, hi) }
@@ -120,9 +159,87 @@ include!("caverns_survey.rs");
 include!("caverns_new.rs");
 include!("caverns_brook.rs"); include!("caverns_dams.rs"); include!("caverns_fall.rs"); include!("caverns_water.rs"); include!("caverns_course.rs"); include!("caverns_drops.rs"); include!("caverns_show.rs"); include!("caverns_find.rs");
 
-/// the dressing of many ways at once, on as many cores as there are but two; each is kept, and is the same whoever makes it first
-fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) { let prof = std::env::var("PROF").is_ok(); let say = |w: &str, i: usize, t: std::time::Instant| { let t = t.elapsed().as_secs_f32(); if prof && t > 0.5 { let f = &fs[i]; eprintln!("PROF {w} {t:.2} s: {} {} to {}, {} solids", match &f.what { What::P(_) => "way", What::C(_) => "room", What::N(..) => "knot", _ => "edge" }, f.lo, f.hi, f.body.prims.len()); } }; let t0 = std::time::Instant::now();
-    many(fs.len(), &|i| { let t = std::time::Instant::now(); wets(seed, &fs[i]); say("wet", i, t); }); if prof { eprintln!("PROF wets {:.2?}", t0.elapsed()); } /* also those that only touch these: else each is made while another waits for it, one after the other */ let all: Vec<Arc<Feat>> = { let mut seen = std::collections::HashSet::new(); let mut v = vec![]; for f in fs { for q in feats(seed, &Aabb { lo: f.lo, hi: f.hi }) { if seen.insert(q.id()) { v.push(q); } } } v }; let mut all = all; /* and the rock under the water of this area, which reaches farther */ let raws = if seed & GAME != 0 { beneath(seed, &a.grow(REACH)) } else { vec![] }; { let mut seen: std::collections::HashSet<(u32, u32, u32)> = all.iter().map(|f| f.id()).collect(); for (.., lo, hi) in &raws { for f in feats(seed, &Aabb { lo: *lo, hi: *hi }) { if seen.insert(f.id()) { all.push(f); } } } } let slow = Mutex::new((0.0f32, 0u32)); /* the water needs only what is laid: its tiles are made among the rest and first, for single ones take a second */ let wt = if seed & GAME != 0 { tiles(a) } else { vec![] }; many(all.len() + raws.len() + wt.len() + fs.len(), &|i| { if i < all.len() { laid(seed, &all[i]); return; } let i = i - all.len(); if i < raws.len() { let q = raws[i]; raw(seed, q.0, q.1, q.2); return; } let i = i - raws.len(); if i < wt.len() { ponds(seed, wt[i].0, wt[i].1); return; } let i = i - wt.len(); let t = std::time::Instant::now(); dressed(seed, &fs[i]); say("dressed", i, t); let t = t.elapsed().as_secs_f32(); let mut s = slow.lock().unwrap(); if t > s.0 { *s = (t, fs[i].key); } }); if std::env::var("PROF").is_ok() { let s = *slow.lock().unwrap(); let f = fs.iter().find(|f| f.key == s.1); if let Some(f) = f { eprintln!("PROF slowest {:.2} s: {} {} to {}", s.0, match &f.what { What::P(_) => "way", What::C(_) => "room", _ => "other" }, f.lo, f.hi); } } }
+/// A way waits only for the rock it touches. Begin with what the longest jobs need, and among equals with what most others need.
+fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
+    let _plan = Planning::begin();
+    #[derive(Clone, Copy, Hash, PartialEq, Eq)]
+    enum Job { Keep(usize), Wet(usize), Lay(usize), Dress(usize), Raw(i32, i32, bool), Course(i32, i32, bool), Pond(i32, i32) }
+    use Job::*;
+    struct Work { seed: u32, rain: bool, fs: Vec<Arc<Feat>>, ids: HashMap<(u32, u32, u32), usize>, jobs: Vec<Job>, by: HashMap<Job, usize>, after: Vec<Vec<usize>>, need: Vec<usize>, cost: Vec<usize> }
+    impl Work {
+        fn feature(&mut self, f: Arc<Feat>) -> usize { *self.ids.entry(f.id()).or_insert_with(|| { self.fs.push(f); self.fs.len() - 1 }) }
+        fn add(&mut self, job: Job) -> usize {
+            if let Some(&i) = self.by.get(&job) { return i; }
+            let seed = self.seed; let mut before = vec![];
+            let cost = match job {
+                Keep(i) => self.fs[i].body.prims.len(),
+                Wet(i) | Lay(i) | Dress(i) => {
+                    let f = self.fs[i].clone(); let area = Aabb { lo: f.lo, hi: f.hi };
+                    let area = if matches!(job, Lay(_)) { area } else { area.grow(3.0) };
+                    if !matches!(job, Wet(_)) || gets_wet(&f) {
+                        for q in feats(seed, &area) { let j = self.feature(q); match job {
+                            Wet(_) => before.push(self.add(Keep(j))),
+                            Lay(_) => { before.push(self.add(Keep(j))); before.push(self.add(Wet(j))); }
+                            _ => { before.push(self.add(Lay(j))); before.push(self.add(Wet(j))); }
+                        } }
+                    }
+                    f.body.prims.len() * if matches!(job, Dress(_)) { 3 } else { 1 }
+                }
+                Raw(x, z, high) => {
+                    let (d, l, h) = own_dew(seed, x, z, high);
+                    if !d.is_empty() { let (lo, hi, _) = course_area(l, h); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); before.push(self.add(Wet(i))); } /* the everyday water has built its dams before a flood comes */ if high { for (u, v) in squares_in(seed, lo - 1.0, hi + 1.0, false) { before.push(self.add(Raw(u, v, false))); } } }
+                    d.len() * 12
+                }
+                Course(x, z, high) => {
+                    before.push(self.add(Raw(x, z, high)));
+                    let d = own_dew(seed, x, z, high).0;
+                    if !d.is_empty() { for (u, v) in RING { if d.iter().any(|q| if q.s.room { q.touches((x + u, z + v), OVER) } else { weigh(q.s.p, x + u, z + v) > 0.0 }) { before.push(self.add(Raw(x + u, z + v, high))); } }
+                        if high { for v in z-1..=z+1 { for u in x-1..=x+1 { before.push(self.add(Course(u, v, false))); } } }
+                    }
+                    d.len()
+                }
+                Pond(x, z) => {
+                    let lo = vec3(x as f32 * WT, 0.0, z as f32 * WT); let hi = lo + vec3(WT, 0.0, WT);
+                    for high in [false, true] { if high && !self.rain { break; } for (u, v) in squares_in(seed, lo - WS, hi + WS, high) { before.push(self.add(Course(u, v, high))); } }
+                    1
+                }
+            };
+            let i = self.jobs.len(); self.jobs.push(job); self.by.insert(job, i); self.after.push(vec![]); self.cost.push(cost); self.need.push(before.len());
+            for b in before { self.after[b].push(i); } i
+        }
+    }
+    let mut w = Work { seed, rain: rains(), fs: vec![], ids: HashMap::new(), jobs: vec![], by: HashMap::new(), after: vec![], need: vec![], cost: vec![] };
+    for f in fs { let i = w.feature(f.clone()); w.add(Dress(i)); }
+    // A mouth just beyond the plan may send a fall into it.
+    for (x, z) in squares_in(seed, a.lo - REACH, a.hi + REACH, false) { w.add(Course(x, z, false)); }
+    for (x, z) in tiles(a) { w.add(Pond(x, z)); }
+    let n = w.jobs.len();
+    // Count the longest way still to go from here. The number of solids and the length of a stream stand in for time.
+    for i in (0..n).rev() { w.cost[i] += w.after[i].iter().map(|&j| w.cost[j]).max().unwrap_or(0); }
+    let rank = |i: usize| (w.cost[i] * (8 + w.after[i].len().min(32)), i);
+    let ready: std::collections::BinaryHeap<_> = (0..n).filter(|&i| w.need[i] == 0).map(rank).collect();
+    let prof = std::env::var("PROF").is_ok(); let slow = Mutex::new((0.0f32, 0usize));
+    let queue = Mutex::new((ready, w.need, false)); let wake = std::sync::Condvar::new();
+    // Every input was put in the list before its user. Thus the first unfinished job is running or ready, even with just one worker.
+    // Nobody holds the queue while making anything. A lookup missed here makes its own inputs in the same order, never waiting for a queued job.
+    many(n, &|_| {
+        let i = { let mut q = queue.lock().unwrap(); loop { if q.2 { return; } if let Some((_, i)) = q.0.pop() { break i; } q = wake.wait(q).unwrap(); } };
+        let start = std::time::Instant::now();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match w.jobs[i] {
+            Keep(k) => { kept(seed, &w.fs[k]); } Wet(k) => { wets(seed, &w.fs[k]); } Lay(k) => { laid(seed, &w.fs[k]); } Dress(k) => { dressed(seed, &w.fs[k]); }
+            Raw(x, z, high) => { raw(seed, x, z, high); } Course(x, z, high) => { course(seed, x, z, high); } Pond(x, z) => { ponds_in(seed, x, z, w.rain); }
+        }));
+        if prof { if let Wet(k) | Lay(k) | Dress(k) = w.jobs[i] {
+            let t = start.elapsed().as_secs_f32(); let f = &w.fs[k];
+            let what = match w.jobs[i] { Wet(_) => "wet", Lay(_) => "laid", _ => { let mut s = slow.lock().unwrap(); if t > s.0 { *s = (t, k); } "dressed" } };
+            if t > 0.5 { eprintln!("PROF {what} {t:.2} s: {} to {}, {} solids", f.lo, f.hi, f.body.prims.len()); }
+        } }
+        let mut q = queue.lock().unwrap();
+        if let Err(e) = done { q.2 = true; drop(q); wake.notify_all(); std::panic::resume_unwind(e); }
+        for &j in &w.after[i] { q.1[j] -= 1; if q.1[j] == 0 { q.0.push(rank(j)); wake.notify_one(); } }
+    });
+    if prof { let (t, i) = slow.into_inner().unwrap(); if t > 0.0 { let f = &w.fs[i]; eprintln!("PROF slowest {t:.2} s: {} to {}", f.lo, f.hi); } }
+}
 /// how many cores the planning keeps busy just now
 static BUSY: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 thread_local! { static OWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -158,7 +275,7 @@ impl Scene for Caverns {
     fn finds(&self, seed: u32, half: f32, only: Option<&str>, say: &mut dyn FnMut(String)) -> Vec<(String, Vec3, f32, f32)> { survey(seed, half, only, say).into_iter().map(|(n, q)| (format!("{n}: {}", q.note), q.eye, q.yaw, q.pitch)).collect() }
     /// the map of the regions one may come to next: each takes a second or more, and used to be begun only when a plan stood waiting for it
     fn soon(&self, seed: u32, a: &Aabb) { if seed & GAME == 0 { return; } let b = a.grow(4.0 + 135.0 + 90.0); let mid = (a.lo + a.hi) * 0.5; let f = |v: f32| (v / REG).floor() as i32; let mut v = vec![]; for z in f(b.lo.z)..=f(b.hi.z) { for x in f(b.lo.x)..=f(b.hi.x) { v.push((x, z)); } } v.sort_by_key(|q| flat(vec3((q.0 as f32 + 0.5) * REG, 0.0, (q.1 as f32 + 0.5) * REG) - mid).length() as i32); for q in v { net_feats(seed, q.0, q.1); } }
-    fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { LAST.store(seed, std::sync::atomic::Ordering::Relaxed);
+    fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { let _plan = Planning::begin(); LAST.store(seed, std::sync::atomic::Ordering::Relaxed);
         let t0 = std::time::Instant::now(); if seed & GAME != 0 { /* the regions round here at once */ let b = a.grow(4.0 + 135.0); let f = |v: f32| (v / REG).floor() as i32; let mut v = vec![]; for z in f(b.lo.z)..=f(b.hi.z) { for x in f(b.lo.x)..=f(b.hi.x) { v.push((x, z)); } } many(v.len(), &|i| { let t = std::time::Instant::now(); net_feats(seed, v[i].0, v[i].1); if std::env::var("PROF").is_ok() { eprintln!("PROF region {:?} {:.2?}", v[i], t.elapsed()); } }); } let fs = feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }); let t1 = t0.elapsed(); if seed & GAME != 0 { ahead(seed, &fs, a); } if std::env::var("PROF").is_ok() { eprintln!("PROF {} feats: map {:.1?}, dress {:.1?}", fs.len(), t1, t0.elapsed() - t1); }
         let mut raw: Vec<Drip> = vec![]; /* the small pools of the dressing */ let mut small: Vec<usize> = vec![]; let mut sets: Vec<crate::plan::Set> = vec![]; for f in feats(seed, &if seed & GAME != 0 { a.grow(4.0) } else { *a }) { out.prims.extend(laid(seed, &f).iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let d = dressed(seed, &f); out.pour(&f.body); out.prims.extend(d.prims.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()); let k = out.waters.len(); out.pour(&d); small.extend(k..out.waters.len()); sets.extend(d.sets.iter().cloned()); raw.extend(d.drips.iter().copied()); out.alive.extend(d.alive.iter().cloned()); out.tufts.extend(d.tufts.iter().cloned()); let has = |p: Vec3| a.grow(1.0).has(p); out.sounds.extend(d.sounds.iter().filter(|s| has(s.pos)).cloned()); out.notes.extend(d.notes.iter().filter(|s| has(s.pos)).cloned()); }
         /* the nearest are made first */ let mid = (a.lo + a.hi) * 0.5; if seed & GAME != 0 { let t = std::time::Instant::now(); pools_in(seed, a, out); /* nothing grows where water falls */ sets.retain(|s| !out.falls.iter().any(|f| f.passes(s.pos))); /* where the water of the map stands or runs already it fills a small hollow too */ { /* asked of the water at its middle, wherever the plan ends: else it would be there in one plan and not in the next */ let drop: std::collections::HashSet<usize> = small.iter().copied().filter(|i| { let w = &out.waters[*i]; heights(seed, (w.lo + w.hi) * 0.5).iter().any(|l| *l > w.level - 0.06 && *l < w.level + 1.5) }).collect(); let mut i = 0; out.waters.retain(|_| { i += 1; !drop.contains(&(i - 1)) }); } if std::env::var("PROF").is_ok() { eprintln!("PROF water: {} bodies, {:.2} MB of outlines, {:.1?}", out.waters.len(), out.marks.len() as f32 / 262144.0, t.elapsed()); } } sets.sort_by(|x, y| x.pos.distance_squared(mid).total_cmp(&y.pos.distance_squared(mid)).then(x.r.key.cmp(&y.r.key))); /* every body near enough to be seen is made here and now, coarse and in its own shape: nothing stands in for it that would have to change under one's eyes. Further off the torch does not reach; there the plain shapes stand, unless the body is known already */ let t2 = std::time::Instant::now(); /* beyond 30 m the coarsest is what is drawn */ let near: Vec<(crate::casts::Recipe, u32)> = sets.iter().map(|s| (s, s.pos.distance(mid))).filter(|s| s.1 < 52.0).map(|(s, r)| (s.r.clone(), if r < 30.0 { crate::casts::FIRST } else { crate::casts::FIRST + 1 })).collect(); let mut near = near; /* who arrives waits in the dark until these are made: so first only those he can see from where he stands, and a step to each side of it. Two thirds stand behind rock */ let sight = out.arrive.then(|| Sight::new(out, a)); if let Some(v) = &sight { out.ends = v.ends(); out.open = out.ends.len() as f32 / crate::plan::SIGHTS as f32; if seed & GAME != 0 { let t = std::time::Instant::now(); let b = a.grow(2.5); let look: Vec<&crate::plan::Set> = sets.iter().filter(|s| s.pos.distance(mid) < 52.0 || b.has(s.pos)).collect(); let ok: Vec<std::sync::atomic::AtomicBool> = look.iter().map(|_| Default::default()).collect(); many(look.len(), &|i| ok[i].store(crate::casts::there(look[i].r.key) || v.sees(look[i]), std::sync::atomic::Ordering::Relaxed)); let n = look.len(); near = look.iter().zip(&ok).filter(|q| q.1.load(std::sync::atomic::Ordering::Relaxed)).map(|(s, _)| (s.r.clone(), if s.pos.distance(mid) < 30.0 { crate::casts::FIRST } else { crate::casts::FIRST + 1 })).collect(); out.rest = near.len() < n; if std::env::var("PROF").is_ok() { eprintln!("PROF sight: {} of {n} bodies, {:.0} % open, {:.2?}", near.len(), out.open * 100.0, t.elapsed()); } } } /* and those further off as well, the nearest first, so many in each plan: a plain shape that stood there while the splats were made was still seen from five metres, and then a formation twice as high grew before one's eyes */ if seed & GAME != 0 && !out.arrive { let b = a.grow(2.5); let mut had = std::collections::HashSet::new(); let far: Vec<_> = sets.iter().filter(|s| s.pos.distance(mid) >= 52.0 && b.has(s.pos) && !crate::casts::there(s.r.key) && had.insert(s.r.key)).collect(); out.rest |= far.len() > FAR; near.extend(far.into_iter().take(FAR).map(|s| (s.r.clone(), crate::casts::FIRST + 1))); } let new = crate::casts::ensure(&near); if std::env::var("PROF").is_ok() { eprintln!("PROF bodies: {} in the plan, {} near, {new} made in {:.2?}", sets.len(), near.len(), t2.elapsed()); } /* the bodies themselves are longer or stouter than the plain shapes that stood for them: measured once more against the paths */ let (slabs, lamps) = built(&out.prims); if !slabs.is_empty() { /* and no block out of a neighbouring region */ out.prims.retain(|p| p.mat != BLOCK || p.op != Op::Add as u32 || !in_way(&slabs, &lamps, p)); } for s in &sets { let mut s = s.clone(); if !slabs.is_empty() { if let Some(b) = crate::casts::get(s.r.key) { match room_for(&slabs, &lamps, &Prim::cast(s.r.key, s.pos, s.rot, s.scale, b.lo, b.hi)) { Some(d) => s.pos.y += d, None => continue } } } s.lay(a, out); }
@@ -203,6 +320,24 @@ impl Scene for Caverns {
             println!("region {i} {j} net {map:.3?} ({} runs), features {:.3?} ({})", n.runs.len(), t.elapsed(), f.len());
         } }
         println!("net per region {:.3?}", time / 9);
+    }
+    // By itself, since another plan at the same time may still have a claim on what we mean to forget.
+    #[test] #[ignore] fn remembering() {
+        static C: Kept<u32, u32> = OnceLock::new();
+        let ask = |k| once(&C, k, 2, || k);
+        let has = |k| C.get().unwrap().lock().unwrap().by.contains_key(&k);
+        ask(1); ask(2); ask(1); ask(3); assert!(has(1) && !has(2) && has(3));
+        { let _plan = Planning::begin(); ask(1); ask(4); ask(5); assert!(has(1) && !has(3) && has(4) && has(5)); }
+        assert!(!has(1) && has(4) && has(5));
+        once(&C, 6, 2, || { ask(7); ask(8); assert!(has(6) && has(8) && !has(7)); 6 });
+        assert_eq!(C.get().unwrap().lock().unwrap().by.len(), 2);
+    }
+    // Across the twenty-four regions the map remembers, then back over the last three.
+    #[test] #[ignore] fn revisit() {
+        let get = |i| net_feats(7 | GAME, i, 0);
+        for i in 0..26 { get(i); }
+        let t = Instant::now(); let n: usize = (22..25).rev().map(|i| get(i).len()).sum();
+        println!("revisit {n} features in {:.3?}", t.elapsed());
     }
     #[test] #[ignore] fn cold() { let t = Instant::now(); let plan = at(PLACES[0]); println!("cold plan {:.4?} ({} solids)", t.elapsed(), plan.prims.len()); }
 }

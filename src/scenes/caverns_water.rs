@@ -39,8 +39,8 @@ impl Pond {
 fn rains() -> bool { crate::scenes::RAIN.load(std::sync::atomic::Ordering::Relaxed) }
 fn ponds(seed: u32, i: i32, j: i32) -> Arc<Poured> { ponds_in(seed, i, j, rains()) }
 fn ponds_in(seed: u32, i: i32, j: i32, rain: bool) -> Arc<Poured> {
-    type One = Arc<OnceLock<Arc<Poured>>>; static C: OnceLock<Mutex<HashMap<(u32, i32, i32, bool), One>>> = OnceLock::new(); let c = C.get_or_init(Default::default);
-    /* whoever comes while another makes it waits for that one */ let one = { let mut c = c.lock().unwrap(); if c.len() > 600 { c.retain(|_, v| v.get().is_none()); } c.entry((seed, i, j, rain)).or_default().clone() }; one.get_or_init(|| Arc::new(pour(seed, i, j, rain))).clone()
+    static C: Kept<(u32, i32, i32, bool), Arc<Poured>> = OnceLock::new();
+    once(&C, (seed, i, j, rain), 600, || Arc::new(pour(seed, i, j, rain)))
 }
 /// the tiles of water that an area touches
 fn tiles(a: &Aabb) -> Vec<(i32, i32)> { let f = |v: f32| (v / WT).floor() as i32; let (x0, x1, z0, z1) = (f(a.lo.x), f(a.hi.x), f(a.lo.z), f(a.hi.z)); (z0..=z1).flat_map(|z| (x0..=x1).map(move |x| (x, z))).collect() }
