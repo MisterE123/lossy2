@@ -284,6 +284,10 @@ The player, after a long walk through it: "Much better ocean waves. Sea life and
 - Places kept free where a way to another level can come later (the jungle shore first).
 - Life and water are made for all their users at once: aquariums, beach, rig, ocean, sea caves.
 
+## The first start of a new version takes minutes [engine, speed]
+All shaders are prepared once per version and then kept in `coverings` (`wgpu_pipeline_cache_*.shaders`). Measured 28 Dec 2026 with a busy processor: 325 s of black screen with a title before the first picture, 17 s when they are kept. Longest: `main` 292 s, `bricks` 219 s, `airmap` 161 s, `dress` 112 s, `voxels` 110 s, `bake` 106 s (they run side by side). Not yet measured on a quiet computer.
+Wanted: say on the screen what is being done and how far it is; prepare the caves first and let the walker in as soon as the needed ones are there; find out why `main` and `bricks` take so long (loops unrolled by the driver); keep what did not change between versions.
+
 ## A sea cave that halves the frame rate [sea, caves, speed]
 In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 52 ms a picture, 25 everywhere else round this sea: 14 to 20 pictures a second.
 
@@ -295,3 +299,10 @@ Two functions are named `coat`. Last checked on 25 December.
 
 ## #48
 Cause found of a second fault that belongs here: at 117.00,21.04,40.64 4.347 -0.261, sixteen metres from the shaft, bedded and stained rock ends along a ruled diagonal, beyond it is a blurred grey without beds. Around every opening the true rock is swapped for a plain one inside an egg-shaped zone (`MOSS` in `caverns_new.rs`). The green fades out towards the border of the zone, the plain rock does not. The zone has to go; light and wet should work on the rock that is there.
+
+## Dying again soon wakes one at the checkpoint before, and a rescue key with a price [all levels, feature]
+Dying wakes one at the newest checkpoint. Dying again within about two minutes leads to the one before it, and so on backwards, so that nobody is caught in a place that kills.
+- Today drowning already leads to the newest safe checkpoint, but always to the same one.
+- The rescue key: R held for a second sets one back to the last edge, as now, at no cost. Held on, it offers the last few checkpoints, at a price: one wakes cold and tired, with less in the lamp.
+- Dying has the same price, so that nobody drowns on purpose to be rescued.
+- Survival only. In creative all checkpoints stay free.
