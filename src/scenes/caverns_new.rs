@@ -262,7 +262,7 @@ impl Scene for Caves {
     fn near(&self) -> f32 { 30.0 }
     fn ground(&self, m: u32, p: Vec3) -> Ground { Caverns.ground(m, p) } fn id(&self) -> &'static str { "caves" } fn bodies(&self) -> bool { std::env::var("NOBODY").is_err() } fn title(&self) -> &'static str { "The Caves" } fn shader(&self) -> &'static str { "caverns.wgsl" } fn env(&self) -> Env { Caverns.env() }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { new_start(seed | GAME) } fn called(&self, m: u32) -> String { Caverns.called(m) } fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { new_spots(seed | GAME) }
-    fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { Caverns.plan(seed | GAME, a, out) }
+    fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { Caverns.plan(seed | GAME, a, out) } fn soon(&self, seed: u32, a: &Aabb) { Caverns.soon(seed | GAME, a) }
     fn pull(&self, seed: u32, eye: Vec3) -> Option<(Vec3, bool)> { pull(seed | GAME, eye) }
     fn goals(&self) -> Vec<(String, String)> { goals().iter().map(|g| (g.0.to_string(), g.1.clone())).collect() }
     fn seeker(&self, seed: u32, k: usize) -> Option<super::Seek> { let mut s = Seeker::new(seed | GAME, goals().get(k)?.2); Some(Box::new(move |go| s.next(go))) }
