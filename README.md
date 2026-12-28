@@ -2,31 +2,39 @@
 
 A first-person walk through endless places that a half-forgotten memory kept. It is a native program written in Rust, and everything you see is drawn as Gaussian splats.
 
-![The Poolrooms](pictures/poolrooms.jpg)
+![A cave river](pictures/river.jpg)
 
 | | |
 |---|---|
-| ![The Library](pictures/library.jpg) | ![The House of Stairs](pictures/house-of-stairs.jpg) |
-| ![The Undercity](pictures/undercity.jpg) | ![The Complex](pictures/bunker.jpg) |
-| ![The Rig](pictures/rig.jpg) | ![The Night Aquarium](pictures/aquarium.jpg) |
+| ![A pool between stalagmites](pictures/pool.jpg) | ![Hanging dripstone](pictures/dripstone.jpg) |
+| ![A cave in glacier ice](pictures/ice.jpg) | ![A dry passage](pictures/passage.jpg) |
+| ![A flooded passage](pictures/flooded.jpg) | ![A forgotten show cave with its lights on](pictures/show-cave.jpg) |
+
+*Pictures from version BB, straight out of the program.*
 
 **No captured splats, photographs, 3D models or recordings are in this program** (the only pictures are public-domain paintings on the walls of one house). Every place is described by rules in the source. The program turns those rules into solid shapes and then into splats, on your graphics card, while you walk. That is why the places do not end.
 
-This is work in progress. Expect rough edges.
+## Download
 
-## The places
+**[The newest version for Windows](https://github.com/MisterE123/lossy2/releases/latest)**: unpack the zip into a folder of its own and start the program. It needs a graphics card with Vulkan or Direct3D 12. It is made on an RTX 3090; smaller cards have not been tested. The first start takes some minutes, because the shaders are compiled.
 
-The Caverns, The Complex, The Undercity, Rooms of Darkness, The Night Aquarium, The Poolrooms, The Shore, The Rig, The Lot, The High Meadow, More Forest Than Fits, The Trailer Park, The School, The Play Castle, The Library, The House of Stairs.
+## Where it stands
+
+At present all work goes into **The Caves**: endless limestone caves with rivers, lakes and springs that flow and flood, mazes, shafts, lava tubes, gypsum and marble caves, ice, forgotten show caves. Everything stands where a cause put it: water, cracks, time.
+
+Next come the open sea ringed by sea caves, then The Complex and The Night Aquarium. The other places in the list (The Undercity, Rooms of Darkness, The Poolrooms, The Shore, The Rig, The Lot, The High Meadow, More Forest Than Fits, The Trailer Park, The School, The Play Castle, The Library, The House of Stairs) are early sketches and will be made anew.
+
+This is work in progress. Expect rough edges. What is known to be wrong stands in the [issues](https://github.com/MisterE123/lossy2/issues), what is new in [CHANGES.md](CHANGES.md).
 
 ## Building it
 
-You need a recent Rust toolchain and a graphics card with Vulkan or Direct3D 12. It is developed on an RTX 3090 under Windows. Smaller cards have not been tested.
+You need a recent Rust toolchain.
 
 ```
 cargo run --release
 ```
 
-The first start of each place takes a while, because its shaders are compiled. Some checks can be run without opening a window: `lossy2 check`, and `cargo test --release`.
+Every push is built and tested by GitHub. `tools/card_tests.txt` names the tests that need a real graphics card; they are run at home before a version goes out.
 
 ## Keys
 
