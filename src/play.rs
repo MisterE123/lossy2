@@ -29,6 +29,8 @@ fn room(f: &Turned, feet: Vec3, o: Vec3, from: f32) -> Option<(f32, f32)> {
 struct Girth { r: f32, y: [f32; 3] }
 /// Rock in a ball: how far (less than 0), and which way is out of it. Where two hollows only just meet the field is small although nothing is there: is there really something where it says the wall is?
 fn touch(f: &Turned, p: Vec3, r: f32) -> Option<(f32, Vec3)> { let d = f.at(p) - r; if d >= 0.0 { return None; } let g = f.grad(p); if d > -r + 0.03 && f.at(p - g * (d + r + 0.10)) > 0.04 { return None; } Some((d, g)) }
+/// water so deep that one who stands in it begins to swim; one who swims stands up again where it is 10 cm less
+const DEEP: f32 = 1.22;
 /// how far one is shoved aside at most when one is put somewhere; how deep a slanting roof may reach into a shoulder; and how much too narrow a place may be: rock gives nothing, but the block of the field knows it only every 12.5 cm
 const ASIDE: f32 = 0.15; const LEAN: f32 = 0.12; const GIVE: f32 = 0.03;
 /// Has a ball enough room here? Just between two walls the field has no slope and tells of no way out, so one looks round: rock on one side may reach into it a little, rock on two sides holds it
@@ -84,12 +86,26 @@ impl Body {
             /* where the shoulders do not fit one may still stoop or lie */ for h in [tall, STOOP, CRAWL + 0.05] { if h > tall { continue; } b.high = h; let cost = r + dy.abs() * 0.6 + (1.75 - room).max(0.0) * 2.0 + (tall - h); let mut c = b.clone(); let rank = match b.clear(f) { Some(at) => { c.feet = at; 1 + good(&c) as usize } None => 0 }; if best[rank].as_ref().is_none_or(|b| cost < b.0) { best[rank] = Some((cost, c)); } if rank == 2 { break; } } } } if best[2].as_ref().is_some_and(|b| b.0 < r + 0.3) { break; } }
         let [ground, room, good] = best; let found = good.is_some(); if let Some((_, b)) = good.or(room).or(ground) { *self = b; } found
     }
+    /// how far down from the feet the ground is, 1.1 m or more: too far to tell
+    fn bed(&self, f: &Turned) -> f32 { let mut bed = 0.0; while bed < 1.4 { let d = f.at(self.feet + Vec3::Y * (0.3 - bed)); if d < 0.03 { break; } bed += d.max(0.02); } bed - 0.3 }
+    /// from walking or falling to swimming: the eye stays where it is
+    fn lie_down(&mut self) { self.feet.y += self.high - LIE; self.high = LIE; self.swim = true; }
+    /// and back on to the ground that lies so far under it
+    fn stand_up(&mut self, bed: f32) { self.feet.y -= bed; self.high = (self.high + bed).clamp(CRAWL, STAND); self.swim = false; self.fall = false; self.vel.y = 0.0; }
+    /// so high the feet of one who floats are
+    fn afloat(level: f32) -> f32 { level + 0.10 - LIE }
+    /// Does it swim here or stand? The one answer for a body that has been put somewhere, however it got there: from the water that stands there and the ground under it, and not from what it did before, for nobody has written that down. It brings no speed along. Where one can stand with the head out one stands; else one swims, and close under the surface, or a little over it (the waves are others than they were), one floats. Out of the water nothing changes: one stands, or falls
+    pub fn settle(&mut self, f: &Turned, level: Option<f32>) {
+        self.vel = Vec3::ZERO; self.swim = false; self.level = level; let Some(l) = level else { return }; let bed = self.bed(f); let (deep, hangs) = (l - self.feet.y + bed, bed > 0.15); if deep < LIE - 0.1 || self.feet.y > l + 0.5 { return; }
+        let out = f.at(self.feet + Vec3::Y * (deep + 0.25 - bed)) > 0.05; if out && deep < if hangs { DEEP - 0.1 } else { DEEP } { if hangs { self.stand_up(bed); } return; }
+        self.lie_down(); self.fall = false; self.air = 0.0; let top = Body::afloat(l); if self.feet.y > top - 0.6 { let was = std::mem::replace(&mut self.feet.y, top); if self.clear(f).is_none() { self.feet.y = was; } }
+    }
     /// under or on the water: one lies in it and goes where one looks. Space up, stoop down. False when there is ground to stand on again
     fn swims(&mut self, f: &Turned, low: f32, dt: f32) -> bool {
-        let Some(l) = self.level else { self.swim = false; return false }; if self.climb { return false; } let deep = l - self.feet.y; if !self.swim { if deep < 1.22 || self.high < 1.0 && deep < self.high + 0.1 { return false; } let k = self.high - LIE; self.feet.y += k; self.high = LIE; self.swim = true; }
-        let mut bed = 0.0; while bed < 1.4 { let d = f.at(self.feet + Vec3::Y * (0.3 - bed)); if d < 0.03 { break; } bed += d.max(0.02); } let bed = bed - 0.3; if l - (self.feet.y - bed) < 1.12 && bed < 1.1 && f.at(self.feet + Vec3::Y * (LIE + 0.3)) > 0.1 && low > STOOP { self.feet.y -= bed; self.high = (LIE + bed).clamp(CRAWL, STAND); self.swim = false; self.fall = false; self.vel.y = 0.0; return false; }
-        let top = l + 0.10 - LIE; let look = self.look(); let mut go = look * vec3(self.drive.x, 0.0, -self.drive.y); if self.grip { go.y += 0.9; } if low < STAND { go.y -= 0.9; } let on = self.feet.y > top - 0.12; if on && go.y > -0.35 && !(low < STAND) { go.y = go.y.max(0.0); } let go = go.normalize_or(Vec3::ZERO) * 1.35 * if self.drive.length() > 1.2 { 1.5 } else { 1.0 };
-        self.stride += dt * go.length() * 0.35; let pull = 0.72 + 0.28 * (self.stride * 4.3).sin(); let with = self.stream.map_or(Vec3::ZERO, |s| s.0); /* a swimmer goes with the water */ self.vel += (go * pull + with - self.vel) * (1.0 - (-dt * 2.2).exp()); if go == Vec3::ZERO { self.vel.y += if on { (top - self.feet.y) * 3.0 * dt } else { 0.05 * dt }; }
+        let Some(l) = self.level else { self.swim = false; return false }; if self.climb { return false; } let deep = l - self.feet.y; if !self.swim { if deep < DEEP || self.high < 1.0 && deep < self.high + 0.1 { return false; } self.lie_down(); }
+        let bed = self.bed(f); if l - (self.feet.y - bed) < DEEP - 0.1 && bed < 1.1 && f.at(self.feet + Vec3::Y * (LIE + 0.3)) > 0.1 && low > STOOP { self.high = LIE; self.stand_up(bed); return false; }
+        let top = Body::afloat(l); let look = self.look(); let mut go = look * vec3(self.drive.x, 0.0, -self.drive.y); if self.grip { go.y += 0.9; } if low < STAND { go.y -= 0.9; } let on = self.feet.y > top - 0.12; if on && go.y > -0.35 && !(low < STAND) { go.y = go.y.max(0.0); } let go = go.normalize_or(Vec3::ZERO) * 1.35 * if self.drive.length() > 1.2 { 1.5 } else { 1.0 };
+        self.stride += dt * go.length() * 0.35; let pull = 0.72 + 0.28 * (self.stride * 4.3).sin(); let with = self.stream.map_or(Vec3::ZERO, |s| s.0); /* a swimmer goes with the water */ self.vel += (go * pull + with - self.vel) * (1.0 - (-dt * 2.2).exp()); if go == Vec3::ZERO { /* who rests is borne up: hardly, deep down; close under the surface so strongly that the head stays out on the waves, too */ let d = top - self.feet.y; self.vel.y += (0.05 + d * 12.0 * (1.0 - d.max(0.0) / 0.7).max(0.0)) * dt; }
         let n = ((self.vel.length() * dt / 0.05).ceil() as i32).clamp(1, 8); for _ in 0..n { let from = self.feet; self.feet += self.vel * dt / n as f32; for _ in 0..3 { for y in [LIE - 0.06, LIE - 0.36] { if let Some((d, g)) = touch(f, self.feet + Vec3::Y * y, 0.23) { self.feet -= g * d; let v = self.vel.dot(g); if v < 0.0 { self.vel -= g * v; } } } } if self.balks(f, from) { self.vel = Vec3::ZERO; } }
         if self.feet.y > top { self.feet.y += (top - self.feet.y) * (1.0 - (-dt * 6.0).exp()); self.vel.y = self.vel.y.min(0.0); }
         let dir = vec3(go.x, 0.0, go.z).normalize_or(Vec3::ZERO); if on && dir != Vec3::ZERO && (self.ledge(f, dir).is_some() || self.grip && f.at(self.feet + dir * 0.45 + Vec3::Y * 0.5) < 0.08) { self.push += dt; if self.push > 0.3 { self.climb = true; self.haul = !self.grip; self.swim = false; } } else { self.push = 0.0; }
