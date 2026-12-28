@@ -38,6 +38,8 @@ The first start of each place takes a while, because its shaders are compiled. S
 | C or Ctrl | stoop |
 | Z or X | crawl |
 | F | torch |
+| V | survival (on your own feet) or creative (fly where you look, through rock too; Space up, C down) |
+| F5, F9 | set a checkpoint; the list of all of them (also in the Esc menu) |
 | Page Up, Page Down, 1 to 9, 0 | go to another place |
 | M, minus, equals | sound off, softer, louder |
 | Esc or Tab | list of places |
