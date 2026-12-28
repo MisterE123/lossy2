@@ -206,7 +206,7 @@ fn make_net(seed: u32, i: i32, j: i32) -> Net {
     // where a roof near the land is wider than the rock over it is thick, it is gone
     for h in &mut o.halls { if matches!(h.why, Why::Giant | Why::Fell | Why::Through) { let t = top(seed, h.p, &lands.at(h.p)); if t - (h.p.y + h.h) < h.r * 0.55 && hash(&[h.p.x.to_bits(), 0x3d5]) % 100 < 45 { h.h = t - h.p.y; h.mouth = h.r * 0.5; if h.why != Why::Giant { h.why = Why::Sky; } } } }
     // the caves of the sea, each made once, by the region in which the middle of its sea lies
-    for q in &lands.seas { if g_edge(seed, q.c, i, j) > 0.0 { for k in &q.caves { o.runs.push(Run { key: k.key, stage: 0, prov: Prov::Sea, cave: Some(k.key), ends: [hash(&[k.key, 1]), if k.on { k.key } else { hash(&[k.key, 2]) }], pts: k.pts.clone(), has: vec![] }); } } }
+    for q in &lands.seas { if q.home == (i, j) { for k in &q.caves { o.runs.push(Run { key: k.key, stage: 0, prov: Prov::Sea, cave: Some(k.key), ends: [hash(&[k.key, 1]), if k.on { k.key } else { hash(&[k.key, 2]) }], pts: k.pts.clone(), has: vec![] }); } } }
     o.halls.retain(|h| lands.shore(h.p) > h.r * h.long + if h.stage == 0 { 1.0 } else { 8.0 });
     // the player's rule: no way out. Every hole to the day is too small for a body, or so high, wide and smooth that no climbing helps
     for h in &mut o.halls { if h.mouth == 0.0 { continue; } let t = h.p.y + h.h; let far = g_edge(seed, h.p, i, j); let wide_enough = h.r * h.long + 3.0; /* the highest floor from which one can reach it */ let mut from = h.p.y; for q in o.runs.iter().flat_map(|r| &r.pts) { if q.p.y < t && flat(q.p - h.p).length() < wide_enough + q.w { from = from.max(q.p.y); } } let tall = t - from >= NO_CLIMB && h.r >= NO_SPAN; let big = matches!(h.why, Why::Giant | Why::Sky); if big { if tall && far > wide_enough + 15.0 { h.mouth = h.mouth.max(NO_SPAN); } else { h.mouth = 0.0; h.h = h.h.min((t - h.p.y) * 0.8); if h.why == Why::Sky { h.why = Why::Fell; } } } else { let u = (hash(&[h.p.x.to_bits(), 0x3d7]) % 1000) as f32 / 1000.0; let r = h.r.max(NO_SPAN + 0.3 + 3.0 * u * u); if t - from >= NO_CLIMB && far > r + 15.0 && u > 0.45 { h.r = r; h.mouth = r; } else { h.mouth = 0.04 + 0.06 * u; } } }
@@ -242,8 +242,12 @@ fn no_traps(seed: u32, i: i32, j: i32, o: &mut Net) {
 }
 /// no way out (docs/DIRECTION.md): least height of a wall under a hole a body could pass, least half width so that nobody can bridge it, greatest half width of a hole too small for a body
 const NO_CLIMB: f32 = 12.0; const NO_SPAN: f32 = 2.2; const NO_BODY: f32 = 0.10;
+/// the place in the straight grid of the regions from which the warp leads to `p`
+fn unwarp(p: Vec3, seed: u32) -> Vec3 { let mut u = p; for _ in 0..12 { u = flat(u - (warp(flat(u), seed) - flat(p))); } u }
+/// the region a place lies in
+fn region(seed: u32, p: Vec3) -> (i32, i32) { let u = unwarp(p, seed) / REG; (u.x.floor() as i32, u.z.floor() as i32) }
 /// metres from a place to the border of its region, or 0 outside it: what the neighbours dug is not known here
-fn g_edge(seed: u32, p: Vec3, i: i32, j: i32) -> f32 { let mut u = p; for _ in 0..12 { u = flat(u - (warp(flat(u), seed) - flat(p))); } let (x, z) = (u.x / REG - i as f32, u.z / REG - j as f32); (x.min(z).min(1.0 - x).min(1.0 - z) * REG).max(0.0) }
+fn g_edge(seed: u32, p: Vec3, i: i32, j: i32) -> f32 { let u = unwarp(p, seed); let (x, z) = (u.x / REG - i as f32, u.z / REG - j as f32); (x.min(z).min(1.0 - x).min(1.0 - z) * REG).max(0.0) }
 /// the finer scale: from a line of cells to a way with bends, slope and section. Both ends stay where they are
 fn passage(seed: u32, s: u32, key: u32, ps: &[(Vec3, f32)], ends: [Option<f32>; 2], water: [Option<f32>; 2], join: [f32; 2], k: Country, lands: &Lands, names: [u32; 2]) -> Run {
     let mut fault = faults(seed); let mut r = Rng::new(&[seed, key, 0x380]); let mut v: Vec<(Vec3, f32)> = ps.to_vec();

@@ -131,8 +131,11 @@ fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
     basin_feats(seed, i, j, &lands, &mut |k, w, b| put(k, w, b, vec![]));
     Arc::new(out) })
 }
+/// The regions whose pieces may reach into an area. Nearly all lie close by, within what the greatest hall takes up (BESIDE); a cave of the sea goes much farther than that from its region, so for these their own bounds are asked
+const BESIDE: f32 = 135.0;
+fn homes(seed: u32, lo: Vec3, hi: Vec3) -> Vec<(i32, i32)> { let f = |v: f32| (v / REG).floor() as i32; let mut o = vec![]; for z in f(lo.z - BESIDE)..=f(hi.z + BESIDE) { for x in f(lo.x - BESIDE)..=f(hi.x + BESIDE) { o.push((x, z)); } } for (q, _) in sea_caves(seed, lo, hi) { if !o.contains(&q.home) { o.push(q.home); } } o }
 /// one tile of the new map: what of the regions round it reaches in
-fn net_tile(seed: u32, i: i32, j: i32) -> Tile { let lo = vec3(i as f32 * TILE, 0.0, j as f32 * TILE); let hi = lo + vec3(TILE, 0.0, TILE); let f = |v: f32| (v / REG).floor() as i32; let m = 135.0; let mut o = vec![]; for z in f(lo.z - m)..=f(hi.z + m) { for x in f(lo.x - m)..=f(hi.x + m) { for q in net_feats(seed, x, z).iter() { if q.lo.x <= hi.x && q.hi.x >= lo.x && q.lo.z <= hi.z && q.hi.z >= lo.z { o.push(q.clone()); } } } } o }
+fn net_tile(seed: u32, i: i32, j: i32) -> Tile { let lo = vec3(i as f32 * TILE, 0.0, j as f32 * TILE); let hi = lo + vec3(TILE, 0.0, TILE); let mut o = vec![]; for (x, z) in homes(seed, lo, hi) { for q in net_feats(seed, x, z).iter() { if q.lo.x <= hi.x && q.hi.x >= lo.x && q.lo.z <= hi.z && q.hi.z >= lo.z { o.push(q.clone()); } } } o }
 
 /// half the width of the piece of roof that a hanging body brings with it (forms/src: bells, fingers), at scale 1. `age` as in the causes
 fn broad(name: &str, age: f32) -> f32 { match name { "Hells Bells" => (0.055 * (age / 25.0).powf(0.62) * 1.9).clamp(0.16, 0.95) * 0.38 * 1.42 + 0.105, "Pool fingers" => 0.20, "Gypsum chandelier" | "Hoarfrost plates" => 0.15, _ => 0.06 } }
