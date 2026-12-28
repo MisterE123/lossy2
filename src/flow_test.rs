@@ -3,7 +3,7 @@ use super::{D, N};
 const DT: f32 = 1.0 / 120.0; const FILM: f32 = 0.0005; const FALL: [f32; 2] = [0.0005, 0.02]; const HOLD: f32 = 0.25; const LIFT: f32 = 0.17; const SPREAD: f32 = 0.0002; const SKIN: f32 = 3.0;
 const LOOSE: [[f32; 2]; 5] = [[0.0, 0.0], [1.0, 0.0], [0.30, 0.50], [0.08, 0.17], [0.20, 0.0]];
 /// one cell: its ground, its rest, 1 water or 0.75 land beside it, how much higher than at rest, speeds at its far faces, how much water stands in it (under rock: up to the roof), mud and sand in it, kind of ground, how much of its loose skin is gone
-#[derive(Clone, Copy, Default)] struct Cell { b: f32, r: f32, w: f32, x: f32, u: f32, v: f32, h: f32, m: [f32; 2], kind: usize, bare: f32, /* the current of the map, and 1 where rock lies on the water */ go: [f32; 3], /* how much went over its two far faces in the last step (m of depth), and how much through its middle */ f: [f32; 2], q: [f32; 2], press: [f32; 2], half: [f32; 2] }
+#[derive(Clone, Copy, Default)] struct Cell { b: f32, r: f32, w: f32, x: f32, u: f32, v: f32, h: f32, m: [f32; 2], kind: usize, bare: f32, /* the current of the map, and 1 where rock lies on the water */ go: [f32; 3], /* how much went over its two far faces in the last step (m of depth), and how much through its middle */ f: [f32; 2], q: [f32; 2] }
 #[derive(Clone, Copy, Default)] struct Pot { s: f32, b: f32, r: f32, ok: bool, dry: f32, u: f32, v: f32 }
 struct Sea { nx: i32, nz: i32, a: Vec<Cell>, /// someone wades: where, how fast
     legs: Option<([f32; 3], [f32; 2])>, /// its two ends along x are joined
@@ -11,50 +11,6 @@ struct Sea { nx: i32, nz: i32, a: Vec<Cell>, /// someone wades: where, how fast
     smooth: bool, /// what was cut off because it stood more than 40 cm over its rest (m3)
     cut: f64, /// at rest it comes back at this rate (none: as the shader does)
     back: Option<f32> }
-// Two terms of the finite-depth pressure response. See flow.wgsl.
-fn column(c: &Cell) -> f32 { (c.r - c.b).clamp(0.0, 2.5) }
-fn signal(c: &Cell) -> f32 {
-    let limit = 0.15 * column(c).min(D);
-    c.x.clamp(-limit, limit)
-}
-fn linked(c: &Cell, d: &Cell) -> bool { c.r.min(d.r) - c.b.max(d.b) > FILM }
-fn slope(c: &Cell, d: &Cell) -> f32 {
-    let h = (c.r.min(d.r) - c.b.max(d.b)).min(2.5);
-    let mut head = d.b.max(d.r + d.x) - c.b.max(c.r + c.x);
-    if h > FILM {
-        let w = (1.0 - 0.55 * D / h).max(0.0);
-        let delta = signal(d) - signal(c);
-        head += w.min(0.82) * (d.press[0] - c.press[0] - delta)
-              + (w - 0.82).max(0.0) * (d.press[1] - c.press[1] - delta);
-    }
-    head
-}
-impl Sea {
-    fn pressure(&self, a: &[Cell], i: i32, j: i32, half: bool, change: f32) -> [f32; 2] {
-        let c = &a[self.at(i, j).unwrap()];
-        let h = column(c);
-        if h <= FILM { return [0.0; 2]; }
-        let read = |b: &Cell| if half { b.half } else { b.press };
-        let p = read(c);
-        let old = if half { c.press } else { c.half };
-        let mut lap = [0.0; 2];
-        for (x, z) in [(i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)] {
-            if let Some(b) = self.at(x, z).map(|k| &a[k]).filter(|b| linked(c, b)) {
-                for l in 0..2 { lap[l] += read(b)[l] - p[l]; }
-            }
-        }
-        let r = D / h.max(D);
-        let freq = [1.54 * r, 4.5 * r + 0.108];
-        std::array::from_fn(|l| {
-            let z = freq[l] * freq[l];
-            let speed = 0.35f32.min(3.0 / (8.0 + z));
-            let spring = speed * z;
-            let damp = 0.18 * spring.sqrt();
-            p[l] + (1.0 - damp) * (p[l] - old[l]) + spring * (signal(c) + 0.5 * change - p[l])
-                 + speed * lap[l] + damp * change
-        })
-    }
-}
 fn land(r: f32, b: f32, w: f32) -> f32 { if w < 0.9 { (b - r - 0.003).min(0.0) } else { 0.0 } }
 fn soft(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 fn drag(v: f32, h: f32) -> f32 { 2.0 / (1.0 + (1.0 + 4.0 * DT * 9.8 * 0.0016 * v / h.powf(1.333)).sqrt()) }
@@ -83,9 +39,9 @@ impl Sea {
     fn pour(&mut self, k: usize, h: f32) { let c = &mut self.a[k]; c.h += h; if c.h > FILM { c.x = c.b + c.h - c.r; } }
     fn step(&mut self) {
         let g = 9.8 * DT / D; let mut n = self.a.clone();
-        for j in 0..self.nz { for i in 0..self.nx { let k = self.at(i, j).unwrap(); let (me, e, s) = (self.pot(&self.a, i, j), self.pot(&self.a, i + 1, j), self.pot(&self.a, i, j + 1)); let o = self.old(i, j); let (w, t) = (self.old(i - 1, j), self.old(i, j - 1)); n[k].half = self.pressure(&self.a, i, j, false, 0.0); let (mut u, mut v) = (0.0, 0.0); let legs = self.legs.map_or([0.0; 2], |l| l.1); let go = self.a[k].go; let mid = [(o[0] + w[0]) * 0.5, (o[1] + t[1]) * 0.5]; let pull = |off: [f32; 2], h: f32| if self.smooth { 0.0 } else { DT } * if go[2] > 0.5 { 4.0 } else if go[0] * go[0] + go[1] * go[1] > 0.0004 { pulled([go[0], go[1]], off, h) } else { 0.06 };
-            let h = me.s.max(e.s) - me.b.max(e.b); if e.ok && h > FILM { let vz = 0.25 * (o[1] + e.v + t[1] + self.old(i + 1, j - 1)[1]); let (f, fe, fw, fn_, fc) = (self.went(i, j), self.went(i + 1, j), self.went(i - 1, j), self.went(i, j - 1), self.went(i + 1, j - 1)); let (m, a, b) = self.mass(i, j, i + 1, j); u = Self::handed(o[0], m, [(self.through(i, j)[0], w[0]), (-self.through(i + 1, j)[0], e.u), (0.5 * (a * fn_[1] + b * fc[1]), t[0]), (-0.5 * (a * f[1] + b * fe[1]), self.old(i, j + 1)[0])]) - g * slope(&self.a[k], &self.a[self.at(i + 1, j).unwrap()]).clamp(-held(&me, &e), held(&me, &e)); let l = self.near((i as f32 + 1.0) * D, (j as f32 + 0.5) * D); if !self.smooth { u *= drag(u.hypot(vz), h); } u += (legs[0] - u) * l; u += (go[0] - u) * pull([u, mid[1]], h); }
-            let h = me.s.max(s.s) - me.b.max(s.b); if s.ok && h > FILM { let vx = 0.25 * (o[0] + s.u + w[0] + self.old(i - 1, j + 1)[0]); let (f, fs, fn_, fw, fc) = (self.went(i, j), self.went(i, j + 1), self.went(i, j - 1), self.went(i - 1, j), self.went(i - 1, j + 1)); let (m, a, b) = self.mass(i, j, i, j + 1); v = Self::handed(o[1], m, [(self.through(i, j)[1], t[1]), (-self.through(i, j + 1)[1], s.v), (0.5 * (a * fw[0] + b * fc[0]), w[1]), (-0.5 * (a * f[0] + b * fs[0]), self.old(i + 1, j)[1])]) - g * slope(&self.a[k], &self.a[self.at(i, j + 1).unwrap()]).clamp(-held(&me, &s), held(&me, &s)); let l = self.near((i as f32 + 0.5) * D, (j as f32 + 1.0) * D); if !self.smooth { v *= drag(v.hypot(vx), h); } v += (legs[1] - v) * l; v += (go[1] - v) * pull([mid[0], v], h); }
+        for j in 0..self.nz { for i in 0..self.nx { let k = self.at(i, j).unwrap(); let (me, e, s) = (self.pot(&self.a, i, j), self.pot(&self.a, i + 1, j), self.pot(&self.a, i, j + 1)); let o = self.old(i, j); let (w, t) = (self.old(i - 1, j), self.old(i, j - 1)); let top = me.s.max(me.b); let (mut u, mut v) = (0.0, 0.0); let legs = self.legs.map_or([0.0; 2], |l| l.1); let go = self.a[k].go; let mid = [(o[0] + w[0]) * 0.5, (o[1] + t[1]) * 0.5]; let pull = |off: [f32; 2], h: f32| if self.smooth { 0.0 } else { DT } * if go[2] > 0.5 { 4.0 } else if go[0] * go[0] + go[1] * go[1] > 0.0004 { pulled([go[0], go[1]], off, h) } else { 0.06 };
+            let h = me.s.max(e.s) - me.b.max(e.b); if e.ok && h > FILM { let vz = 0.25 * (o[1] + e.v + t[1] + self.old(i + 1, j - 1)[1]); let (f, fe, fw, fn_, fc) = (self.went(i, j), self.went(i + 1, j), self.went(i - 1, j), self.went(i, j - 1), self.went(i + 1, j - 1)); let (m, a, b) = self.mass(i, j, i + 1, j); u = Self::handed(o[0], m, [(self.through(i, j)[0], w[0]), (-self.through(i + 1, j)[0], e.u), (0.5 * (a * fn_[1] + b * fc[1]), t[0]), (-0.5 * (a * f[1] + b * fe[1]), self.old(i, j + 1)[0])]) - g * (e.s.max(e.b) - top).clamp(-held(&me, &e), held(&me, &e)); let l = self.near((i as f32 + 1.0) * D, (j as f32 + 0.5) * D); if !self.smooth { u *= drag(u.hypot(vz), h); } u += (legs[0] - u) * l; u += (go[0] - u) * pull([u, mid[1]], h); }
+            let h = me.s.max(s.s) - me.b.max(s.b); if s.ok && h > FILM { let vx = 0.25 * (o[0] + s.u + w[0] + self.old(i - 1, j + 1)[0]); let (f, fs, fn_, fw, fc) = (self.went(i, j), self.went(i, j + 1), self.went(i, j - 1), self.went(i - 1, j), self.went(i - 1, j + 1)); let (m, a, b) = self.mass(i, j, i, j + 1); v = Self::handed(o[1], m, [(self.through(i, j)[1], t[1]), (-self.through(i, j + 1)[1], s.v), (0.5 * (a * fw[0] + b * fc[0]), w[1]), (-0.5 * (a * f[0] + b * fs[0]), self.old(i + 1, j)[1])]) - g * (s.s.max(s.b) - top).clamp(-held(&me, &s), held(&me, &s)); let l = self.near((i as f32 + 0.5) * D, (j as f32 + 1.0) * D); if !self.smooth { v *= drag(v.hypot(vx), h); } v += (legs[1] - v) * l; v += (go[1] - v) * pull([mid[0], v], h); }
             let c = &mut n[k]; c.u = u.clamp(-3.2, 3.2); c.v = v.clamp(-3.2, 3.2);
             // what sinks, what is lifted
             let mv = [(o[0] + w[0]) * 0.5, (o[1] + t[1]) * 0.5]; let run = (mv[0] * mv[0] + mv[1] * mv[1]) / (HOLD * HOLD); for q in 0..2 { c.m[q] *= (-DT * FALL[q] / c.h.max(0.005) * (1.0 - run).max(0.0)).exp(); }
@@ -96,85 +52,11 @@ impl Sea {
                 if way > 0.0 { let q = way * give(i, j) * ((me.b + deep).min(roof(&b, there.h)) - l).clamp(0.0, 2.5); out4[f] = q; sill4[f] = l; dh -= q; for c in 0..2 { dm[c] -= o.m[c] * q / deep.max(FILM); } } else { let q = -way * give(at[f].0, at[f].1) * ((b.b + hb).min(over) - l).clamp(0.0, 2.5); out4[f] = -q; sill4[f] = l; dh += q; for c in 0..2 { dm[c] += there.m[c] * q / hb.max(FILM); } }
                 let both = deep.min(hb); if both > FILM { for c in 0..2 { dm[c] += SPREAD * DT / (D * D) * both * (there.m[c] / hb - o.m[c] / deep); } } }
             let back = self.back.unwrap_or((0.10 + 1.3 * soft(0.0004, 0.004, fall)).max(0.8 * soft(0.8, 3.0, deep))); let rest = (me.r + me.dry - me.b).max(0.0); if o.go[2] < 0.5 { o.h = rest + ((o.h + dh).max(0.0) - rest) * (-DT * back).exp(); } let seep = if rest > 0.0 { 1.0 } else { (-DT * back).exp() }; for c in 0..2 { o.m[c] = (o.m[c] + dm[c]).max(0.0) * seep; }
-            let top = (me.r + 0.4 - me.b).max(0.0); if o.h > top { cut += (o.h - top) as f64 * (D * D) as f64; for m in &mut o.m { *m *= top / o.h; } o.h = top; } if o.h > FILM { o.x = if o.go[2] > 0.5 { 0.0 } else { me.b + o.h - me.r }; } else { if many > 0.0 { o.x += (sum / many - o.x) * 0.5; } else { o.x *= 0.98; } o.x = o.x.min(me.b - me.r - 0.003); } /* through its middle goes what can go over both sills, each side counted by the part of the column that stands over the other one */ let p = sill4.map(|l| (me.b + o.h - l).max(0.0) / o.h.max(FILM)); let mid = |a: usize, b: usize| (p[a] * -out4[b] + p[b] * out4[a]) / (p[a] + p[b]).max(1e-3); o.f = [out4[0], out4[2]]; o.q = [mid(0, 1), mid(2, 3)]; o.press = self.pressure(&a, i, j, true, signal(&o) - signal(&a[k])); out[k] = o; } }
+            let top = (me.r + 0.4 - me.b).max(0.0); if o.h > top { cut += (o.h - top) as f64 * (D * D) as f64; for m in &mut o.m { *m *= top / o.h; } o.h = top; } if o.h > FILM { o.x = if o.go[2] > 0.5 { 0.0 } else { me.b + o.h - me.r }; } else { if many > 0.0 { o.x += (sum / many - o.x) * 0.5; } else { o.x *= 0.98; } o.x = o.x.min(me.b - me.r - 0.003); } /* through its middle goes what can go over both sills, each side counted by the part of the column that stands over the other one */ let p = sill4.map(|l| (me.b + o.h - l).max(0.0) / o.h.max(FILM)); let mid = |a: usize, b: usize| (p[a] * -out4[b] + p[b] * out4[a]) / (p[a] + p[b]).max(1e-3); o.f = [out4[0], out4[2]]; o.q = [mid(0, 1), mid(2, 3)]; out[k] = o; } }
         self.a = out; self.cut += cut;
     }
     fn water(&self) -> f64 { self.a.iter().map(|c| c.h as f64).sum::<f64>() * (D * D) as f64 }
     fn stuff(&self, q: usize) -> f64 { self.a.iter().map(|c| c.m[q] as f64).sum::<f64>() * (D * D) as f64 }
-}
-/// No map exchange, friction, or external forcing. A broadband release
-/// excites both pressure fields, including the shortest diagonal modes.
-#[test]
-fn free_rings_do_not_gain_energy() {
-    for h in [0.08f32, 0.2, 1.0, 3.0] {
-        let mut s = Sea::new(32, 32, |_, _| (-h, 0.0));
-        s.back = Some(0.0);
-        s.smooth = true;
-        for j in 0..32 { for i in 0..32 {
-            s.pour(s.at(i, j).unwrap(), 0.004 * (rough(i, j) - 0.5));
-        } }
-        let energy = |s: &Sea| s.a.iter().map(|c| {
-            9.8 * (c.x as f64).powi(2) + c.h as f64 * ((c.u as f64).powi(2) + (c.v as f64).powi(2))
-        }).sum::<f64>();
-        let start = energy(&s);
-        for step in 1..=1200 {
-            s.step();
-            let ratio = energy(&s) / start;
-            assert!(ratio <= 1.0, "{h} m after {step} steps: {ratio}");
-        }
-    }
-}
-#[test]
-fn still_shore_is_exact() {
-    let mut s = bowl();
-    let start = s.a.clone();
-    for _ in 0..120 { s.step(); }
-    for (c, was) in s.a.iter().zip(start) {
-        assert_eq!((c.h, c.u, c.v, c.press, c.half), (was.h, 0.0, 0.0, [0.0; 2], [0.0; 2]));
-    }
-}
-/// Release a round bump. Project its rings onto even modes of the closed basin
-/// so that reflections count too. Two consecutive zeros are half a period
-/// apart. This measures crest speed, not the speed of the packet.
-#[test]
-fn ring_speeds() {
-    let mut worst = 0.0f64;
-    for h in [0.2f32, 1.0, 3.0] {
-        let n = 64;
-        let mut s = Sea::new(n, n, |_, _| (-h, 0.0));
-        s.back = Some(0.0);
-        s.smooth = true;
-        let x = |i: i32| i as f64 + 0.5 - n as f64 / 2.0;
-        for j in 0..n { for i in 0..n {
-            let r2 = x(i).powi(2) + x(j).powi(2);
-            s.pour(s.at(i, j).unwrap(), (0.002 * (-r2).exp()) as f32);
-        } }
-        let water = s.water();
-        let mut traces = [(); 4].map(|_| Vec::new());
-        let cells = [4, 8, 16, 32];
-        let basis = cells.map(|l| (0..n).map(|i| (std::f64::consts::TAU * x(i) / l as f64).cos()).collect::<Vec<_>>());
-        for _ in 0..180 {
-            let mut row = vec![0.0; n as usize];
-            for (k, c) in s.a.iter().enumerate() { row[k % n as usize] += c.x as f64; }
-            for (v, b) in traces.iter_mut().zip(&basis) {
-                v.push(row.iter().zip(b).map(|(y, w)| y * w).sum::<f64>());
-            }
-            s.step();
-        }
-        assert!((s.water() / water - 1.0).abs() < 1e-6);
-        for (l, v) in cells.into_iter().zip(traces) {
-            let length = l as f64 * D as f64;
-            let k = std::f64::consts::TAU / length;
-            let want = (9.8 * (k * h as f64).tanh() / k).sqrt();
-            let zeros: Vec<_> = v.windows(2).enumerate().filter(|(_, p)| (p[0] > 0.0) != (p[1] > 0.0))
-                .map(|(i, p)| i as f64 + p[0] / (p[0] - p[1])).collect();
-            assert!(zeros.len() >= 2, "{h} m, {length} m: {zeros:?}");
-            let speed = length / (2.0 * (zeros[1] - zeros[0]) * DT as f64);
-            println!("depth {h:.1} m, length {length:.2} m: {speed:.3} m/s, theory {want:.3}");
-            worst = worst.max((speed / want - 1.0).abs());
-        }
-    }
-    assert!(worst < 0.15, "worst relative phase error {worst}");
 }
 /// a pool 30 cm deep before a bank that rises `slope` in 1 from `lip` over the water on, and a wave `high` that runs at it; turned four ways
 fn bank(turn: usize, slope: f32, lip: f32, high: f32) -> Sea {
@@ -233,17 +115,17 @@ fn push(s: &Sea) -> f64 { let mut p = 0.0; for j in 0..s.nz { for i in 0..s.nx {
 #[test] fn steep_banks_are_climbed_at_a_real_speed() { for deg in [20.0f32, 30.0, 40.0] { let t = deg.to_radians().tan(); for high in [0.04, 0.10] { let mut s = bank(0, t, 0.0, high); let l: Vec<f32> = (0..720).map(|_| { s.step(); edge(&s, 0, 3) }).collect(); let top = l.iter().copied().fold(0.0, f32::max); let up = l.iter().position(|e| *e >= top).unwrap(); let v = fastest(&l[..=up.max(13)]); let own = (9.8f32 * (0.3 + high)).sqrt(); let over = (0..up.saturating_sub(12)).map(|k| { let v = (l[k + 12] - l[k]) / 0.1; v * v * (1.0 + t * t) / (19.6 * ((top - l[k]) * t).max(0.001)) }).fold(0.0, f32::max); println!("{deg:.0} degrees, wave of {:.0} cm: {:.1} cm high ({:.1} times itself), at most {v:.2} m/s = {:.2} of sqrt(g h); v v / 2g is at most {over:.2} of what is left to climb", high * 100.0, top * t * 100.0, top * t / high, v / own); assert!(v < own && over < 1.1); } } }
 /// the lip on the card: the shader alone for ten seconds, and against the mirror (ALIKE=1)
 #[test] fn a_film_brings_only_its_own_push_on_the_card() { if std::env::var("ALIKE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true); let both = [calm(&src), src].map(|src| ["shove", "heave"].map(|e| g.compute(&src, e).unwrap())); let n = (N * N) as usize; let st = wgpu::BufferUsages::STORAGE;
-    for (film, fast, deep) in LIPS { for (p, quiet) in both.iter().zip([true, false]) { let mut s = lip(film, fast, deep); let (ox, oz) = ((N - s.nx) / 2, (N - s.nz) / 2); let place = |i: i32, j: i32| (i + ox + N * (j + oz)) as usize; let (mut a, mut b) = (vec![[0.0f32; 4]; n * 5], vec![[0.0f32, 0.0, 1.0, 0.0]; n]); for j in 0..s.nz { for i in 0..s.nx { let c = &s.a[s.at(i, j).unwrap()]; let k = place(i, j); b[k] = [c.b, c.r, 1.0, c.w]; a[k] = [c.x, c.u, c.v, 0.0]; a[k + n] = [0.0, 0.0, c.h, 0.0]; a[k + 2 * n] = [c.go[0], c.go[1], 0.0, 0.0]; } }
-        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let (a, b, bed) = (g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(&b, st)); let mut worst = 0.0f32; let mut apart = 0.0f32; let (mut level, mut other, mut low) = (0.0f32, 0.0f32, 9.0f32);
+    for (film, fast, deep) in LIPS { for (p, quiet) in both.iter().zip([true, false]) { let mut s = lip(film, fast, deep); let (ox, oz) = ((N - s.nx) / 2, (N - s.nz) / 2); let place = |i: i32, j: i32| (i + ox + N * (j + oz)) as usize; let (mut a, mut b) = (vec![[0.0f32; 4]; n * 4], vec![[0.0f32, 0.0, 1.0, 0.0]; n]); for j in 0..s.nz { for i in 0..s.nx { let c = &s.a[s.at(i, j).unwrap()]; let k = place(i, j); b[k] = [c.b, c.r, 1.0, c.w]; a[k] = [c.x, c.u, c.v, 0.0]; a[k + n] = [0.0, 0.0, c.h, 0.0]; a[k + 2 * n] = [c.go[0], c.go[1], 0.0, 0.0]; } }
+        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let (a, b, bed) = (g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(&b, st)); let mut worst = 0.0f32; let mut apart = 0.0f32; let (mut level, mut other, mut low) = (0.0f32, 0.0f32, 9.0f32);
         for part in 0..12 { u.at[2] = part as f32; let ub = g.buf(&[u], wgpu::BufferUsages::UNIFORM); let bind = p.each_ref().map(|p| g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &[(0, &ub), (1, &a), (2, &b), (3, &bed)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) })); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); for _ in 0..100 { for i in 0..2 { c.set_pipeline(&p[i]); c.set_bind_group(1, &bind[i], &[]); c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } } g.queue.submit([e.finish()]); let r = g.read(&a); let r: &[[f32; 4]] = bytemuck::cast_slice(&r); for _ in 0..100 { s.step(); }
             for j in 1..8 { for i in 0..160 { let c = &s.a[s.at(i, j).unwrap()]; let q = r[place(i, j)]; if part < 2 && i < 100 { apart = apart.max((r[place(i, j) + n][2] - c.h).abs()); } } }
             /* the pool has no way out here and fills, in the mirror as on the card: a cell is measured against the level of the pool, and that level against the mirror's */ if part >= 6 { let mid = |v: &mut Vec<f32>| { v.sort_by(f32::total_cmp); v[v.len() / 2] }; let of = |f: &dyn Fn(i32, i32) -> f32| (1..8).flat_map(|j| (60..160).map(move |i| (i, j))).map(|(i, j)| f(i, j)).collect::<Vec<f32>>(); let mut v = of(&|i, j| r[place(i, j)][0]); let mut w = of(&|i, j| s.a[s.at(i, j).unwrap()].x); (level, other) = (mid(&mut v), mid(&mut w)); worst = worst.max(v[v.len() - 1] - level).max(level - v[0]); low = low.min(v[0]); } }
         println!("film of {:.0} cm at {fast} m/s into {deep} m, on {}{}: from 5 to 10 s no cell of the pool is more than {:.1} cm off its level, the lowest {:.1} cm over its rest; after 10 s it has filled by {:.1} cm (mirror {:.1}); in the first second and a half shader and mirror differ by {:.2} mm at most", film * 100.0, g.name, if quiet { ", without standing waves" } else { "" }, worst * 100.0, low * 100.0, level * 100.0, other * 100.0, apart * 1000.0); assert!(worst < 0.05 && low > -0.05 && (level - other).abs() < 0.01 && (!quiet || apart < 0.002), "{worst} {low} {level} {other} {apart}"); } } }
 /// A notch one cell wide in the wall at the foot of a lip, with films falling into it from three sides, as in the cave at (40.44, -57.48): it is one water with the pool before it and must stand as high (ALIKE=1)
 #[test] fn a_notch_stands_as_high_as_its_pool() { if std::env::var("ALIKE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true); let p = ["shove", "heave"].map(|e| g.compute(&src, e).unwrap()); let n = (N * N) as usize; let st = wgpu::BufferUsages::STORAGE; let mut worst = 0.0f32;
-    for (along, across, slope) in [(1.3f32, 0.0f32, 0.0f32), (1.3, 0.0, 0.15), (2.4, 0.0, 0.15), (2.4, 1.6, 0.15), (3.0, 2.0, 0.25)] { let up = |i: i32| slope * (20 - i).max(0) as f32 * D; let s = Sea::new(60, 21, |i, j| if j == 0 || j == 20 { (2.5, 0.24) } else if i >= 21 { (-1.2, 0.24) } else if i == 20 && j == 10 { (-1.19, 0.47) } else { (0.30 + up(i), 0.48 + up(i)) }); let (ox, oz) = ((N - s.nx) / 2, (N - s.nz) / 2); let place = |i: i32, j: i32| (i + ox + N * (j + oz)) as usize; let (mut a, mut b) = (vec![[0.0f32; 4]; n * 5], vec![[0.0f32, 0.0, 1.0, 0.0]; n]);
+    for (along, across, slope) in [(1.3f32, 0.0f32, 0.0f32), (1.3, 0.0, 0.15), (2.4, 0.0, 0.15), (2.4, 1.6, 0.15), (3.0, 2.0, 0.25)] { let up = |i: i32| slope * (20 - i).max(0) as f32 * D; let s = Sea::new(60, 21, |i, j| if j == 0 || j == 20 { (2.5, 0.24) } else if i >= 21 { (-1.2, 0.24) } else if i == 20 && j == 10 { (-1.19, 0.47) } else { (0.30 + up(i), 0.48 + up(i)) }); let (ox, oz) = ((N - s.nx) / 2, (N - s.nz) / 2); let place = |i: i32, j: i32| (i + ox + N * (j + oz)) as usize; let (mut a, mut b) = (vec![[0.0f32; 4]; n * 4], vec![[0.0f32, 0.0, 1.0, 0.0]; n]);
         for j in 0..s.nz { for i in 0..s.nx { let c = &s.a[s.at(i, j).unwrap()]; let k = place(i, j); let film = i < 21 && !(i == 20 && j == 10); b[k] = [c.b, c.r, 1.0, c.w]; a[k] = [c.x, if film { along } else { 0.0 }, if film { across } else { 0.0 }, 0.0]; a[k + n] = [0.0, 0.0, c.h, 0.0]; if film { a[k + 2 * n] = [along, across, 0.0, 0.0]; } } } { /* it begins almost empty */ let k = place(20, 10); a[k][0] = -1.32; a[k + n][2] = 0.34; }
-        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let (a, b, bed) = (g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(&b, st)); let (mut sum, mut low, mut pool) = (0.0f32, 9.0f32, 0.0f32);
+        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let (a, b, bed) = (g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(&b, st)); let (mut sum, mut low, mut pool) = (0.0f32, 9.0f32, 0.0f32);
         for part in 0..40 { u.at[2] = part as f32 * 0.25; let ub = g.buf(&[u], wgpu::BufferUsages::UNIFORM); let bind = p.each_ref().map(|p| g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &[(0, &ub), (1, &a), (2, &b), (3, &bed)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) })); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); for _ in 0..30 { for i in 0..2 { c.set_pipeline(&p[i]); c.set_bind_group(1, &bind[i], &[]); c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } } g.queue.submit([e.finish()]);
             if part >= 20 { let r = g.read(&a); let r: &[[f32; 4]] = bytemuck::cast_slice(&r); let is = 0.47 + r[place(20, 10)][0]; let mut v: Vec<f32> = (1..20).flat_map(|j| (25..59).map(move |i| (i, j))).map(|(i, j)| 0.24 + r[place(i, j)][0]).collect(); v.sort_by(f32::total_cmp); pool = v[v.len() / 2]; sum += (is - pool) / 20.0; low = low.min(is - pool); } }
         println!("films at {along}, {across} m/s on ground falling {slope}: from 5 to 10 s the notch stands {:.1} cm off its pool on the mean, at the lowest {:.1}; the pool at {pool:.2}", sum * 100.0, low * 100.0); worst = worst.max(-sum); } assert!(worst < 0.15, "{worst}"); }
@@ -253,9 +135,9 @@ fn calm(src: &str) -> String { let of = "smoothstep(0.05, 0.25, me.s - me.b) * 0
 #[test] fn alike() {
     if std::env::var("ALIKE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; println!("on {}", g.name); let own = crate::scenes::get("forms").unwrap().source(); let src = calm(&crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true)); let p = ["shove", "heave"].map(|e| g.compute(&src, e).unwrap());
     for (name, mut s) in [("rough bowl with a wave", { let mut s = bowl(); for j in 25..35 { for i in 25..35 { let k = s.at(i, j).unwrap(); s.pour(k, 0.08); s.a[k].m = [1.0, 0.5]; } } s }), ("bank", bank(2, 0.25, 0.0, 0.06)), ("ledge", bank(1, 0.0, 0.01, 0.06)), ("wild", { let mut s = Sea::new(40, 40, |i, j| (0.3 * rough(i, j), 0.2)); for (k, c) in s.a.iter_mut().enumerate() { c.u = 6.4 * rough(k as i32, 1) - 3.2; c.m = [1.0, 0.5]; } s }), ("current", { let mut s = bank(2, 0.25, 0.0, 0.03); for (k, c) in s.a.iter_mut().enumerate() { c.go = [0.05, 0.4, (k % 2) as f32]; if k % 4 == 1 { /* a roof in the water */ c.h *= 0.5; } } s })] {
-        s.back = None; /* in the middle of the square, away from its rim; at rest far from everything, so that the shader's own waves (over 0.25 m/s) are small */ let (ox, oz) = ((N - s.nx) / 2, (N - s.nz) / 2); let n = (N * N) as usize; let (mut a, mut b) = (vec![[0.0f32; 4]; n * 5], vec![[0.0f32; 4]; n]); for j in 0..N { for i in 0..N { b[(i + N * j) as usize][2] = 1.0; } }
+        s.back = None; /* in the middle of the square, away from its rim; at rest far from everything, so that the shader's own waves (over 0.25 m/s) are small */ let (ox, oz) = ((N - s.nx) / 2, (N - s.nz) / 2); let n = (N * N) as usize; let (mut a, mut b) = (vec![[0.0f32; 4]; n * 4], vec![[0.0f32; 4]; n]); for j in 0..N { for i in 0..N { b[(i + N * j) as usize][2] = 1.0; } }
         for j in 0..s.nz { for i in 0..s.nx { let c = &s.a[s.at(i, j).unwrap()]; let k = (i + ox + N * (j + oz)) as usize; b[k][0] = c.b; b[k][1] = c.r; b[k][3] = c.w; a[k] = [c.x, c.u, c.v, 0.0]; a[k + n] = [c.m[0], c.m[1], c.h, 0.0]; a[k + 2 * n] = [c.go[0], c.go[1], c.go[2], 0.0]; } }
-        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let st = wgpu::BufferUsages::STORAGE; let (ub, a, b, bed) = (g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(&b, st)); let bind = p.each_ref().map(|p| g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &[(0, &ub), (1, &a), (2, &b), (3, &bed)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) }));
+        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let st = wgpu::BufferUsages::STORAGE; let (ub, a, b, bed) = (g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(&b, st)); let bind = p.each_ref().map(|p| g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &[(0, &ub), (1, &a), (2, &b), (3, &bed)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) }));
         let steps = 40; let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); for _ in 0..steps { for i in 0..2 { c.set_pipeline(&p[i]); c.set_bind_group(1, &bind[i], &[]); c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } } g.queue.submit([e.finish()]); let r = g.read(&a); let r: &[[f32; 4]] = bytemuck::cast_slice(&r); let v = s.water(); for _ in 0..steps { s.step(); }
         let (mut dh, mut dm, mut all, mut most) = (0.0f32, 0.0f32, 0.0f64, 0.0f32); for j in 0..s.nz { for i in 0..s.nx { let c = &s.a[s.at(i, j).unwrap()]; let q = r[(i + ox + N * (j + oz)) as usize + n]; dh = dh.max((q[2] - c.h).abs()); dm = dm.max((q[0] - c.m[0]).abs()); all += q[2] as f64; most = most.max((c.x - land(c.r, c.b, c.w)).abs()); } } println!("{name}: after {steps} steps the shader's depth differs by at most {:.3} mm (the wave is {:.1} mm), its mud by {dm:.5}; its water {:.6} of the mirror's, {:.6} of the start", dh * 1000.0, most * 1000.0, all * (D * D) as f64 / s.water(), all * (D * D) as f64 / v); assert!(dh < 0.0003 && (all * (D * D) as f64 / s.water() - 1.0).abs() < 2e-5, "{name}");
     }
@@ -263,8 +145,8 @@ fn calm(src: &str) -> String { let of = "smoothstep(0.05, 0.25, me.s - me.b) * 0
 /// what a step costs on the card, all cells under water that moves (PACE=1; SHADERS=folder times other shaders)
 #[test] fn pace() {
     if std::env::var("PACE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("caves").unwrap().source(); let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true); let n = (N * N) as usize; let st = wgpu::BufferUsages::STORAGE;
-    let mut a = vec![[0.0f32; 4]; n * 5]; let mut b = vec![[0.0f32; 4]; n]; for j in 0..N { for i in 0..N { let k = (i + N * j) as usize; let y = -0.35 + 0.1 * rough(i, j); a[k] = [0.02 * rough(j, i), 0.6 * rough(i, j) - 0.3, 0.6 * rough(j, i) - 0.3, 0.0]; a[k + n] = [rough(i, j), 0.0, a[k][0] - y, 1.99]; b[k] = [y, 0.0, 1.0, 1.0]; } }
-    let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [10.0, -0.3, 10.0, 0.24]; u.bvel = [1.0, 0.0, 0.0, 1.0]; let bufs = [g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(&b, st)]; let wait = || { let _ = g.dev.poll(wgpu::PollType::wait_indefinitely()); };
+    let mut a = vec![[0.0f32; 4]; n * 4]; let mut b = vec![[0.0f32; 4]; n]; for j in 0..N { for i in 0..N { let k = (i + N * j) as usize; let y = -0.35 + 0.1 * rough(i, j); a[k] = [0.02 * rough(j, i), 0.6 * rough(i, j) - 0.3, 0.6 * rough(j, i) - 0.3, 0.0]; a[k + n] = [rough(i, j), 0.0, a[k][0] - y, 1.99]; b[k] = [y, 0.0, 1.0, 1.0]; } }
+    let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [10.0, -0.3, 10.0, 0.24]; u.bvel = [1.0, 0.0, 0.0, 1.0]; let bufs = [g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(&b, st)]; let wait = || { let _ = g.dev.poll(wgpu::PollType::wait_indefinitely()); };
     for e in ["shove", "heave"] { let p = g.compute(&src, e).unwrap(); let bind = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry { binding: i as u32, resource: bufs[i].as_entire_binding() }) }); let mut v: Vec<f32> = (0..15).map(|_| { wait(); let t = std::time::Instant::now(); let mut c = g.dev.create_command_encoder(&Default::default()); { let mut c = c.begin_compute_pass(&Default::default()); c.set_pipeline(&p); c.set_bind_group(1, &bind, &[]); for _ in 0..200 { c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } g.queue.submit([c.finish()]); wait(); t.elapsed().as_secs_f32() * 1000.0 / 200.0 }).collect(); v.sort_by(f32::total_cmp); println!("{e}: {:.4} ms (best {:.4})", v[7], v[0]); }
 }
 /// what spreads and what is carried off come out of the same cell: together no more than it holds
@@ -289,7 +171,7 @@ fn calm(src: &str) -> String { let of = "smoothstep(0.05, 0.25, me.s - me.b) * 0
 /// the square goes one cell on and comes back before the ground is looked at again: the strip that was out holds what it held (ALIKE=1)
 #[test] fn a_strip_comes_back_full() {
     if std::env::var("ALIKE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true); let p = ["shove", "heave"].map(|e| g.compute(&src, e).unwrap()); let n = (N * N) as usize; let st = wgpu::BufferUsages::STORAGE;
-    let mut a = vec![[0.0f32; 4]; n * 5]; for k in 0..n { a[k + n] = [0.4, 0.2, 1.0, 1.99]; } let bed = vec![[-1.0f32, 0.0, 1.0, 1.0]; n]; let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let (a, b, bed) = (g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(&bed, st));
+    let mut a = vec![[0.0f32; 4]; n * 4]; for k in 0..n { a[k + n] = [0.4, 0.2, 1.0, 1.99]; } let bed = vec![[-1.0f32, 0.0, 1.0, 1.0]; n]; let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let (a, b, bed) = (g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(&bed, st));
     for x in [1, 1, 0] { u.org = [x, 0, 0, 1]; let ub = g.buf(&[u], wgpu::BufferUsages::UNIFORM); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); for p in &p { let bind = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &[(0, &ub), (1, &a), (2, &b), (3, &bed)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) }); c.set_pipeline(p); c.set_bind_group(1, &bind, &[]); c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } g.queue.submit([e.finish()]); }
     let r = g.read(&a); let r: &[[f32; 4]] = bytemuck::cast_slice(&r); let (mut lo, mut hi) = (f32::MAX, 0.0f32); for j in 0..N { let d = r[(N * j) as usize + n][2]; lo = lo.min(d); hi = hi.max(d); } println!("the strip that was out: between {lo:.4} and {hi:.4} m deep (1 m before)"); assert!(lo > 0.97 && hi < 1.03);
 }
@@ -333,12 +215,12 @@ fn hollow(lo: glam::Vec3, hi: glam::Vec3) -> crate::plan::Prim { crate::plan::Pr
 }
 /// The square holds one water for each cell. A sight line through an upper pool asks over cells that hold the lower one, with mud in it: that is not in its water, nor are the rings on it (ALIKE=1)
 #[test] fn each_storey_has_its_own_mud() { if std::env::var("ALIKE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let probe = "\n@compute @workgroup_size(8, 8) fn probe(@builtin(global_invocation_id) g: vec3u) { let q = vec2f(g.xy) * 0.04 + 7.68; let k = wvAt(vec2i(g.xy)); wsb[k] = vec4f(siltAt(vec3f(q.x, -0.2, q.y)), siltAt(vec3f(q.x, -2.5, q.y))); wsb[k + SILT] = vec4f(ringed(q, 0.0, 1.0, 0.0), ringed(q, -2.0, 1.0, 0.0)); }\n"; let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true) + probe; let p = g.compute(&src, "probe").unwrap(); let st = wgpu::BufferUsages::STORAGE; let n = (N * N) as usize;
-    /* x below 10.24 m: the lower pool, level -2, a metre deep, murk 5 per m; beyond it the upper one, level 0, half a metre deep, clear */ let mut a = vec![[0.0f32; 4]; n * 5]; let mut b = vec![[0.0f32; 4]; n]; for k in 0..n { let low = (k as i32 % N) < N / 2; b[k] = if low { [-3.0, -2.0, 1.0, 1.0] } else { [-0.5, 0.0, 1.0, 1.0] }; a[k + n] = if low { [4.0, 1.0, 1.0, 0.0] } else { [0.0, 0.0, 0.5, 0.0] }; }
-    let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 2.0, 0.0]; u.rain[0] = 1.0; u.rings[0] = [10.24, 10.24, 1.0, 0.017]; u.ringy[0] = -2.0; let bufs = [g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(&b, st)]; let bind = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry { binding: i as u32, resource: bufs[i].as_entire_binding() }) }); let mut c = g.dev.create_command_encoder(&Default::default()); { let mut c = c.begin_compute_pass(&Default::default()); c.set_pipeline(&p); c.set_bind_group(1, &bind, &[]); c.dispatch_workgroups(16, 16, 1); } g.queue.submit([c.finish()]); let r = g.read(&bufs[2]); let r: &[[f32; 4]] = bytemuck::cast_slice(&r);
+    /* x below 10.24 m: the lower pool, level -2, a metre deep, murk 5 per m; beyond it the upper one, level 0, half a metre deep, clear */ let mut a = vec![[0.0f32; 4]; n * 4]; let mut b = vec![[0.0f32; 4]; n]; for k in 0..n { let low = (k as i32 % N) < N / 2; b[k] = if low { [-3.0, -2.0, 1.0, 1.0] } else { [-0.5, 0.0, 1.0, 1.0] }; a[k + n] = if low { [4.0, 1.0, 1.0, 0.0] } else { [0.0, 0.0, 0.5, 0.0] }; }
+    let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.0, DT, 2.0, 0.0]; u.rain[0] = 1.0; u.rings[0] = [10.24, 10.24, 1.0, 0.017]; u.ringy[0] = -2.0; let bufs = [g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(&b, st)]; let bind = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry { binding: i as u32, resource: bufs[i].as_entire_binding() }) }); let mut c = g.dev.create_command_encoder(&Default::default()); { let mut c = c.begin_compute_pass(&Default::default()); c.set_pipeline(&p); c.set_bind_group(1, &bind, &[]); c.dispatch_workgroups(16, 16, 1); } g.queue.submit([c.finish()]); let r = g.read(&bufs[2]); let r: &[[f32; 4]] = bytemuck::cast_slice(&r);
     let (mut up, mut low, mut off, mut rings) = (0.0f32, 0.0f32, 0.0f32, [0.0f32; 2]); for z in 0..128 { for x in 0..128 { let k = x + 256 * z; let v = r[k]; up = up.max(v[0] + v[1]); low = low.max(v[2] + v[3]); if (x as f32) < 62.0 { off = off.max((v[2] - 4.0).abs() + (v[3] - 1.0).abs()); } let w = r[k + n]; rings[0] = rings[0].max(w[0].hypot(w[1])); rings[1] = rings[1].max(w[2].hypot(w[3])); } } println!("asked in the upper pool: murk at most {up:.5}; in the lower {low:.5}, off by {off:.6}; slope of the ring on the upper {:.5}, on the lower {:.5}", rings[0], rings[1]); assert!(up == 0.0 && (low - 5.0).abs() < 1e-3 && off < 1e-3 && rings[0] == 0.0 && rings[1] > 1e-3);
 }
 /// One surface for the eye and for the picture: a stream that falls by 20 cm from one cell of the plan to the next, and more gently elsewhere. What the processor knows at once (`over`) is what the waves of the card lie on, and with what the card tells of them it is the surface that is drawn, also while a wave runs over it (ALIKE=1)
-#[test] fn the_eye_finds_the_drawn_surface() { use crate::plan::*; use glam::*; let (mut w, mut c) = sheet(1.0, 0.0, |x, z| (x.abs() < 10.0 && z.abs() < 2.5).then_some((1.0, true)), Vec2::ZERO); let high = |x: f32| -0.02 * (x + 16.0) - if x > 0.0 { 0.2 } else { 0.0 }; for k in 0..128 * 32 { let x = -16.0 + ((k % 128) as f32 + 0.5) * WET; let wet = c[k] >> 25 & 1 == 1; c[k] = wet_cell(high(x), 1.0 + high(x), wet, 0.0, wet); } w.mask[3] = slopes(0.84, 0.8); let mut on = w; on.mask[0] = 1; let marks = c.clone();
+#[test] fn the_eye_finds_the_drawn_surface() { use crate::plan::*; use glam::*; let (mut w, mut c) = sheet(1.0, 0.0, |x, z| (x.abs() < 10.0 && z.abs() < 2.5).then_some((1.0, true)), Vec2::ZERO); let high = |x: f32| -0.02 * (x + 16.0) - if x > 0.0 { 0.2 } else { 0.0 }; for k in 0..128 * 32 { let x = -16.0 + ((k % 128) as f32 + 0.5) * WET; let wet = c[k] >> 25 & 1 == 1; c[k] = wet_cell(high(x), 1.0 + high(x), wet, 0.0, wet); } w.mask[3] = 840; let mut on = w; on.mask[0] = 1; let marks = c.clone();
     let Some(mut s) = Cave::new(vec![hollow(vec3(-10.0, 0.0, -2.5), vec3(10.0, 3.0, 2.5))], vec![w], &[c]) else { return }; let (mut still, mut all, mut most, mut step) = (0.0f32, 0.0f32, 0.0f32, 0.0f32); s.go(1.0 / 60.0, None, 1);
     for i in 0..60 { let x = -0.6 + i as f32 * 0.021; s.feet = vec3(x, 0.0, 0.3); if i == 20 { s.f.splash = super::Splash { at: vec3(0.5, 0.7, 0.3), when: s.time, force: 1.0 }; } s.go(1.0 / 60.0, None, 0); s.go(1.0 / 6000.0, None, 0); s.go(1.0 / 6000.0, None, 0); let rest = on.over(&marks, x, 0.3).unwrap().0; let lens = s.f.lens.map(|l| (l.1, l.2)).expect("the card finds no water there"); let top = super::stands(rest, Some(lens)); let v = s.look(); let near = v.iter().min_by(|a, b| (a.0[0] - x).hypot(a.0[1] - 0.3).total_cmp(&(b.0[0] - x).hypot(b.0[1] - 0.3))).unwrap(); let drawn = near.1[1] + near.2[0]; still = still.max((lens.0 - rest).abs()); all = all.max((top - (lens.0 + lens.1)).abs()); most = most.max(lens.1.abs()); step = step.max((top - drawn).abs()); let one = 1.0 + ((marks[((x + 16.0) / WET) as usize + 128 * 17] & 0xffff) as f32 - 32768.0) * 0.001; if i % 10 == 0 { println!("  x {x:.2}: at rest {rest:.3} (that cell alone {one:.3}, the card {:.3}), now {top:.3}, drawn {:.3}", lens.0, lens.0 + lens.1); } } println!("at rest the two differ by at most {:.1} mm, so does the surface with its waves ({:.1} mm; they were up to {:.0} mm high); from the nearest cell {:.0} mm", still * 1000.0, all * 1000.0, most * 1000.0, step * 1000.0); assert!(still < 0.012 && all < 0.012 && most > 0.03);
 }
@@ -363,8 +245,8 @@ fn hollow(lo: glam::Vec3, hi: glam::Vec3) -> crate::plan::Prim { crate::plan::Pr
 /// the square goes one cell on, each way, with a current each way: the strip that is out neither gives nor gets anything, what lies in the square is as if there were no strip, and none of it is lost over the edge (ALIKE=1)
 #[test] fn nothing_goes_over_the_edge() {
     if std::env::var("ALIKE").is_err() { return; } let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true); let p = ["shove", "heave"].map(|e| g.compute(&src, e).unwrap()); let n = (N * N) as usize; let st = wgpu::BufferUsages::STORAGE; let bits = |v: &[f32; 4]| v.map(f32::to_bits);
-    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { for v in [[0.5f32, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]] { let mut a = vec![[0.0f32; 4]; n * 5]; for k in 0..n { a[k] = [0.0, v[0], v[1], 0.0]; a[k + n] = [0.4, 0.2, 1.0, 1.99]; } let bed = vec![[-1.0f32, 0.0, 1.0, 1.0]; n]; /* the cells of the old square that are not in the new one */ let out = |k: usize| { let (i, j) = (k as i32 % N, k as i32 / N); i < dx || i >= N + dx || j < dz || j >= N + dz };
-        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [dx, dz, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let run = |bed: &[[f32; 4]]| { let bufs = [g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 48, st), g.buf(bed, st)]; let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); for p in &p { let bind = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry { binding: i as u32, resource: bufs[i].as_entire_binding() }) }); c.set_pipeline(p); c.set_bind_group(1, &bind, &[]); c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } g.queue.submit([e.finish()]); bytemuck::cast_slice::<u8, [f32; 4]>(&g.read(&bufs[1])).to_vec() };
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { for v in [[0.5f32, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]] { let mut a = vec![[0.0f32; 4]; n * 4]; for k in 0..n { a[k] = [0.0, v[0], v[1], 0.0]; a[k + n] = [0.4, 0.2, 1.0, 1.99]; } let bed = vec![[-1.0f32, 0.0, 1.0, 1.0]; n]; /* the cells of the old square that are not in the new one */ let out = |k: usize| { let (i, j) = (k as i32 % N, k as i32 / N); i < dx || i >= N + dx || j < dz || j >= N + dz };
+        let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [dx, dz, 0, 1]; u.at = [0.0, DT, 0.0, 0.0]; u.body = [0.0, -50.0, 0.0, 0.24]; let run = |bed: &[[f32; 4]]| { let bufs = [g.buf(&[u], wgpu::BufferUsages::UNIFORM), g.buf(&a, st), g.zeros(n as u64 * 32, st), g.buf(bed, st)]; let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); for p in &p { let bind = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry { binding: i as u32, resource: bufs[i].as_entire_binding() }) }); c.set_pipeline(p); c.set_bind_group(1, &bind, &[]); c.dispatch_workgroups(N as u32 / 8, N as u32 / 8, 1); } } g.queue.submit([e.finish()]); bytemuck::cast_slice::<u8, [f32; 4]>(&g.read(&bufs[1])).to_vec() };
         let with = run(&bed); let none = run(&(0..n).map(|k| if out(k) { [0.0; 4] } else { bed[k] }).collect::<Vec<_>>()); let kept = (0..n).filter(|k| out(*k)).all(|k| bits(&with[k]) == bits(&a[k]) && bits(&with[k + n]) == bits(&a[k + n])); let same = (0..n).filter(|k| !out(*k)).filter(|k| bits(&with[*k]) != bits(&none[*k]) || bits(&with[k + n]) != bits(&none[k + n])).count();
         /* the totals: the water all there; of the silt the rim hands on what it always does (heave) */ let rim = |k: usize| { let (i, j) = (k as i32 % N - dx, k as i32 / N - dz); let e = i.min(N - 1 - i).min(j).min(N - 1 - j) as f32; 1.0 - soft(2.0, 14.0, e) }; let (mut w, mut m) = ([0.0f64; 2], [0.0f64; 2]); for k in (0..n).filter(|k| !out(*k)) { w[0] += 1.0; w[1] += with[k + n][2] as f64; m[0] += 0.4 * (-(DT * rim(k) * 10.0) as f64).exp(); m[1] += with[k + n][0] as f64; } println!("one cell on along {dx},{dz}, current {v:?}: the strip as it was: {kept}; {same} cells otherwise than without it; water {:+.5} %, mud {:+.5} %", (w[1] / w[0] - 1.0) * 100.0, (m[1] / m[0] - 1.0) * 100.0); assert!(kept && same == 0 && (w[1] / w[0] - 1.0).abs() < 2e-5 && (m[1] / m[0] - 1.0).abs() < 2e-5); } }
 }

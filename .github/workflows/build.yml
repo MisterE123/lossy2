@@ -59,12 +59,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
-      # the coverings of the rock, made once here: every player's computer would need minutes for them. Those that still fit are kept from the last time
-      - uses: actions/cache@v5
-        with: { path: give/coverings, key: 'coverings-${{ github.sha }}', restore-keys: 'coverings-' }
       - run: |
           cargo build --release --locked
-          v=$(head -1 VERSION | tr -d '\r'); mkdir -p give; cp target/release/lossy2.exe "give/Lossy 2 $v.exe"; CAST_HANDS=4 "give/Lossy 2 $v.exe" coverings; ls give/coverings | wc -l; cp LICENSE NOTICE give/; cp LICENSES/* give/; python tools/licences.py give/libraries.txt
+          v=$(head -1 VERSION | tr -d '\r'); mkdir -p give; cp target/release/lossy2.exe "give/Lossy 2 $v.exe"; cp LICENSE NOTICE give/; cp LICENSES/* give/; python tools/licences.py give/libraries.txt
           (cd give && 7z a -tzip "../Lossy2-$v.zip" . > /dev/null); sha256sum "Lossy2-$v.zip" "give/Lossy 2 $v.exe" | sed 's# \*\?give/# #' > sha256.txt; cat sha256.txt
       - uses: actions/upload-artifact@v7
         with: { name: game, path: "Lossy2-*.zip\nsha256.txt", retention-days: 14 }
@@ -81,5 +78,5 @@ jobs:
         with: { name: game }
       - run: |
           v=$(head -1 VERSION | tr -d '\r'); if gh release view "$v" > /dev/null 2>&1; then echo "$v is out already"; exit 0; fi
-          awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGES.md > notes.md; test -s notes.md; printf '\n**About real caves:** caving can be very dangerous. Never attempt it alone or with amateurs. With a grotto, a local caving club, it is safe and fun: https://caves.org\n' >> notes.md; printf '\n**To play:** unpack the zip into a folder of its own and start `Lossy 2 %s.exe` (Windows, 64 bit). Made on an RTX 3090; smaller cards are untested. Windows may warn because the program is not signed. The very first start takes some minutes: your graphics driver translates the shaders.\n\n```\n%s\n```\n' "$v" "$(cat sha256.txt)" >> notes.md
+          awk -v v="## $v" '$0==v{p=1;next} /^## /{p=0} p' CHANGES.md > notes.md; test -s notes.md; printf '\n**To play:** unpack the zip into a folder of its own and start `Lossy 2 %s.exe` (Windows, 64 bit). Made on an RTX 3090; smaller cards are untested. Windows may warn because the program is not signed. The very first start takes some minutes: your graphics driver translates the shaders.\n\n```\n%s\n```\n' "$v" "$(cat sha256.txt)" >> notes.md
           gh release create "$v" "Lossy2-$v.zip" --target "$GITHUB_SHA" --title "Lossy 2 $v" --notes-file notes.md --prerelease=false
