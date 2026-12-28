@@ -137,14 +137,14 @@ Two players talk, and the cave carries it: from where the other stands, fainter 
 - Needs cancelling of one's own loudspeakers, or headphones.
 - Later perhaps: a cave telephone or a pair of radios as things one carries, which fail as such things do.
 
-## Expeditions for two over the internet, by invitation only [multiplayer, engine, feature]
-Comes after the local network and uses the same messages; only how the two reach each other is new.
-- One hosts and gets a code, the other types it in. No list of rooms, no search, no strangers, no accounts, no names kept.
-- The code is long enough not to be guessed, good for one guest, and dead when the room closes.
-- A small service introduces the two computers and forgets them. It never sees the world or hears the voices: what the two send each other is encrypted from end to end, with a key that comes from the code and that the service does not get.
-- Direct where the routers let it, else through a relay, which sees only scrambled data. A direct way shows each the other's internet address; a switch "always through the relay" avoids that.
+## Expeditions for two over the internet, by invitation, without any server [multiplayer, engine, feature]
+Comes after the local network and uses the same messages. Nobody runs, pays for or looks after anything, and it works as long as the program does.
+- The host's program asks its own router to open a way in (UPnP, NAT-PMP, PCP) and learns its address from it, or uses an address of the newer kind (IPv6). The code holds address, port and a key made for this one meeting. The host sends it by whatever the two use to talk; the guest pastes it in.
+- If the host's router does not play along, the guest sends a code back, and both knock at the same time; that opens most home routers for IPv6.
+- Good for one guest, dead when the room closes. All that is sent is encrypted with the key from the code, voices too.
+- Each sees the other's internet address: say so before the first code is made. The code itself holds an address: only for people one trusts.
+- Where neither works (some mobile and shared connections), say plainly why, and point to the other two ways: open a port by hand, or a private network of one's own between the two computers, over which the game for one local network runs as it is.
 - Late or lost messages: each moves without waiting; the other is drawn a little behind and smoothly; the host decides about doors, boats and floods.
-- Somebody has to pay for and look after the service and the relay.
 
 ## Rock can be climbed without an end [movement]
 Holding the jump key climbs any wall. Climbing should need a hold and a surface that is not too slick.
