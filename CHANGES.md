@@ -1,5 +1,19 @@
 # What is new
 
+## BC
+
+The open sea, and a menu.
+
+- An open sea, shut in all round by cliffs and sea caves: the caves run out to it, one can swim in it, and there is no way past. This is a first version; its waves, its rock and its life come later.
+- A main menu: a new world, a world from a seed of your own, going on where you were, and settings for the picture.
+- Springs, falls and streams carry the water their stream really has: what comes out is what flows on. A spring can come out of a wall, a crack or the roof, and a steep stream runs over the rock as a thin film.
+- Rings from a splash spread as fast as they do in water of that depth.
+- The boards of show caves keep their number, and with it their grain, splits, nails and rot. A walkway joins another only where one can walk across.
+- The download brings the looks of the rock with it.
+- Before the menu: real caving is dangerous alone, and safe and fun with a grotto.
+
+Known: white water on steep streams looks like foam laid on. Black patches can show in walls of ice. Edges between two kinds of rock can run in small square steps. When one arrives at the sea, parts of the rock can still be missing for some seconds. The first start takes some minutes.
+
 ## BB
 
 Moving water.
