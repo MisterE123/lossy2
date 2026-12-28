@@ -108,7 +108,7 @@ fn surface(p0: vec3f, d: vec3f, t: f32) -> Surf {
   //CAST let again = map(p); castD_ += h.d - again.d;
   var s = Surf(p, n, ng, scene_material(p, n, ng, h, c)); if (dot(s.n, d) > 0.0) { s.n = normalize(s.n - d * dot(s.n, d) * 1.02); } return s;
 }
-fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); if (abs(d.y) < 1e-4) { return best; } for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; var t = (w.level - o.y) / d.y; if ((w.mask.w & 0xffffu) > 0u) { t = wetSlope(w, o, d, tmax); } if (t > 0.01 && t < best.x) { let q = o + d * t; if (wetTop(wetCell(w, q.xz))) { best = vec2f(t, f32(i)); } } } return best; }
+fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; var t = -1.0; if ((w.mask.w & 0xffffu) > 0u) { t = wetSlope(w, o, d, tmax); } else if (abs(d.y) > 1e-4) { t = (w.level - o.y) / d.y; } if (t > 0.01 && t < best.x) { let q = o + d * t; if (wetTop(wetCell(w, q.xz))) { best = vec2f(t, f32(i)); } } } return best; }
 fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0 - 1.0; let q = sqrt(1.0 - z * z); return normalize(n + vec3f(q * cos(a), z, q * sin(a)) * 0.999); }
 fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
   if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
