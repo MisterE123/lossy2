@@ -211,7 +211,7 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
     let mut w = Work { seed, rain: rains(), fs: vec![], ids: HashMap::new(), jobs: vec![], by: HashMap::new(), after: vec![], need: vec![], cost: vec![] };
     for f in fs { let i = w.feature(f.clone()); w.add(Dress(i)); }
     // A mouth just beyond the plan may send a fall into it.
-    for (x, z) in squares_in(seed, a.lo - REACH, a.hi + REACH, false) { w.add(Course(x, z, false)); }
+    for high in [false, true] { if high && !w.rain { break; } for (x, z) in squares_in(seed, a.lo - REACH, a.hi + REACH, high) { w.add(Course(x, z, high)); } }
     for (x, z) in tiles(a) { w.add(Pond(x, z)); }
     let n = w.jobs.len();
     // Count the longest way still to go from here. The number of solids and the length of a stream stand in for time.
