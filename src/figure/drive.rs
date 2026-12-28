@@ -13,6 +13,8 @@ impl Default for Wish { fn default() -> Self { Wish { pose: Pose { hip: 0.9, lea
 
 /// how fast muscles pull a part to where it should be (1/s): limbs, trunk, height
 const LIMB: f32 = 34.0; const TURN: f32 = 16.0; const RISE: f32 = 13.0;
+/// how fast a back bends and straightens (rad/s): getting up from lying takes most of a second; bending down is quicker, a low roof does not wait
+const RISES: f32 = 1.8; const STOOPS: f32 = 4.5;
 
 impl Figure {
     /// once a step: what shape, how high, how fast, and where every limb should be
@@ -25,7 +27,9 @@ impl Figure {
         let real = { let u = self.body.cores[CHEST].q * if matches!(self.stance, Stance::Upright) { Vec3::NEG_Z } else { Vec3::Y }; (-u.x).atan2(-u.z) }; let rate = match self.stance { Stance::Upright => 5.0, Stance::Crawl => 2.0, Stance::Lie => 1.0, Stance::Swim => 2.0 }; let d = round(self.yaw, to); self.yaw = round(0.0, self.yaw + d.clamp(-rate * TICK, rate * TICK) * (1.0 - (-d.abs() * 12.0).exp()));
         // rock may keep the trunk from turning: the wish waits for it
         let off = round(real, self.yaw); if self.limp <= 0.0 && off.abs() > 0.6 { self.yaw = round(0.0, real + off.clamp(-0.6, 0.6)); }
-        let want = if swim { afloat(&z, self.flat) } else { fit(&z, self.stance, self.feel.room) }; let k = if want.hip < self.wish.pose.hip { 9.0 } else { 6.0 } * TICK; self.wish.pose = Pose::mix(self.wish.pose, want, k); let p = self.wish.pose;
+        let want = if swim { afloat(&z, self.flat) } else { fit(&z, self.stance, self.feel.room) }; let down = want.hip < self.wish.pose.hip; let mut k = if down { 9.0 } else { 6.0 } * TICK;
+        // no back straightens faster than muscles do: a share of the way alone would throw the head up at 6 m/s when one gets up from lying
+        let far = (0..want.lean.len()).map(|i| (want.lean[i] - self.wish.pose.lean[i]).abs()).fold(0.0, f32::max); k = k.min(if down { STOOPS } else { RISES } * TICK / far.max(1e-3)); self.wish.pose = Pose::mix(self.wish.pose, want, k); let p = self.wish.pose;
         let look = round(self.yaw, will.yaw).clamp(-1.2, 1.2); let mut lean = p.lean; if self.stance == Stance::Upright { lean[HEAD] = (lean[HEAD] - will.pitch * 0.7).clamp(lean[CHEST] - 1.2, lean[CHEST] + 0.7); lean[1] += 0.05 * self.speed.length().min(3.0) * 0.6; lean[2] += 0.05 * self.speed.length().min(3.0); }
         let hip = self.body.cores[PELVIS].at(Vec3::Y * -z.core_up(PELVIS)); let c = chain(&z, hip, self.yaw, &lean, look); let mut turns = c.map(|c| c.1);
         // walking, the hips turn with the leg that goes ahead and the shoulders against them
