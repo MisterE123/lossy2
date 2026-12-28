@@ -94,7 +94,7 @@ const TURNS: usize = 32;
 fn sea_rock(y: f32, i: i32, j: i32) -> Aabb { let m = (TURNS + LAPS + 2) as f32 * WS; let lo = vec3(i as f32 * WT, y, j as f32 * WT); Aabb { lo: lo - vec3(m, MIDST + 2.0, m), hi: lo + vec3(WT + m, 2.0, WT + m) } }
 /// The water in the caves of the sea, in one tile: the sea itself at its own height, as cells, for a cave has no round shore. It begins where the open water ends (plan::RIM), and is one surface with it: the same height, the same waves (sea.wgsl, calmed).
 /// The sea stands where it can come to. A cave of the sea falls towards its mouth all along, so on its line, where that lies under the sea, there is sea water; from there it goes on from column to column through the open air, never through rock. The way it may go is bounded, so every tile finds the same without knowing the whole cave.
-/// With it goes how far down it goes in every cell, and its height: there no other water stands (`pour`)
+/// With it goes how far down it goes in every cell, and its height: there no other water stands (`pour`). The rim of the open water counts among them, for it lies in tiles too that no cave comes to
 fn sea_ponds(seed: u32, i: i32, j: i32) -> Vec<(Option<Pond>, Vec<Option<f32>>, f32)> {
     let lo = vec3(i as f32 * WT, 0.0, j as f32 * WT); let mut out = vec![]; let e = (WT / WS) as usize + 2; let m = TURNS + LAPS; let n = e + 2 * m;
     for (q, caves) in sea_caves(seed, lo - (m + 1) as f32 * WS, lo + WT + (m + 1) as f32 * WS) { let y = q.y; let at = |k: usize| lo + vec3(((k % n) as f32 - m as f32 - 0.5) * WS, y, ((k / n) as f32 - m as f32 - 0.5) * WS);
@@ -109,8 +109,9 @@ fn sea_ponds(seed: u32, i: i32, j: i32) -> Vec<(Option<Pond>, Vec<Option<f32>>, 
         let bead = |k: usize, d: f32, open: bool| Bead { x: (k % n) as i32 - m as i32, z: (k / n) as i32 - m as i32, t: Tarn { level: y, murk: SEA_MURK, flow: 1.0 + WAVE / 0.45, ice: false }, d, open, own: true, go: Vec2::ZERO, need: 0.0, sheet: 0 };
         // the rim of the open water is its own: here begins what it leaves
         let mut s: Sheet = (0..n * n).map(|k| wet[k].filter(|_| q.off(at(k)) > crate::plan::RIM - 0.4).map(|(h, b)| bead(k, (y - b).max(0.05), h == y))).collect();
-        for _ in 0..LAPS { let more: Vec<usize> = (0..n * n).filter(|k| s[*k].is_none_or(|b| !b.open) && beside(*k).any(|o| s[o].is_some_and(|b| b.open))).collect(); for k in more { let d = s[k].map_or(0.1, |b| b.d); s[k] = Some(bead(k, d, true)); } }
+        /* never through a thin wall into the air behind it */ for _ in 0..LAPS { let more: Vec<usize> = (0..n * n).filter(|k| s[*k].is_none_or(|b| !b.open) && beside(*k).any(|o| s[o].is_some_and(|b| b.open)) && fl.d(at(*k)) <= 0.0).collect(); for k in more { let d = s[k].map_or(0.1, |b| b.d); s[k] = Some(bead(k, d, true)); } }
         let own = |k: usize| k % e + m + n * (k / e + m); out.push((pond((0..e * e).map(|k| s[own(k)]).collect(), &[], false), (0..e * e).map(|k| wet[own(k)].map(|w| w.1)).collect(), y)); }
+    for q in seas_in(seed, lo, lo + WT) { if q.off(lo + vec3(WT, 0.0, WT) * 0.5) < crate::plan::RIM + WT { out.push((None, (0..e * e).map(|k| (q.off(lo + vec3(((k % e) as f32 - 0.5) * WS, 0.0, ((k / e) as f32 - 0.5) * WS)) < crate::plan::RIM).then_some(q.y - MIDST)).collect(), q.y)); } }
     out
 }
 /// places to see a sea from, for the finder: on its beaches, looking out; or afloat in its caves, some way in, looking back at the day
