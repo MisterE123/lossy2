@@ -1,9 +1,9 @@
 // The open sea among the caves (src/scenes/caverns_basin.rs), only there for scenes with grown bodies. waters[0] is that sea when it lies near; its shore is a table of half widths round its middle (field.wgsl, seaOff).
 // Day comes only by way of the air over it: a fog that glows evenly, without sun or edge. How much of it lies along a line of sight is worked out from the shore alone, so no ray has to be marched for it, and a line that never comes out over the water stays as black as it is in all caves.
-// how much has been taken from the light after so many metres of that air. It lies thin round the eye and closes in farther off: after 30 m two fifths are left, after 40 m a tenth, after 50 m nothing: rock is only made as far as 62 m (Engine), and nobody may see where it ends
-fn seaTau(r: f32) -> f32 { let q = r / 36.0; return 0.016 * r + q * q * q * q * q; }
-// and some 25 m up the cliffs go into cloud
-fn seaLid(y: f32) -> f32 { return 1.0 + 3.0 * smoothstep(11.0, 34.0, y); }
+// how much has been taken from the light after so many metres of that air. It lies thin round the eye and closes in farther off: after 30 m a third is left, after 40 m a seventh, after 50 m a thirtieth, and at 62 m nothing: rock is made no farther than that (Engine), and nobody may see where it ends. No steeper than that: with the fifth power of the way, what stood seven metres behind the edge of a rock was all but gone, and the rock looked cut off there
+fn seaTau(r: f32) -> f32 { let q = r / 36.5; return 0.016 * r + q * q * q; }
+// and some 25 m up the cliffs go into cloud: so much more of it lies there on each metre. It is added for itself. Counted as a longer way it went into the power above, and a stack was gone within three metres of its height
+fn seaLid(y: f32) -> f32 { return 0.24 * smoothstep(11.0, 34.0, y); }
 // what shines out of the fog where it is thick
 const SEA_DAY = vec3f(0.60, 0.68, 0.71);
 // what comes up again out of the water, as part of what falls into it (clear green water over sand)
@@ -14,7 +14,7 @@ fn seaDay(off: f32, y: f32) -> vec3f { return SEA_DAY * mix(0.50, 1.0, smoothste
 // the light of the fog between o and T metres on, and (w) how much of what lies behind comes through
 fn seaAir(o: vec3f, d: vec3f, T: f32) -> vec4f { let w = waters[0]; let far = min(T, 110.0); var a0 = seaOff(w, o.xz); if (a0 > 1.7 * far * length(d.xz) + 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
   var tau = 0.0; var way = 0.0; var L = vec3f(0.0); var t0 = 0.0; for (var i = 1; i <= 10; i++) { let u = f32(i) * 0.1; let t = far * u * (0.35 + 0.65 * u); let a1 = seaOff(w, o.xz + d.xz * t); let lo = min(a0, a1); let hi = max(a0, a1);
-    /* the piece of this step that lies over the water */ let f = select(sat(-lo / max(hi - lo, 1e-3)), 1.0, hi < 0.0); if (f > 0.0) { way += f * (t - t0) * seaLid(o.y + d.y * 0.5 * (t + t0) - w.level); let k = seaTau(way) - tau; L += exp(-tau) * (1.0 - exp(-k)) * seaDay(min(0.5 * (a0 + a1), 0.0), o.y + d.y * 0.5 * (t + t0) - w.level); tau += k; } a0 = a1; t0 = t; }
+    /* the piece of this step that lies over the water */ let f = select(sat(-lo / max(hi - lo, 1e-3)), 1.0, hi < 0.0); if (f > 0.0) { let was = seaTau(way); way += f * (t - t0); let k = seaTau(way) - was + f * (t - t0) * seaLid(o.y + d.y * 0.5 * (t + t0) - w.level); L += exp(-tau) * (1.0 - exp(-k)) * seaDay(min(0.5 * (a0 + a1), 0.0), o.y + d.y * 0.5 * (t + t0) - w.level); tau += k; } a0 = a1; t0 = t; }
   return vec4f(L, exp(-tau)); }
 // the day over a place, looking straight up: all of it out on the water, less and less into the caves
 fn seaUp(p: vec3f) -> vec3f { let w = waters[0]; let off = seaOff(w, p.xz); return seaDay(off, p.y - w.level) * exp(-max(off, 0.0) / 6.0); }
