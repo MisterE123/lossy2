@@ -1,4 +1,4 @@
-//! "The Complex": separate wartime works, each set out on its own axis by its own builders for its own purpose, joined by drifts
+//! "The Bunker": separate wartime works, each set out on its own axis by its own builders for its own purpose, joined by drifts
 //! driven through rock. Nothing here knows a cell: works sit on scattered sites, drifts follow the neighbour graph of the sites.
 //! Building order (Prim.layer): 0 rock hewn out, 1 concrete poured into it, 2 the rooms the shuttering left, 3 things.
 use super::*;
@@ -365,7 +365,7 @@ pub struct Bunker;
 impl Bunker { fn works(seed: u32, r: f32) -> Vec<Work> { let mut w = net(seed, &Aabb::around(Vec3::ZERO, vec3(r, 50.0, r))).0; w.retain(|w| w.c.x.hypot(w.c.z) < r + 150.0); w.sort_by(|a, b| a.c.length().total_cmp(&b.c.length())); w } }
 impl Scene for Bunker {
     fn ground(&self, m: u32, _: Vec3) -> Ground { match m { ROCK | ROCK_LOOSE => Ground::Rock, STEEL | IRON | ENAMEL | BRASS | PANEL => Ground::Plate, WOOD => Ground::Wood, RUBBLE => Ground::Rubble, SILT => Ground::Silt, CLOTH | SACK | PAPER => Ground::Cloth, CABLE => Ground::Rubber, GLASS => Ground::Glass, BRICK => Ground::Brick, _ => Ground::Concrete } }
-    fn id(&self) -> &'static str { "bunker" } fn title(&self) -> &'static str { "The Complex" } fn shader(&self) -> &'static str { "bunker.wgsl" }
+    fn id(&self) -> &'static str { "bunker" } fn title(&self) -> &'static str { "The Bunker" } fn shader(&self) -> &'static str { "bunker.wgsl" }
     fn env(&self) -> Env { Env { ambient: 0.0015, fog: vec3(0.95, 0.94, 0.90), fog_density: 0.0045, torch: vec3(1.0, 0.92, 0.80), torch_power: 17.0, ..Env::default() } }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { let w = Bunker::works(seed, 60.0); let q = w.iter().find(|w| matches!(w.kind, Barracks | Magazine | Hospital)).unwrap_or(&w[0]); (q.fr().at(0.1, 1.62, q.hz - 1.2), q.yaw) }
     fn plan(&self, seed: u32, a: &Aabb, o: &mut Plan) {
@@ -401,4 +401,3 @@ impl Scene for Bunker {
             for (name, path) in paths { n += 1; let b = Aabb { lo: path.iter().fold(Vec3::MAX, |a, b| a.min(*b)) - 3.0, hi: path.iter().fold(Vec3::MIN, |a, b| a.max(*b)) + 3.0 }; let mut o = Plan::default(); Bunker.plan(seed, &b, &mut o); o.finish(&b); let free = |q: Vec3| (0..5).all(|k| crate::sdf::map(&o.prims, true, q + Vec3::Y * (0.45 + 0.30 * k as f32)).0 > 0.185);
                 for (k, z) in path.windows(2).enumerate() { let m = (z[0].distance(z[1]) / 0.25).ceil() as i32; let d = vec3(z[1].x - z[0].x, 0.0, z[1].z - z[0].z).normalize_or(Vec3::X); let r = vec3(-d.z, 0.0, d.x); let mut run = 0; for t in 0..=m { let c = z[0] + (z[1] - z[0]) * t as f32 / m as f32; if !(-19..=19).any(|x| free(c + r * (x as f32 * 0.1))) { run += 1; if run == 1 { bad += 1; let at = (0..5).map(|k| { let (d, m) = crate::sdf::map(&o.prims, true, c + Vec3::Y * (0.45 + 0.30 * k as f32)); format!("{d:.2}/{m}") }).collect::<Vec<_>>().join(" "); println!("seed {seed} leg {k}/{} at {c:.1}: {at} {name}", path.len() - 2); } } else { run = 0; } } } } } println!("{bad} blocks in {n} ways"); assert!(bad == 0); }
 }
-#[path = "complex_bench.rs"] pub mod bench;

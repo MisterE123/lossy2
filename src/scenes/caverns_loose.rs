@@ -4,16 +4,8 @@
 /// the true corners and faces of a broken block (Kind::Block and Kind::Box are boxes cut by planes; the same planes as in sdf.rs)
 struct Shape { corners: Vec<Vec3>, faces: Vec<(Vec3, Vec<Vec3>, f32)>, mid: Vec3 }
 fn shape(p: &Prim) -> Shape {
-    let s = p.size;
-    let out = if p.kind == 7 { p.round } else { 0.0 };
-    let mut pl = vec![];
-    let joint = p.par.z > 0.0 && p.par.y < 0.0;
-    for (axis, mut a) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
-        if joint && axis != 1 && (-p.par.y as u32 & 7) == 4 { continue; }
-        if joint && axis == 2 { a = vec3(JOINT_ANGLE.cos(), 0.0, JOINT_ANGLE.sin()); }
-        for k in [1.0, -1.0] { pl.push((a * k, s[axis] + out)); }
-    }
-    if p.kind == 7 { pl.extend(crate::sdf::cuts(p).map(|(n, h)| (n, h + out))); }
+    let s = p.size; let out = if p.kind == 7 { p.round } else { 0.0 }; let mut pl: Vec<(Vec3, f32)> = vec![]; for a in [Vec3::X, Vec3::Y, Vec3::Z] { for k in [1.0, -1.0] { pl.push((a * k, (a * s).length() + out)); } }
+    if p.kind == 7 { let h = |i: u32| (hash(&[p.seed, i]) >> 8) as f32 / 16777216.0; for i in 0..p.par.x as u32 { let a = h(i * 3) * 6.2831853; let z = h(i * 3 + 1) * 2.0 - 1.0; let r = (1.0 - z * z).sqrt(); let n = vec3(r * a.cos(), z, r * a.sin()); pl.push((n, (n.abs() * s).dot(Vec3::ONE) * (0.42 + 0.3 * h(i * 3 + 2)) + out)); } }
     let mut on: Vec<Vec<Vec3>> = vec![vec![]; pl.len()]; let mut corners: Vec<Vec3> = vec![]; for i in 0..pl.len() { for j in 0..i { for k in 0..j { let (a, b, c) = (pl[i], pl[j], pl[k]); let bc = b.0.cross(c.0); let det = a.0.dot(bc); if det.abs() < 1e-4 { continue; } let v = (bc * a.1 + c.0.cross(a.0) * b.1 + a.0.cross(b.0) * c.1) / det; if pl.iter().all(|q| q.0.dot(v) < q.1 + 1e-4) { for m in [i, j, k] { if !on[m].iter().any(|u| u.distance(v) < 1e-3) { on[m].push(v); } } if !corners.iter().any(|u| u.distance(v) < 1e-3) { corners.push(v); } } } } }
     let mid = corners.iter().copied().sum::<Vec3>() / corners.len().max(1) as f32; let mut faces = vec![]; for (q, mut v) in pl.iter().zip(on) { if v.len() < 3 { continue; } let c = v.iter().copied().sum::<Vec3>() / v.len() as f32; let u = (v[0] - c).normalize_or(Vec3::X); let w = q.0.cross(u); let ang = |p: &Vec3| (*p - c).dot(w).atan2((*p - c).dot(u)); v.sort_by(|a, b| ang(a).total_cmp(&ang(b))); let area = (0..v.len()).map(|i| (v[i] - c).cross(v[(i + 1) % v.len()] - c).length() * 0.5).sum(); faces.push((q.0, v, area)); }
     Shape { corners, faces, mid }
@@ -24,7 +16,9 @@ impl Shape {
     /// points round and across one face, no further than `step` apart along the rim
     fn sole(&self, f: usize, step: f32) -> Vec<Vec3> { let v = &self.faces[f].1; let m = v.len(); let c = v.iter().copied().sum::<Vec3>() / m as f32; let mut o = vec![c]; for i in 0..m { let (a, b) = (v[i], v[(i + 1) % m]); let k = ((a.distance(b) / step).ceil() as i32).clamp(1, 24); for j in 0..k { let p = a.lerp(b, j as f32 / k as f32); o.push(p); if j == 0 { o.push(p.lerp(c, 0.5)); } } } o }
 }
+/// seeds of blocks that broke along joints: their cuts stand nearly upright on the bed, so they are slabs with slanting, uneven sides, not boxes with bevels
 fn jointed(n: u32) -> &'static Vec<u32> { static S: OnceLock<HashMap<u32, Vec<u32>>> = OnceLock::new(); &S.get_or_init(|| (2..=5).map(|n| { let mut v = vec![]; let mut s = 1u32; while v.len() < 90 { let z = |i: u32| ((hash(&[s, i * 3 + 1]) >> 8) as f32 / 16777216.0 * 2.0 - 1.0).abs(); if (0..n).all(|i| z(i) < 0.30) { v.push(s); } s += 1; } (n, v) }).collect())[&n.clamp(2, 5)] }
+
 /// one heap of what fell from the roof: where, how wide, how high, how many large ones
 #[derive(Clone, Copy, Debug)] struct Heap { c: Vec3, w: f32, h: f32, n: i32 }
 
@@ -35,15 +29,11 @@ fn firm(f: &Field, p: &Prim, not: &dyn Fn(usize) -> bool) -> bool { let sh = sha
 fn stands_at(f: &Field, p: &Prim, not: &dyn Fn(usize) -> bool) -> (f32, i32, Vec3, Vec3) { let sh = shape(p); let q = Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w); let Some(down) = (0..sh.faces.len()).max_by(|x, y| { let k = |i: usize| -(q * sh.faces[i].0).y * sh.faces[i].2.powf(0.25); k(*x).total_cmp(&k(*y)) }) else { return (9.0, 0, p.pos, Vec3::Y) }; let (mut gap, mut touch, mut at) = (0f32, 0, p.pos); for s in sh.sole(down, 0.08) { let w = p.pos + q * s; let d = f.but(w, not); if d <= 0.004 { touch += 1; } if d > gap { gap = d; at = w; } } (gap, touch, at, q * sh.faces[down].0) }
 
 /// some point inside a solid (thin ones are hardly ever hit by chance)
-fn within(p: &Prim, r: &mut Rng) -> Vec3 { if p.kind == 9 { return p.lo + (p.hi - p.lo) * vec3(r.f(), r.f(), r.f()); } let u = vec3(r.f(), r.f(), r.f()) * 2.0 - 1.0; let s = p.size;
-    // A talus patch is axis-aligned. Its rotation slot holds four
-    // packed height rows, not a quaternion.
-    if p.kind == crate::plan::Kind::Talus as u32 { return p.pos + u*s; }
-    let l = match p.kind { 1 => u * s / u.length().max(1.0), 2 => { let t = u.y * 1.02; let w = (s.x + (p.par.x - s.x) * (t.clamp(-1.0, 1.0) * 0.5 + 0.5)) * 0.95; vec3(u.x * w, t.clamp(-1.0, 1.0) * s.y, u.z * w * (1.0 - u.x * u.x).sqrt()) } _ => u * s }; p.pos + Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w) * l }
+fn within(p: &Prim, r: &mut Rng) -> Vec3 { if p.kind == 9 { return p.lo + (p.hi - p.lo) * vec3(r.f(), r.f(), r.f()); } let u = vec3(r.f(), r.f(), r.f()) * 2.0 - 1.0; let s = p.size; let l = match p.kind { 1 => u * s / u.length().max(1.0), 2 => { let t = u.y * 1.02; let w = (s.x + (p.par.x - s.x) * (t.clamp(-1.0, 1.0) * 0.5 + 0.5)) * 0.95; vec3(u.x * w, t.clamp(-1.0, 1.0) * s.y, u.z * w * (1.0 - u.x * u.x).sqrt()) } _ => u * s }; p.pos + Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w) * l }
 
 impl Dress {
     /// the ground right under a place, looked for from `up` above it; None if that is inside something
-    fn under(&self, x: f32, z: f32, y: f32) -> Option<f32> { let o = vec3(x, y, z); let d0 = self.f.d(o); if d0 < 0.012 { return None; } self.f.floor_from(o, d0).map(|g| g.y) }
+    fn under(&self, x: f32, z: f32, y: f32) -> Option<f32> { let o = vec3(x, y, z); if self.f.d(o) < 0.012 { return None; } self.f.floor(o).map(|g| g.y) }
     /// Lay a body down at a place: which way round, turned by yaw, leaning by `lean` out of the lie of the ground (then it is that much deeper in it). `deep`: how much of its height may vanish. Gives its place and turn, or None if it cannot lie there without a gap.
     fn settle(&self, sh: &Shape, face: usize, at: Vec3, yaw: f32, lean: Vec3, deep: f32) -> Option<(Vec3, Quat)> {
         let n = sh.faces[face].0; let q0 = yawq(yaw) * Quat::from_rotation_arc(n, Vec3::NEG_Y); let ys: Vec<f32> = sh.corners.iter().map(|c| (q0 * *c).y).collect(); let (lo, hi) = (ys.iter().copied().fold(9e9, f32::min), ys.iter().copied().fold(-9e9, f32::max)); let tall = hi - lo; let size = sh.faces[face].2.sqrt(); let sole = sh.sole(face, (size * 0.2).clamp(0.02, 0.10)); let clear = tall * 0.6 + size * 0.35 + 0.08;
@@ -67,71 +57,17 @@ impl Dress {
     }
     /// is this bit of ground mine to furnish? Where a room and its ways overlap only one of them does it
     fn mine(&self, p: Vec3) -> bool { let mut own: Option<(u32, bool)> = None; for (c, r, h, key, me) in &self.rooms { if flat(*c - p).length() < *r && p.y > c.y - 4.0 && p.y < c.y + *h && own.map(|o| *key > o.0).unwrap_or(true) { own = Some((*key, *me)); } } if let Some(o) = own { return o.1; } if self.others.is_empty() { return true; } let mut best = (9e9f32, true); for (q, w, me) in &self.others { if (q.y - p.y).abs() > 3.0 { continue; } let d = flat(*q - p).length() - *w; if d < best.0 { best = (d, *me); } } best.1 }
-    /// Settle the same clipped, joint-bounded hull the distance field uses.
-    fn rock(&mut self, at: Vec3, s: f32, lean: f32) -> bool {
-        if self.full(at) || !self.mine(at) { return false; }
-        let roof = self.f.roof(at + Vec3::Y * 0.16).unwrap_or(at + Vec3::Y * 2.5);
-        let family = if self.ice { ICE } else { self.family };
-        let law = fall_source(&self.f.ps, at, roof, family, since(Some(&self.why), at));
-        let mut p = law.fragment(self.r.u(), Vec3::ZERO, Q, s);
-        let sh = shape(&p);
-        let Some(face) = sh.rest(Some(Vec3::NEG_Y)) else { return false };
-        for _ in 0..3 {
-            let yaw = facing(J1) + self.r.about(0.0, if s < 0.14 { 0.58 } else { 0.035 });
-            let l = self.r.dir2() * lean * self.r.f();
-            let Some((pos, q)) = self.settle(&sh, face, at + self.r.dir2() * s * 0.4 * self.r.f(), yaw, l, 0.72) else { continue };
-            p.pos = pos;
-            p.rot = Vec4::from_array(q.to_array());
-            self.both(p.fit());
-            return true;
-        }
-        false
+    /// a rock that came down: one slab, or a few beds that held together, broken back a little further bed by bed. s: half its length
+    fn rock(&mut self, at: Vec3, s: f32, flat_: f32, lean: f32) -> bool {
+        if self.full(at) || !self.mine(at) { return false; } let cuts = self.r.int(3, 5) as u32; let v = jointed(cuts); let seed = v[self.r.u() as usize % v.len()]; let half = vec3(s * self.r.range(0.85, 1.35), s * flat_, s * self.r.range(0.65, 1.0)); let layers = if s > 0.30 && flat_ > 0.14 && self.r.chance(0.6) { self.r.int(2, 3) } else { 1 }; let rnd = (s * 0.012).clamp(0.002, 0.008);
+        let mut parts: Vec<Prim> = vec![]; let mut y = 0.0; let mut k = 1.0f32; let mut o = Vec3::ZERO; for i in 0..layers { let t = half.y * if layers == 1 { 1.0 } else { self.r.range(0.7, 1.3) / layers as f32 }; let h = vec3(half.x * k, t, half.z * k); parts.push(Prim::block(o + Vec3::Y * (y + t), Q, h, cuts, seed, rnd).mat(BLOCK).layer(L_GROWN)); y += t * 2.0 - 0.006; let k1 = k * self.r.range(0.78, 0.95); o += self.r.dir2() * s * (k - k1) * 0.35; k = k1; let _ = i; }
+        let up = if layers == 1 && self.r.chance(0.5) { Vec3::Y } else { Vec3::NEG_Y }; let sh = shape(&parts[0]); let Some(face) = sh.rest(Some(up)) else { return false }; if layers > 1 && sh.faces[face].0.y > -0.9 { return false; }
+        for _ in 0..3 { let yaw = self.r.f() * 6.28; let l = self.r.dir2() * lean * self.r.f(); let Some((pos, q)) = self.settle(&sh, face, at + self.r.dir2() * s * 0.4 * self.r.f(), yaw, l, if self.seed & GAME != 0 { 0.72 } else { 0.30 + lean }) else { continue }; let base = parts[0].pos; for p in &parts { let r = Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w); let mut n = Prim::block(pos + q * (p.pos - base), q * r, p.size, cuts, p.seed, p.round).mat(BLOCK).layer(L_GROWN).blend(0.004); n.par.w = s; if self.seed & GAME != 0 { n.par.z = chips(p.size); } self.both(n); } return true; } false
     }
-    // On a bank without a roof fall the existing gravel is part of
-    // the bed on which the seeps were planned. Preserve its actual
-    // contact tests, including repeated attempts, on the shared dice.
-    fn pebble(&mut self, at: Vec3, s: f32) -> bool {
-        if !self.bank { return self.rock(at, s, 0.05); }
-        if self.full(at) || !self.mine(at) { return false; }
-        let h = vec3(s * self.r.range(0.9,1.4), s * self.r.range(0.4,0.75), s * self.r.range(0.7,1.05));
-        let k = if self.r.chance(0.5) { 0.002 } else { h.y * 0.22 };
-        let mut p = Prim::block(Vec3::ZERO, Q, h-k*0.7, self.r.int(4,7) as u32, self.r.u()%100_000, k);
-        let sh = shape(&p);
-        let Some(face) = sh.rest(None) else { return false };
-        let Some((pos,q)) = self.settle(&sh, face, at, self.r.f()*6.28, Vec3::ZERO, 0.62) else { return false };
-        p.pos = pos;
-        p.rot = Vec4::from_array(q.to_array());
-        self.both(p.mat(BLOCK).layer(L_GROWN).tag(if k>0.003 {1.0} else {0.0},s).fit());
-        true
-    }
-    // A single leaf of wall litter, too small to have split into beds.
-    fn bank_chip(&mut self, at: Vec3, s: f32, flat: f32) {
-        if self.full(at) || !self.mine(at) { return; }
-        let cuts = self.r.int(3,5) as u32;
-        let v = jointed(cuts);
-        let seed = v[self.r.u() as usize % v.len()];
-        let half = vec3(s*self.r.range(0.85,1.35),s*flat,s*self.r.range(0.65,1.0));
-        let round = (s*0.012).clamp(0.002,0.008);
-        let sh = shape(&Prim::block(Vec3::ZERO,Q,half,cuts,seed,round));
-        // The taper and offset of the next leaf precede the flip.
-        self.r.range(0.78,0.95);
-        self.r.dir2();
-        let up = if self.r.chance(0.5) {Vec3::Y} else {Vec3::NEG_Y};
-        let Some(face) = sh.rest(Some(up)) else {return};
-        for _ in 0..3 {
-            let yaw = self.r.f()*6.28;
-            let lean = self.r.dir2()*0.10*self.r.f();
-            let at = at+self.r.dir2()*s*0.4*self.r.f();
-            let Some((pos,q)) = self.settle(&sh,face,at,yaw,lean,0.72) else {continue};
-            let mut p = Prim::block(pos,q,half,cuts,seed,round).mat(BLOCK).layer(L_GROWN).blend(0.004);
-            p.par.w = s;
-            p.par.z = chips(half);
-            self.both(p);
-            break;
-        }
-    }
+    /// stones a hand can lift, each on one of its own faces
+    fn pebble(&mut self, at: Vec3, s: f32) -> bool { if self.full(at) || !self.mine(at) { return false; } let h = vec3(s * self.r.range(0.9, 1.4), s * self.r.range(0.4, 0.75), s * self.r.range(0.7, 1.05)); let k = if self.r.chance(0.5) { 0.002 } else { h.y * 0.22 }; let p = Prim::block(Vec3::ZERO, Q, h - k * 0.7, self.r.int(4, 7) as u32, self.r.u() % 100_000, k); let sh = shape(&p); let Some(face) = sh.rest(None) else { return false }; let Some((pos, q)) = self.settle(&sh, face, at, self.r.f() * 6.28, Vec3::ZERO, 0.62) else { return false }; let mut n = Prim::block(pos, q, p.size, p.par.x as u32, p.seed, k).mat(BLOCK).layer(L_GROWN); n.par.y = if k > 0.003 { 1.0 } else { 0.0 }; n.par.w = s; self.both(n); true }
     /// what came down from the roof: the great slabs first, most of them at the foot; the smaller ones upon and between them; chips last, round the feet of the great
-    fn heap(&mut self, h: Heap) { let game = self.seed & GAME != 0; /* n under 0: the pile brings its own blocks, only what rolled off and the small stuff is missing */ let own = h.n < 0; let h = Heap { n: h.n.abs(), ..h }; let many = if own { h.n + ((h.w * h.w * 0.6) as i32).min(60) } else if game { h.n + ((h.w * h.w * 1.7) as i32).min(190) } else { h.n }; let mut v: Vec<f32> = (0..many).map(|i| { let u = self.r.f(); if i >= h.n { return 0.20 * 7.0f32.powf(u * u) * (h.w / 6.0).clamp(0.6, 1.4); } (h.w * (0.05 + 0.20 * u * u * u)).clamp(0.16, if own { 0.8 } else { 2.3 }) }).collect(); v.sort_by(|a, b| b.total_cmp(a)); let mut feet = vec![]; for (i, s) in v.iter().enumerate() { let far = if i < v.len() / 4 { self.r.range(0.45, 1.05) } else { self.r.f().sqrt() * 1.1 }; let p = h.c + self.r.dir2() * h.w * far + Vec3::Y * (h.h + 0.4); if *s > if game { 0.5 } else { 0.3 } && !self.clear(p - Vec3::Y * h.h, if game { 0.3 } else { 0.55 } + s * 0.8) { continue; } let lean = if self.r.chance(0.3) { 0.28 } else { 0.08 }; let Some(g) = self.under(p.x, p.z, p.y) else { continue }; if self.rock(vec3(p.x, g, p.z), *s, lean) { feet.push((vec3(p.x, g, p.z), *s)); } } for (p, s) in feet { /* what splintered off when it struck lies round its foot, hundreds of plates and crumbs: a skirt of rubble */ if game && s > 0.40 && !self.ice { let o = self.r.dir2() * s * 0.25; let a = self.r.range(1.25, 1.75); let yaw = self.r.f() * 6.28; let thin = self.r.range(0.75, 1.0); let b = s * a * self.r.range(0.7, 0.95); /* it lies as the ground lies, and only where there is ground under all of it: laid level on the slope of a pile it stood out like a plate */ let c = p + o; let far = 0.78 * s * a; let hs: Vec<Option<f32>> = (0..8).map(|i| { let q = Vec2::from_angle(i as f32 * 0.7854) * far; self.under(c.x + q.x, c.z + q.y, c.y + 0.4 + 0.6 * s) }).collect(); let whole: Option<Vec<f32>> = hs.into_iter().collect(); let lies = whole.and_then(|h| { let sx = (h[0] - h[4]) / (2.0 * far); let sz = (h[2] - h[6]) / (2.0 * far); let m = h.iter().sum::<f32>() / 8.0; let off = (0..8).map(|i| { let q = Vec2::from_angle(i as f32 * 0.7854) * far; (h[i] - m - sx * q.x - sz * q.y).abs() }).fold(0.0f32, f32::max); (off < 0.07 + 0.05 * s && sx.hypot(sz) < 0.7 && (m - c.y).abs() < 0.35).then_some((m, vec3(-sx, 1.0, -sz).normalize())) }); if let Some((m, up)) = lies { self.both(Prim::ellipsoid(vec3(c.x, m - 0.05, c.z), Quat::from_rotation_arc(Vec3::Y, up) * yawq(yaw), vec3(s * a, 0.09 + 0.10 * s, b)).mat(RUBBLE).tag(1.0, thin).layer(L_GROWN).seed(s.to_bits()).blend(0.06)); } } for _ in 0..if game { (s * 3.0) as i32 + 2 } else { (s * 5.0) as i32 + 1 } { let q = p + self.r.dir2() * s * self.r.range(1.0, 1.7); let u = self.r.f(); if let Some(g) = self.under(q.x, q.z, q.y + s * 0.5 + 0.3) { self.pebble(vec3(q.x, g, q.z), 0.025 + 0.11 * u * u); } } } }
-    fn fallen(&mut self, c: Vec3, spread: f32, n: i32, big: f32, small: f32, off: f32) { let mut v: Vec<f32> = (0..n).map(|_| { let u = self.r.f(); if self.bank { small * (big / small).powf(u * u) } else { small + (big - small) * (fall_size(u) - 0.12) / 0.88 } }).collect(); v.sort_by(|a, b| b.total_cmp(a)); for s in v { let p = c + self.r.dir2() * spread * self.r.f().sqrt(); if s > 0.17 && !self.clear(p, off + s * 1.25) { continue; } let Some(g) = self.under(p.x, p.z, p.y + 1.6) else { continue }; if (g - p.y).abs() > 3.5 { continue; } let at = vec3(p.x, g, p.z); let head = self.f.roof(at + Vec3::Y * 0.2).map(|r| r.y - g).unwrap_or(9.0); if head < s * 0.8 + 0.4 { continue; } if s < 0.13 { self.pebble(at, s); continue; } if self.bank && s <= 0.30 { self.bank_chip(at, s, self.r.range(0.16,0.5)); continue; } if self.rock(at, s, 0.10) && s > 0.35 { self.stones(at + self.r.dir2() * s * 1.2, 0.35, 4); } } }
+    fn heap(&mut self, h: Heap) { let game = self.seed & GAME != 0; /* n under 0: the pile brings its own blocks, only what rolled off and the small stuff is missing */ let own = h.n < 0; let h = Heap { n: h.n.abs(), ..h }; let many = if own { h.n + ((h.w * h.w * 0.6) as i32).min(60) } else if game { h.n + ((h.w * h.w * 1.7) as i32).min(190) } else { h.n }; let mut v: Vec<f32> = (0..many).map(|i| { let u = self.r.f(); if i >= h.n { return 0.20 * 7.0f32.powf(u * u) * (h.w / 6.0).clamp(0.6, 1.4); } (h.w * (0.05 + 0.20 * u * u * u)).clamp(0.16, if own { 0.8 } else { 2.3 }) }).collect(); v.sort_by(|a, b| b.total_cmp(a)); let mut feet = vec![]; for (i, s) in v.iter().enumerate() { let far = if i < v.len() / 4 { self.r.range(0.45, 1.05) } else { self.r.f().sqrt() * 1.1 }; let p = h.c + self.r.dir2() * h.w * far + Vec3::Y * (h.h + 0.4); if *s > if game { 0.5 } else { 0.3 } && !self.clear(p - Vec3::Y * h.h, if game { 0.3 } else { 0.55 } + s * 0.8) { continue; } let fl = self.r.range(0.14, 0.42); let fl = if game && *s > 0.5 { fl.max(0.24) } else { fl }; let lean = if self.r.chance(0.3) { 0.28 } else { 0.08 }; let Some(g) = self.under(p.x, p.z, p.y) else { continue }; if self.rock(vec3(p.x, g, p.z), *s, fl, lean) { feet.push((vec3(p.x, g, p.z), *s)); } } for (p, s) in feet { /* what splintered off when it struck lies round its foot, hundreds of plates and crumbs: a skirt of rubble */ if game && s > 0.40 && !self.ice { let o = self.r.dir2() * s * 0.25; let a = self.r.range(1.25, 1.75); let yaw = self.r.f() * 6.28; let thin = self.r.range(0.75, 1.0); let b = s * a * self.r.range(0.7, 0.95); /* it lies as the ground lies, and only where there is ground under all of it: laid level on the slope of a pile it stood out like a plate */ let c = p + o; let far = 0.78 * s * a; let hs: Vec<Option<f32>> = (0..8).map(|i| { let q = Vec2::from_angle(i as f32 * 0.7854) * far; self.under(c.x + q.x, c.z + q.y, c.y + 0.4 + 0.6 * s) }).collect(); let whole: Option<Vec<f32>> = hs.into_iter().collect(); let lies = whole.and_then(|h| { let sx = (h[0] - h[4]) / (2.0 * far); let sz = (h[2] - h[6]) / (2.0 * far); let m = h.iter().sum::<f32>() / 8.0; let off = (0..8).map(|i| { let q = Vec2::from_angle(i as f32 * 0.7854) * far; (h[i] - m - sx * q.x - sz * q.y).abs() }).fold(0.0f32, f32::max); (off < 0.07 + 0.05 * s && sx.hypot(sz) < 0.7 && (m - c.y).abs() < 0.35).then_some((m, vec3(-sx, 1.0, -sz).normalize())) }); if let Some((m, up)) = lies { self.both(Prim::ellipsoid(vec3(c.x, m - 0.05, c.z), Quat::from_rotation_arc(Vec3::Y, up) * yawq(yaw), vec3(s * a, 0.09 + 0.10 * s, b)).mat(RUBBLE).tag(1.0, thin).layer(L_GROWN).seed(s.to_bits()).blend(0.06)); } } for _ in 0..if game { (s * 3.0) as i32 + 2 } else { (s * 5.0) as i32 + 1 } { let q = p + self.r.dir2() * s * self.r.range(1.0, 1.7); let u = self.r.f(); if let Some(g) = self.under(q.x, q.z, q.y + s * 0.5 + 0.3) { self.pebble(vec3(q.x, g, q.z), 0.025 + 0.11 * u * u); } } } }
+    fn fallen(&mut self, c: Vec3, spread: f32, n: i32, big: f32, small: f32, off: f32) { let mut v: Vec<f32> = (0..n).map(|_| { let u = self.r.f(); small * (big / small).powf(u * u) }).collect(); v.sort_by(|a, b| b.total_cmp(a)); for s in v { let p = c + self.r.dir2() * spread * self.r.f().sqrt(); if s > 0.17 && !self.clear(p, off + s * 1.25) { continue; } let Some(g) = self.under(p.x, p.z, p.y + 1.6) else { continue }; if (g - p.y).abs() > 3.5 { continue; } let at = vec3(p.x, g, p.z); let head = self.f.roof(at + Vec3::Y * 0.2).map(|r| r.y - g).unwrap_or(9.0); if head < s * 0.8 + 0.4 { continue; } if s < 0.13 { self.pebble(at, s); continue; } let fl = self.r.range(0.16, 0.5); if self.rock(at, s, fl, 0.10) && s > 0.35 { self.stones(at + self.r.dir2() * s * 1.2, 0.35, 4); } } }
     fn stones(&mut self, c: Vec3, spread: f32, n: i32) { for _ in 0..n { let p = c + self.r.dir2() * spread * self.r.f(); let u = self.r.f(); let s = 0.022 + 0.085 * u * u * u; let Some(g) = self.under(p.x, p.z, p.y + 0.7) else { continue }; if (g - c.y).abs() < 0.7 { self.pebble(vec3(p.x, g, p.z), s); } } }
 }

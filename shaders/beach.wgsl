@@ -1,10 +1,10 @@
-// The beach and the jungle. Numbers of materials and tufts, and landHere(), are those of src/scenes/beach.rs: change both or neither.
+// The beach and the jungle. Numbers of materials and tufts, and land(), are those of src/scenes/beach.rs: change both or neither.
 const SUN = vec3f(0.4013, 0.4414, -0.8026);
 const STILL = 0.40;
 struct Land { s: f32, u: f32, h: f32, rk: f32, dr: f32, w: f32 }
 var<private> LT: array<vec2f, 11> = array<vec2f, 11>(vec2f(0.003225806, 0.5), vec2f(0.010309278, 1.5), vec2f(0.027027028, 2.5), vec2f(0.0047619049, 3.5), vec2f(0.07692308, 4.5), vec2f(0.1923077, 5.5), vec2f(0.016393442, 6.5), vec2f(0.0025, 7.5), vec2f(0.5263158, 8.5), vec2f(0.0076923077, 9.5), vec2f(0.02631579, 10.5));
 fn sst(a: f32, b: f32, x: f32) -> f32 { let t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
-fn landHere(q: vec2f) -> Land {
+fn land(q: vec2f) -> Land {
   let k = floor(q.x / 340.0); var n: array<f32, 11>; for (var i = 0; i < 11; i++) { let t = LT[i]; n[i] = gn(vec3f(select(q.x * t.x, k * 7.31 + 0.37, i > 8), t.y, q.y * t.x)); }
   let rk = sst(0.04, 0.38, n[3]); let s = q.y + 175.0 * n[0] + 60.0 * n[1] + 10.0 * n[2] + 2.4 * n[4] + 26.0 * rk; let u = s / (mix(0.75, 2.0, sst(-0.25, 0.3, n[7])) * (1.0 - 0.35 * rk));
   var h = 0.0; if (u < 0.0) { h = -0.20 * (1.0 - exp(u / 4.0)) - 4.4 * (1.0 - exp(u / 90.0)) + 0.55 * n[6] * (1.0 - sst(-20.0, 0.0, u)); }
@@ -14,7 +14,7 @@ fn landHere(q: vec2f) -> Land {
   h = mix(h, min(h, 0.02 + 0.20 * n[5]), (1.0 - sst(w, w + 5.5, dr)) * sst(11.0, 17.0, u)); return Land(s, u, h, rk, dr, w);
 }
 fn scene_macro(p: vec3f, h: Hit) -> f32 {
-  if (h.mat == 1u) { return (p.y - landHere(p.xz).h) * 0.93 - h.d; }
+  if (h.mat == 1u) { return (p.y - land(p.xz).h) * 0.93 - h.d; }
   var f = vec3f(0.0); var a = vec3f(0.0); let id = vec3f(f32(h.seed % 977u));
   if (h.mat == 2u) { let m = min(min(h.dim.x, min(h.dim.y, h.dim.z)) * 0.30, 0.20); f = vec3f(0.9, 2.3, 5.6); a = vec3f(1.0, 0.45, 0.2) * m; } else if (h.mat == 7u) { f = vec3f(1.5, 3.7, 8.7); a = vec3f(0.24, 0.17, 0.08); } else if (h.mat == 4u) { f = vec3f(1.3, 4.0, 0.0); a = vec3f(0.03, 0.012, 0.0); } else if (h.mat == 18u) { f = vec3f(1.6, 4.1, 0.0); a = vec3f(0.05, 0.03, 0.0); } else { return 0.0; }
   var d = 0.0; var q = p; if (h.mat == 2u) { q = rot3(p); q.y *= 1.7; let k = sat(min(h.dim.x, min(h.dim.y, h.dim.z)) * 1.6); d = k * (joints(p) - 0.05); if (h.tag.y < 0.5) { let y = (p.y - 0.42 + 0.08 * gn(p * 0.8)) / 0.34; d += 0.11 * k * exp(-y * y); } } for (var i = 0; i < 3; i++) { if (a[i] == 0.0) { break; } d += a[i] * gn(q * f[i] + f32(i) * 7.3); }
@@ -33,7 +33,7 @@ fn frame(m: u32, p: vec3f, h: Hit) -> vec3f { // where the grain runs, the noise
 fn turnedOf(m: u32) -> bool { return m == 1u || m == 2u || m == 7u || m == 9u || m == 11u || m == 13u || m >= 15u && m != 18u; }
 fn ripple(s: f32, w: f32) -> f32 { let f = fract(s / 0.085 + 1.1 * w); let q = select(1.0 - (f - 0.66) / 0.34, f / 0.66, f < 0.66); return q * q * (3.0 - 2.0 * q); }
 var<private> lastL: Land; var<private> lastP: vec2f = vec2f(1e9);
-fn landNear(q: vec2f) -> Land { let e = q - lastP; if (dot(e, e) < 0.0016 && lastL.u > 42.0) { return lastL; } lastL = landHere(q); lastP = q; return lastL; } // inland it changes too slowly to be asked for again a hair's breadth away
+fn landNear(q: vec2f) -> Land { let e = q - lastP; if (dot(e, e) < 0.0016 && lastL.u > 42.0) { return lastL; } lastL = land(q); lastP = q; return lastL; } // inland it changes too slowly to be asked for again a hair's breadth away
 fn groundMicro(p: vec3f, n: vec3f) -> f32 {
   let L = landNear(p.xz); let u = L.u; let jf = sst(30.0, 36.0, u + 3.0 * B[1] + 1.5 * B[2]);
   let wash = (1.0 - sst(16.0, 18.5, u + 1.5 * B[1])) * sst(3.5, 6.5, u) + (1.0 - sst(-4.0, -1.0, u)); let on = wash * sst(-0.35, 0.1, B[0] + 0.5 * B[1]); var d = on * 0.013 * (ripple(L.s, B[1] * 1.6 + 0.75 * B[2] + 0.35 * B[3] + 0.12 * B[4]) - 0.5);
@@ -113,7 +113,7 @@ fn landward(z: f32) -> f32 { return sst(-0.10, 0.60, z); }
 fn air(d: vec3f) -> vec3f { let m = max(dot(d, SUN), 0.0); let y = max(d.y, 0.0); var c = mix(vec3f(1.02, 0.925, 0.785), vec3f(0.33, 0.475, 0.64), pow(sat(y * 1.05), 0.60)); return c + vec3f(1.0, 0.80, 0.56) * (0.55 * pow(m, 5.0) + 0.75 * pow(m, 28.0)); }
 fn scene_haze(d: vec3f) -> vec3f { return hazed(d, vec3f(0.030, 0.038, 0.028)); }
 var<private> inW: f32 = -1.0;
-fn woods() -> f32 { if (inW < 0.0) { inW = 0.0; if (dot(EYE, EYE) > 0.0) { inW = sst(40.0, 58.0, landHere(EYE.xz).u); } } return inW; } // how deep in the wood the eye stands: there the distance is dark whichever way one looks
+fn woods() -> f32 { if (inW < 0.0) { inW = 0.0; if (dot(EYE, EYE) > 0.0) { inW = sst(40.0, 58.0, land(EYE.xz).u); } } return inW; } // how deep in the wood the eye stands: there the distance is dark whichever way one looks
 fn hazed(d: vec3f, wood: vec3f) -> vec3f { let l = max(length(d.xz), 1e-4); let w = max(landward(d.z / l) * sst(0.62, 0.12, d.y), 0.90 * woods() * sst(0.95, 0.45, d.y)); let f = normalize(vec3f(d.x, max(d.y, 0.0), d.z)); var c = air(f); let sea = mix(vec3f(1.0), vec3f(0.80, 0.86, 0.87), sst(0.0, -0.035, d.y)); c *= mix(1.0, 0.22, sst(0.16, 0.55, d.y)); return mix(c * sea * 0.94, wood * (1.0 + 0.5 * sst(0.0, 0.5, d.y)), w); }
 fn scene_sky(d: vec3f) -> vec3f {
   if (d.y > 0.999) { return vec3f(0.60, 0.63, 0.65); } if (d.y < -0.004) { return scene_haze(d); }

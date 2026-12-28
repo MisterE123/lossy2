@@ -2,105 +2,31 @@
 
 A first-person walk through endless places that a half-forgotten memory kept. It is a native program written in Rust, and everything you see is drawn as Gaussian splats.
 
-![A cave river](pictures/river.jpg)
+![The Poolrooms](pictures/poolrooms.jpg)
 
 | | |
 |---|---|
-| ![A pool between stalagmites](pictures/pool.jpg) | ![Hanging dripstone](pictures/dripstone.jpg) |
-| ![A cave in glacier ice](pictures/ice.jpg) | ![A dry passage](pictures/passage.jpg) |
-| ![A flooded passage](pictures/flooded.jpg) | ![A forgotten show cave with its lights on](pictures/show-cave.jpg) |
-
-*Pictures from version BB, straight out of the program.*
+| ![The Library](pictures/library.jpg) | ![The House of Stairs](pictures/house-of-stairs.jpg) |
+| ![The Undercity](pictures/undercity.jpg) | ![The Bunker](pictures/bunker.jpg) |
+| ![The Rig](pictures/rig.jpg) | ![The Night Aquarium](pictures/aquarium.jpg) |
 
 **No captured splats, photographs, 3D models or recordings are in this program** (the only pictures are public-domain paintings on the walls of one house). Every place is described by rules in the source. The program turns those rules into solid shapes and then into splats, on your graphics card, while you walk. That is why the places do not end.
 
-## Download
+This is work in progress. Expect rough edges.
 
-**[The newest version for Windows](https://github.com/MisterE123/lossy2/releases/latest)**: unpack the zip into a folder of its own and start the program. It needs a graphics card with Vulkan or Direct3D 12. It is made on an RTX 3090; smaller cards have not been tested. The first start takes some minutes, because the shaders are compiled.
+## The places
 
-## Going into a real cave
-
-This is a game, and nothing in it teaches caving. Real caving can be very dangerous: **never attempt it alone or with amateurs.** With experienced cavers it is safe and a lot of fun. The way in is a *grotto*, a local caving club that takes beginners along, lends or explains the equipment, and looks after its caves. In the United States, the [National Speleological Society](https://caves.org) lists them; most other countries have clubs of their own.
-
-## Where it stands
-
-At present all work goes into **Grottos**: endless limestone caves with rivers, lakes and springs that flow and flood, mazes, shafts, lava tubes, gypsum and marble caves, ice, forgotten show caves. Everything stands where a cause put it: water, cracks, time.
-
-The other places in the list (The Underworks, The Rooms, The Brack, Mines of the Sea, The Expanse, Childhood: The Garden, 100 Acres, Home, School, Play, The Books, The House) are early sketches and will be made anew.
-
-This is work in progress. Expect rough edges. What is known to be wrong stands in the [issues](https://github.com/MisterE123/lossy2/issues), what is new in [CHANGES.md](CHANGES.md).
-
-## The plan
-
-*Everything in this section is planned, not built, unless it says otherwise. It is written down so that you can see where this is going.*
-
-**You are walking through a memory.** Whose it is, nobody says. There is no way out through the world, however far you go. But there is something to find, and there is an end.
-
-### Levels that lead into each other
-
-Each level is endless and made by rule. Between them there are ways that go to the same two spots every time, and you can always come back. There are no loading screens: a way is something you *do*, and the next level loads meanwhile. You row out into the fog, climb down a well, ride a freight lift, follow a fence through a dark mist until its posts turn into lampposts, or lose your footing in a tiled hall that tips a little more with every step. Things from the other side lie around near each way, if you look.
-
-| Level | Leads to |
-|---|---|
-| **Grottos** | The Brack, The Complex, Aquarius, Mines of the Sea, The Underworks, 100 Acres, Childhood: The Garden, The House, The Books, The Rooms |
-| **The Brack** | Grottos, Aquarius, Mines of the Sea, The Underworks |
-| **The Complex** | Grottos, Aquarius, Mines of the Sea, The Expanse, 100 Acres, School, The Books |
-| **Aquarius** | Grottos, The Brack, The Complex, Mines of the Sea, Play, School |
-| **Mines of the Sea** | Grottos, The Brack, The Complex, Aquarius |
-| **The Underworks** | Grottos, The Brack, The Expanse, Childhood: The Garden |
-| **The Expanse** | The Complex, The Underworks, Childhood: The Garden, Play, Home |
-| **100 Acres** | Grottos, The Complex, The Books, Home |
-| **Childhood: The Garden** | Grottos, The Underworks, The Expanse, Home |
-| **The House** | Grottos, The Books, The Rooms |
-| **Play** | Aquarius, The Expanse, School |
-| **School** | The Complex, Aquarius, Play, The Books, The Rooms |
-| **The Books** | Grottos, The Complex, 100 Acres, The House, School |
-| **Home** | The Expanse, 100 Acres, Childhood: The Garden |
-| **The Rooms** | Grottos, The House, School |
-
-### Dangers that belong to the place
-
-Most levels have no monsters, and nothing hunts you. A place has its rules, and you learn to read them: silt that starts to move before high water, crickets that fall silent, machines that keep to their timetable, a gust that comes in a rhythm on a rusted walkway, the giant webs in the forest. There are no bars on the screen. When you are cold, your breath smokes and your lamp trembles.
-
-**When you die,** you are back at your last checkpoint. Die again soon after, and it is the one before that. A rescue key takes you back to a recent checkpoint too, at a price.
-
-### What the whole game shares
-
-- **One water:** the same physics for cave rivers, floods, the open sea and tanks.
-- **A real body:** it squeezes, gets stuck, swims, slips, and wears and carries things that change how it moves.
-- **Life:** bats, salamanders, spiders and blind fish in the caves, then the sea, the jungle and the aquarium.
-- **Two people at most:** an expedition with one friend, by invite code, without a server, with voice.
-- **Quiet learning:** what you see is formed the way it is in nature, and nobody lectures you about it.
-
-### In this order
-
-1. **Grottos** (playable now), with the open sea ringed by sea caves coming in the next version.
-2. Better springs, white water, ice, flowstone, plants and cave life; the new body and climbing.
-3. **The Complex** and **Aquarius**, both begun, and the first way between levels: a mine.
-4. The other levels, one after the other, and with them what there is to find.
-
-### Spoilers
-
-<details>
-<summary>What it is all about, and how it ends. Open this only if you want to know.</summary>
-
-**The memory is a dream,** and what you can do is wake up. The game itself never says so.
-
-**Ordinary things of one person** lie scattered through the levels: an alarm clock, a pair of reading glasses, a house key, a mug. Each is just where you would expect it, and yet it stands out: everything around it is old, and it is from this morning. No list, no counter and no marker leads you to them. Here and there hangs a child's drawing that shows where one of them belongs.
-
-**The end:** when you have found them all, you can wake up: "Waking ... the Beginning". Nobody has to. The world stays in your list afterwards.
-
-</details>
+The Caverns, The Bunker, The Undercity, Rooms of Darkness, The Night Aquarium, The Poolrooms, The Shore, The Rig, The Lot, The High Meadow, More Forest Than Fits, The Trailer Park, The School, The Play Castle, The Library, The House of Stairs.
 
 ## Building it
 
-You need a recent Rust toolchain.
+You need a recent Rust toolchain and a graphics card with Vulkan or Direct3D 12. It is developed on an RTX 3090 under Windows. Smaller cards have not been tested.
 
 ```
 cargo run --release
 ```
 
-Every push is built and tested by GitHub. `tools/card_tests.txt` names the tests that need a real graphics card; they are run at home before a version goes out.
+The first start of each place takes a while, because its shaders are compiled. Some checks can be run without opening a window: `lossy2 check`, and `cargo test --release`.
 
 ## Keys
 
@@ -114,7 +40,6 @@ Every push is built and tested by GitHub. `tools/card_tests.txt` names the tests
 | F | torch |
 | V | survival (on your own feet) or creative (fly where you look, through rock too; Space up, C down) |
 | F5, F9 | set a checkpoint; the list of all of them (also in the Esc menu) |
-| F6, F7 | name the spot where you stand; the list of your named places. Only creative mode can go to one |
 | Page Up, Page Down, 1 to 9, 0 | go to another place |
 | M, minus, equals | sound off, softer, louder |
 | Esc or Tab | list of places |

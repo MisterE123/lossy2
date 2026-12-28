@@ -11,16 +11,13 @@ fn airAt(p: vec3f) -> f32 { let n = arrayLength(&casts); let all_ = AIR_W * AIR_
     let q = vec3u(v & vec3i(7)); let d = bitcast<f32>(casts[at + q.x + 8u * (q.y + 8u * q.z)]); /* what is known is the middle of the small cube; the relief of the rock and its flatter slopes are allowed for */ return d * 0.92 - distance(p, (vec3f(v) + 0.5) * s) - 0.03; }
   return -1.0; }
 // The same, read smoothly between the places it is kept at: not on the safe side, but true to a few centimetres, and that is all that light needs which has come some way. -1e3: not known here
-// light on its way that comes to the water goes on mirrored: what lies under this height is asked over it instead (gen.wgsl, bake)
-var<private> fold_: f32 = -1e9;
-fn folded(p: vec3f) -> vec3f { return vec3f(p.x, max(p.y, 2.0 * fold_ - p.y), p.z); }
-fn airSoft(p0: vec3f) -> f32 { let p = folded(p0); let n = arrayLength(&casts); let all_ = AIR_W * AIR_L * AIR_B; if (n <= all_ + 64u) { return -1e3; }
+fn airSoft(p: vec3f) -> f32 { let n = arrayLength(&casts); let all_ = AIR_W * AIR_L * AIR_B; if (n <= all_ + 64u) { return -1e3; }
   for (var l = 0u; l < AIR_L; l++) { let q = p / (0.125 * f32(1u << l)) - 0.5; let v = vec3i(floor(q)); let f = q - floor(q); let b0 = v >> vec3u(3u); let one = all((v & vec3i(7)) < vec3i(7)); var at = airBrick(b0, l, n - all_); if (at == 0u) { continue; } var o = 0.0; var i = 0u;
     for (; i < 8u; i++) { let c = v + vec3i(vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u)); if (!one) { at = airBrick(c >> vec3u(3u), l, n - all_); if (at == 0u) { break; } } let k = vec3u(c & vec3i(7)); let w = mix(1.0 - f, f, vec3f(c - v)); /* how deep the rock is does not matter, and would eat away what is thin */ o += max(bitcast<f32>(casts[at + k.x + 8u * (k.y + 8u * k.z)]), -0.06) * w.x * w.y * w.z; } if (i == 8u) { return o; } }
   return -1e3; }
-// a ray of light through it, from o to e: 1 it arrives, 0 it meets rock (at metT_, counted from o), -1 it comes to where nothing is known (after metT_)
+// a ray of light through it, from o to e: 1 it arrives, 0 it meets rock (at metT_, counted from o), -1 it comes to where nothing is known
 var<private> metT_: f32;
-fn airWalk(o: vec3f, e: vec3f) -> f32 { let v = e - o; let L = length(v); let d = v / max(L, 1e-6); var t = 0.0; for (var k = 0; k < 96; k++) { if (t > L - 0.15) { return 1.0; } let a = airSoft(o + d * t); if (a < -900.0) { metT_ = t; return -1.0; } if (a < 0.0) { metT_ = t; return 0.0; } t += clamp(a * 0.9, 0.05, 2.0); } metT_ = t; return 0.0; }
+fn airWalk(o: vec3f, e: vec3f) -> f32 { let v = e - o; let L = length(v); let d = v / max(L, 1e-6); var t = 0.0; for (var k = 0; k < 96; k++) { if (t > L - 0.15) { return 1.0; } let a = airSoft(o + d * t); if (a < -900.0) { return -1.0; } if (a < 0.0) { metT_ = t; return 0.0; } t += clamp(a * 0.9, 0.05, 2.0); } metT_ = t; return 0.0; }
 // what the last map() saw: how far the nearest body was, which one, and how far everything before it
 var<private> castD_: f32 = 1e3; var<private> castK_: u32 = 0u; var<private> castR_: f32 = 1e3; var<private> castC_: f32 = 0.0;
 fn matOf(k: u32) -> u32 { if (prims[k].kind == 19u) { return CASTS | k; } return prims[k].mat; }
@@ -63,56 +60,19 @@ fn castL(k: u32, p: vec3f) -> vec3f { return unrot(p - prims[k].pos, prims[k].ro
 fn castAt(k: u32, p: vec3f) -> f32 { return sdCast(prims[k], castL(k, p)); }
 fn castCell(k: u32) -> f32 { return bitcast<f32>(casts[prims[k].seed + 3u]) * prims[k].round; }
 // the stone of a body: a film of water darkens it a little and makes it shine (the numbers of forms/src/look.rs)
-// Before weathering, w is the fraction occupied by a grown body.
-// Afterwards it is opacity of the film, xyz its change of normal.
-var<private> corrosion_: vec4f;
 fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
   let s = castSkin(prims[k], castL(k, p - n * castCell(k) * 0.3), FOOT_); castC_ = s.clear; var m = mat0(s.c * mix(vec3f(1.0), vec3f(0.70, 0.69, 0.66), s.wet), 0.5 - 0.42 * s.wet); m.wet = s.wet;
-  if (prims[k].mat == 7u) {
-    // The cast carries the same soil load as neighbouring dripstone.
-    // In marble the host supplies white lime. Keep the value of each band.
-    var lime = s.c;
-    if (prims[k].par.w > 1024.0) {
-      let water = mineralWater(prims[k].par.w);
-      lime = water.rgb * dot(s.c, vec3f(0.32, 0.56, 0.12)) * 1.45;
-      m.wet *= sqrt(water.w);
-    }
-    // The film lies in runs on both faces. Old, cloudy calcite stays
-    // dull between them. Clear layers return less diffuse light.
-    m.rough = mix(0.53, 0.085, smoothstep(0.10, 0.68, m.wet));
-    m.albedo = lime * (0.72 - 0.19 * m.wet);
-  } else if (prims[k].par.w > 1024.0) {
-    let water = mineralWater(prims[k].par.w);
-    let relief = clamp(dot(s.c, vec3f(0.24, 0.62, 0.14)) * 1.65 + 0.47, 0.50, 1.32);
-    m.wet = water.w * (0.42 + 0.58 * s.wet);
-    // Preserve the iron-rich growth rings relative to this source.
-    let ring = clamp(s.c.r - s.c.b, 0.0, 0.48);
-    m.albedo = water.rgb * (vec3f(1.0) + ring * vec3f(0.34, -0.30, -0.72)) * relief * (1.0 - 0.22 * m.wet);
-    m.rough = mix(0.75, 0.14, m.wet);
-  }
   // a splat cannot be looked into: clear stone in a dark cave is darker than its own colour
-  if (all(EYE == vec3f(0.0))) { m.albedo *= 1.0 - 0.55 * s.clear; }
-  return m;
+  if (all(EYE == vec3f(0.0))) { m.albedo *= 1.0 - 0.55 * s.clear; } return m;
 }
-fn plain(h: Hit) -> Hit { var o = h; if (h.tag.x >= 10.0 && h.tag.x < 100.0) { o.tag.x = 0.0; } return o; } // from 10 on the tag names a covering (cover.wgsl), which is not the scene's business; from 100 on it is the number of a board, which is
+fn plain(h: Hit) -> Hit { var o = h; if (h.tag.x >= 10.0) { o.tag.x = 0.0; } return o; } // from 10 on the tag names a covering (cover.wgsl), which is not the scene's business
 fn any_macro(p: vec3f, h: Hit) -> f32 { var o = 0.0; if (h.mat < CASTS && !based) { o = scene_macro(p, plain(h)); } covR_ = o; if (plain_ && h.mat < CASTS && covL_ == 0) { return o + select(plainT_, -plainM_, plainM_ > 0.0 && h.d + o > plainM_ + min(0.12, care_)); } /* a grown body never wears the covering of the wall behind it */ if (covN_ == covL_ || covW_ < 0 || h.mat >= CASTS) { return o; } return o + coverLift(p, h.d, o); }
 // the fine relief of the rock runs out where the body begins, so that there is no step at its foot
 fn any_micro(p: vec3f, n: vec3f, h: Hit) -> f32 { if (h.mat >= CASTS) { return 0.0; } var m = 0.0; /* what is hidden is not worked out */ mudK_ = 1.0; let mud = smoothstep(0.05, 0.30, covA_) * step(0.002, mudT_); /* the ground first, then the cracks of the mud on it (two rounds of one loop are quicker than both in one) */ var g = -1.0; let last = select(1, 2, mud > 0.0); for (var i = select(0, 1, covA_ >= 0.985); i < last; i++) { netOnly_ = i == 1; if (i == 1) { mudAsk(p); } let v = scene_micro(p, n, plain(h)); if (i == 0) { g = v; m = v * (1.0 - covA_); } }
   netOnly_ = false; if (mud > 0.0) { m = mix(m, mudOver(p, g), mud); mudK_ *= mud; } m += coverGrain(p); return m * smoothstep(0.0, 0.02, castD_ - h.d); }
 // and the stone of the body thins out over the rock as a crust, some millimetres wide and never twice the same
 fn any_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
-  corrosion_ = vec4f(0.0);
-  var m = bodyMaterial(p, n, ng, h, c);
-  let fraction = corrosion_.w;
-  if (fraction > 0.0 && fld.more.w != 0u) {
-    m = scene_calcite(m, p, n);
-    castC_ *= 1.0 - corrosion_.w;
-  }
-  return m;
-}
-fn bodyMaterial(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
-  if (h.mat >= CASTS) { corrosion_.w = 1.0; return castMat(h.mat & 0x7fffffffu, p, n); } var m = mat0(vec3f(0.2), 0.7); if (covA_ < 0.985) { m = scene_material(p, n, ng, plain(h), c); } if (covN_ > 0 && covA_ > 0.0) { m = coverSkin(m, p); } castC_ = 0.0; let near = castD_ - h.d; if (near > 0.03) { return m; }
+  if (h.mat >= CASTS) { return castMat(h.mat & 0x7fffffffu, p, n); } var m = mat0(vec3f(0.2), 0.7); if (covA_ < 0.985) { m = scene_material(p, n, ng, plain(h), c); } if (covN_ > 0 && covA_ > 0.0) { m = coverSkin(m, p); } castC_ = 0.0; let near = castD_ - h.d; if (near > 0.03) { return m; }
   let w = 1.0 - smoothstep(0.0, 0.010 + 0.007 * gn(p * 37.0) + 0.005 * gn(p * 110.0), near); if (w <= 0.0) { return m; } let b = castMat(castK_, p, n); castC_ = 0.0;
-  corrosion_.w = mix(corrosion_.w, 1.0, w);
   return Mat(mix(m.albedo, b.albedo, w), mix(m.rough, b.rough, w), m.metal * (1.0 - w), mix(m.wet, b.wet, w), m.glow * (1.0 - w), m.sss);
 }
