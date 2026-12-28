@@ -1,4 +1,0 @@
-# Tests that need a true graphics card, or draw so much that a processor takes an hour for it. They are run at home before a version goes out; all others run on GitHub (.github/workflows/build.yml)
-flow::flow_test::
-books::tests::taken_and_put_back
-menu::tests::pictures

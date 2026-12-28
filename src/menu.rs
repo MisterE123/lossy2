@@ -3,7 +3,7 @@ use crate::gpu::Gpu;
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 /// the places in their order: id, name, one line
 pub const PLACES: [(&str, &str, &str); 17] = [
-    ("caves", "The Caves", "Ways as water found them, and what grew there since"), ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"), ("bunker", "The Complex", "Concrete and rock, left in a hurry"), ("sewers", "The Undercity", "Sewers, and below them the catacombs"), ("dark", "Rooms of Darkness", "Someone's rooms, without the someone"),
+    ("caves", "The Caves", "Ways as water found them, and what grew there since"), ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"), ("bunker", "The Bunker", "Concrete and rock, left in a hurry"), ("sewers", "The Undercity", "Sewers, and below them the catacombs"), ("dark", "Rooms of Darkness", "Someone's rooms, without the someone"),
     ("aquarium", "The Night Aquarium", "After closing time; the jellyfish are awake"), ("pools", "The Poolrooms", "Warm water, tiled for nobody"), ("beach", "The Shore", "Surf on one side, jungle on the other"), ("rig", "The Rig", "Platforms joined by bridges, in fog"),
     ("lot", "The Lot", "The cars are parked neatly. Some upside down"), ("meadow", "The High Meadow", "Before the sun gets through"), ("forest", "More Forest Than Fits", "The same oak, again, but changed"), ("trailer", "The Trailer Park", "Blue hour. A kitchen light is on"),
     ("school", "The School", "Closed for years, and still too long"), ("playcastle", "The Play Castle", "It grew when you did"), ("library", "The Library", "Every book was read by someone"), ("castle", "The House of Stairs", "Walk up the curve of the floor")];
