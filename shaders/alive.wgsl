@@ -8,7 +8,7 @@ const QQ = array<vec2f, 6>(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0),
 struct AO { @builtin(position) pos: vec4f, @location(0) q: vec2f, @location(1) c: vec4f }
 @vertex fn vs_alive(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> AO {
   EYE = vw.eye.xyz; let q = alive[ii]; let s = scene_alive(q, vi / 6u, q.count, vw.misc.w); let c = QQ[vi % 6u]; var a = s.a; var b = s.b; if (dot(b, b) < 1e-12) { let l = length(a); let f = normalize(s.p - vw.eye.xyz); let x = normalize(cross(f, vw.up.xyz)); a = x * l; b = cross(x, f) * l; }
-  var o: AO; o.pos = vw.vp * vec4f(s.p + a * c.x + b * c.y, 1.0); o.q = c; let r = distance(s.p, vw.eye.xyz); let k = s.alpha * smoothstep(0.12, 0.6, r) * exp(-vw.fog.w * r); var L = s.glow; if (max(s.body.x, max(s.body.y, s.body.z)) > 0.0) { L += s.body * (vw.torch.rgb * torchOn(s.p) * 0.08 + s.sky); }
+  var o: AO; o.pos = vw.vp * vec4f(s.p + a * c.x + b * c.y, 1.0); if (s.lift > 0.0) { o.pos.z *= o.pos.w / max(o.pos.w - s.lift, 0.03); } o.q = c; let r = distance(s.p, vw.eye.xyz); let k = s.alpha * smoothstep(0.12, 0.6, r) * exp(-vw.fog.w * r); var L = s.glow; if (max(s.body.x, max(s.body.y, s.body.z)) > 0.0) { L += s.body * (vw.torch.rgb * torchOn(s.p) * 0.08 + s.sky); }
   o.c = vec4f(L * k, k * s.cover); return o;
 }
 @fragment fn fs_alive(v: AO) -> @location(0) vec4f { let r2 = dot(v.q, v.q); if (r2 > 1.0) { discard; } return v.c * ((exp(-r2 * 4.2) - 0.015) / 0.985); }
