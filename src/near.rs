@@ -34,9 +34,10 @@ pub fn begin(mid: Vec3) -> Vec3 { ((mid - SIDE as f32 * STEP * 0.5) / STEP).roun
 /// the block there is, and the one on its way
 pub struct Near { ub: wgpu::Buffer, out: wgpu::Buffer, pipe: wgpu::ComputePipeline, coming: Option<(Vec3, u32, wgpu::Buffer, mpsc::Receiver<bool>)>, have: Option<Fine>, /// the middle of the body and how fast it goes (place); None: nobody walks
     pub body: Option<(Vec3, Vec3)>, /// how many blocks were made, ms the processor had with the last one and with the worst
-    pub made: u32, pub cost: (f32, f32) }
+    pub made: u32, pub cost: (f32, f32), /// how long the longest wait for the driver was until it took the work (ms); it is part of the above
+    pub handed: f32 }
 impl Near {
-    pub fn new(g: &Gpu, pipe: wgpu::ComputePipeline) -> Near { Near { ub: g.zeros(32, wgpu::BufferUsages::UNIFORM), out: g.zeros((SIDE * SIDE * SIDE * 4) as u64, wgpu::BufferUsages::STORAGE), pipe, coming: None, have: None, body: None, made: 0, cost: (0.0, 0.0) } }
+    pub fn new(g: &Gpu, pipe: wgpu::ComputePipeline) -> Near { Near { ub: g.zeros(32, wgpu::BufferUsages::UNIFORM), out: g.zeros((SIDE * SIDE * SIDE * 4) as u64, wgpu::BufferUsages::STORAGE), pipe, coming: None, have: None, body: None, made: 0, cost: (0.0, 0.0), handed: 0.0 } }
     pub fn fine(&self) -> Option<&Fine> { self.have.as_ref() }
     /// the body has gone elsewhere: nothing that is known, or on its way, is the rock there
     pub fn forget(&mut self) { self.have = None; self.coming = None; }
@@ -46,7 +47,7 @@ impl Near {
         let Some((mid, vel)) = self.body else { return }; let lo = begin(mid + (vel * AHEAD).clamp_length_max(0.3)); if self.have.as_ref().is_some_and(|h| h.turn == turn && h.lo.distance(lo) < STALE) { return; }
         #[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)] struct Ch { lo: Vec3, delta: f32, rest: [u32; 4] } g.queue.write_buffer(&self.ub, 0, bytemuck::bytes_of(&Ch { lo, delta: STEP, rest: [0; 4] }));
         let bg = bind(&self.ub, &self.out); let size = self.out.size(); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut p = e.begin_compute_pass(&Default::default()); p.set_pipeline(&self.pipe); p.set_bind_group(0, fields, &[]); p.set_bind_group(1, &bg, &[]); let n = SIDE as u32 / 4; p.dispatch_workgroups(n, n, n); }
-        let b = g.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }); e.copy_buffer_to_buffer(&self.out, 0, &b, 0, size); crate::timeline::send(g, e, "near"); let (tx, rx) = mpsc::channel(); b.slice(..).map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r.is_ok()); }); self.coming = Some((lo, turn, b, rx));
+        let b = g.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }); e.copy_buffer_to_buffer(&self.out, 0, &b, 0, size); let t1 = std::time::Instant::now(); crate::timeline::send(g, e, "near"); self.handed = self.handed.max(t1.elapsed().as_secs_f32() * 1e3); let (tx, rx) = mpsc::channel(); b.slice(..).map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r.is_ok()); }); self.coming = Some((lo, turn, b, rx));
         let ms = t0.elapsed().as_secs_f32() * 1e3; self.cost = (ms, self.cost.1.max(ms)); }
 }
 
