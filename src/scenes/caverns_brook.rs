@@ -74,7 +74,19 @@ type Col = Vec<Option<(Tarn, f32, bool)>>;
 fn rock_at(seed: u32, lo: Vec3, hi: Vec3) -> Field { Field::over(stones(seed, lo, hi), lo, hi) }
 fn stones(seed: u32, lo: Vec3, hi: Vec3) -> Vec<Prim> { let mut o = undammed(seed, lo, hi); o.extend(dams_in(seed, lo, hi)); o }
 /// the same without the dams its water has built: with this the water is asked how far it would come (caverns_dams.rs)
-fn undammed(seed: u32, lo: Vec3, hi: Vec3) -> Vec<Prim> { let bx = Aabb { lo, hi }; let mut pl = Plan::default(); for f in feats(seed, &bx) { pl.prims.extend(wets(seed, &f).plan.prims.iter().filter(|p| p.op != Op::Paint as u32).map(|p| roomy(*p))); pl.prims.extend(laid(seed, &f).iter().filter(|p| !(p.mat == BLOCK && p.op == Op::Add as u32 && p.layer == L_GROWN) && p.op != Op::Paint as u32).cloned()); } pl.finish(&bx.grow(1.0)); pl.prims }
+fn undammed(seed: u32, lo: Vec3, hi: Vec3) -> Vec<Prim> {
+    // A cut made by blades can extend beyond the way that started it. Test the final bounds, after roomy.
+    let area = Aabb { lo, hi }; let b = area.grow(1.0);
+    let mut ps = vec![];
+    for f in feats(seed, &area) {
+        ps.extend(wets(seed, &f).plan.prims.iter().filter(|p| p.op != Op::Paint as u32)
+            .map(|p| roomy(*p)).filter(|p| b.hits(p.lo, p.hi)));
+        ps.extend(laid(seed, &f).iter().filter(|p| !(p.mat == BLOCK && p.op == Op::Add as u32 && p.layer == L_GROWN)
+            && p.op != Op::Paint as u32 && b.hits(p.lo, p.hi)).copied());
+    }
+    crate::plan::ordered(&mut ps);
+    ps
+}
 /// Follows all water of a tile cell by cell. Down: every running cell must reach a pool, an edge it falls over or the rim of the square without having to climb; the lowest cell of what cannot gets a hole. Up: the same the other way round, and springs. The water is bent and led to them. `n` cells along a side of the square from `lo`; `far`: 0 where a surface broke off, 1 beside that
 fn mouths(seed: u32, bodies: &mut [(Col, Vec<u8>)], fl: &Field, lo: Vec3, n: usize, /* cells at which its water goes over into the next course, and at which it comes from there */ goal: &[std::collections::HashSet<(usize, usize)>; 2]) -> Vec<Mouth> {
     const SLACK: f32 = 0.022; let mut out: Vec<Mouth> = vec![]; let mut id: Vec<Vec<u32>> = vec![]; let mut c: Vec<(usize, usize)> = vec![]; for (b, (col, _)) in bodies.iter().enumerate() { id.push(col.iter().enumerate().map(|(k, q)| if q.is_some_and(|q| q.2) { c.push((b, k)); c.len() as u32 - 1 } else { u32::MAX }).collect()); }
