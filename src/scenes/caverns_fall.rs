@@ -55,10 +55,11 @@ fn in_tile(t: &Poured, (i, j): (i32, i32), p: Vec3) -> Option<f32> { let n = (WT
 /// how high open water stands over a place under its surface, everyday water only
 fn surface(seed: u32, p: Vec3) -> Option<f32> { let q = home(p); in_tile(&ponds(seed, q.0, q.1), q, p) }
 /// Rock and everyday water in a box, both as they finally are. What one path asks a thousand times is fetched once
-struct Around { fl: Field, tiles: Vec<((i32, i32), Arc<Poured>)>, made: Vec<Arc<Plan>> }
+struct Around { seed: u32, fl: Field, /// the tiles of water one may ask about, each fetched when it is first asked about: a fall seldom leaves the one it begins in, and every further one costs the water of its whole neighbourhood
+    tiles: Vec<((i32, i32), std::cell::OnceCell<Arc<Poured>>)>, made: Vec<Arc<Plan>> }
 impl Around {
-    fn new(seed: u32, lo: Vec3, hi: Vec3) -> Around { let a = Aabb { lo, hi }; Around { fl: dug_at(seed, lo, hi), tiles: tiles(&a).into_iter().map(|q| (q, ponds(seed, q.0, q.1))).collect(), made: mouths_at(seed, &a).iter().filter(|m| m.basin(seed)).map(|m| m.get().made.clone()).collect() } }
-    fn level(&self, p: Vec3) -> Option<f32> { let q = home(p); self.tiles.iter().find(|t| t.0 == q).and_then(|t| in_tile(&t.1, q, p)).or_else(|| self.made.iter().find_map(|m| m.wet_at(p, 0.05).map(|w| w.1))) }
+    fn new(seed: u32, lo: Vec3, hi: Vec3) -> Around { let a = Aabb { lo, hi }; Around { seed, fl: dug_at(seed, lo, hi), tiles: tiles(&a).into_iter().map(|q| (q, Default::default())).collect(), made: mouths_at(seed, &a).iter().filter(|m| m.basin(seed)).map(|m| m.get().made.clone()).collect() } }
+    fn level(&self, p: Vec3) -> Option<f32> { let q = home(p); self.tiles.iter().find(|t| t.0 == q).and_then(|t| in_tile(t.1.get_or_init(|| ponds(self.seed, q.0, q.1)), q, p)).or_else(|| self.made.iter().find_map(|m| m.wet_at(p, 0.05).map(|w| w.1))) }
 }
 /// tests only: why no opening was found
 #[cfg(test)] static WHY: [std::sync::atomic::AtomicUsize; 12] = [const { std::sync::atomic::AtomicUsize::new(0) }; 12];
