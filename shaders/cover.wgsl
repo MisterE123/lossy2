@@ -85,6 +85,17 @@ fn coverLift(p: vec3f, d: f32, rock: f32) -> f32 { let t = coverLift1(p, d, rock
 fn coverLift1(p: vec3f, d: f32, rock: f32) -> f32 { if (covL_ == 0) { mudT_ = -1.0; }
   if (rough_) { var t = 0.0; for (var i = covL_; i < covN_; i++) { t = min(t, (covH[covK_[i]].lo + coverMid(i)) * covF_[i]); } return -t; }
   let v = d + rock; var most = 0.0; for (var i = covL_; i < covN_; i++) { most = max(most, covH[covK_[i]].top + coverMid(i)); } if (covL_ == 0) { liftM_ = most; } if (v > most + min(0.12, care_) || (v > most + 0.03 && covN_ - covL_ == 1 && covK_[covL_] == 4u)) { return -most; } if (care_ < 1.0) { var least = 0.0; for (var i = covL_; i < covN_; i++) { least = min(least, covH[covK_[i]].lo); } if (v < least - care_) { return 0.0; } } if (v < -0.45) { return 0.0; }
+  // A washed surface loses both the thickness and the colour of the
+  // old sheet. Keep one strength for coverStands, coverGrain and coverSkin.
+  if (fld.cnt.w != 0u) {
+    var exposure = -1.0;
+    for (var i = covL_; i < covN_; i++) {
+      if (covK_[i] == 2u || covK_[i] == 3u) {
+        if (exposure < 0.0) { exposure = scene_exposure(p); }
+        covF_[i] *= 1.0 - exposure;
+      }
+    }
+  }
   /* dried mud lies level: it need not know the way out */ var n = vec3f(0.0, 1.0, 0.0); for (var i = covL_; i < covN_; i++) { if (covK_[i] != 4u && covF_[i] >= 0.05) { n = coverOut(p, abs(v)); break; } } var under = 0.0; var over = 0.0; var mudT = 0.0; var mudA = 0.0; mudR_ = covA_; var on = 0.0; var slope = 1.0; var mid = 0.0;
   for (var i = covL_; i < covN_; i++) { let k = covK_[i]; if (covF_[i] < 0.05) { continue; } mudF_ = covF_[i]; let c = coverRead(k, p, n, false); let b = coverStands(k, c, covF_[i]); let a = b.x; let t = b.y; /* the rim of an island is steeper than the covering itself */ if (k == 4u) { slope = min(slope, 0.75); mudT = t; mudA = a; covG_ = 0.0; covA_ = max(covA_, a); continue; } { slope = min(slope, mix(1.0, covH[k].slope * mix(0.55, 1.0, smoothstep(0.80, 0.95, covF_[i])), sat(covF_[i] * 5.0))); } if (covH[k].sign < 0.0) { under = min(under, t); mid = max(mid, coverMid(i) * a); } else if (t > over) { over = t; on = a; } let h = a * (1.0 - c.clear); mudR_ = max(mudR_, h); if (h > covA_) { covA_ = h; covG_ = covH[k].grain; } }
   /* what grew on the mud fills its cracks and stands on it */ if (mudA > 0.0) { let m = mix(mudT, 0.032, on) * mudA; mudT_ = m; mudL_ = 1.0 - on; return (v - max(m, under) - over * on) * slope - v; }

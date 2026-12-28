@@ -104,7 +104,23 @@ fn body_chamber(seed: u32, c: &Chamber, lands: &Lands, o: &mut Plan, heaps: &mut
         }
     }
     // the day: one sees it, and it is out of reach
-    if day { let t = h.p + Vec3::Y * h.h; let w = h.mouth.min(9.0); v.push(Prim::ellipsoid(t + Vec3::Y * 1.2, Q, vec3(w * 1.7, 2.0, w * 1.7)).mat(GLOW).layer(L_FILL)); o.lights.push(skylight(t, w, h.h)); }
+    if day { let t = h.p + Vec3::Y * h.h; let w = h.mouth.min(9.0); v.push(Prim::ellipsoid(t + Vec3::Y * 1.2, Q, vec3(w * 1.7, 2.0, w * 1.7)).mat(GLOW).layer(L_FILL)); o.lights.push(skylight(t, w, h.h));
+        if h.h > NO_CLIMB + 4.0 {
+            // Fractured beds protrude from the underside of the rim.
+            let mut lip = Rng::new(&[seed, c.key, 0x718]);
+            let count = (w * 3.8).ceil() as i32;
+            for i in 0..count {
+                let a = 2.0 * PI * (i as f32 + lip.about(0.0, 0.36)) / count as f32;
+                let radial = vec3(a.sin(), 0.0, a.cos());
+                let e = vec3(lip.range(0.07, 0.20) * w, lip.range(0.23, 0.64), lip.range(0.14, 0.29) * w);
+                let at = t + radial * w * lip.range(0.77, 1.01) - Vec3::Y * lip.range(0.56, 0.94);
+                let rot = yawq(a + lip.about(0.0, 0.64)) * Quat::from_rotation_x(lip.about(0.0, 0.48));
+                let mut edge = broken(lip.u(), at, rot, e);
+                edge.round = 0.064;
+                v.push(edge.mat(rm).layer(L_SKIN).blend(0.14));
+            }
+        }
+    }
 }
 /// everything the map says about one region, as solids
 fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
@@ -295,6 +311,10 @@ impl Dress {
         let c = top - Vec3::Y * high;
         let w = lamp.radius / 0.6;
         let mut crowns = Vec::new();
+        // Bound full-density leaves by the area subtended from the foot.
+        // Reserve part of this allowance for small ferns on the walls.
+        let budget = (11.0 * high * high).clamp(2800.0, 24000.0) as u32;
+        let mut used = 0;
         let trials = (w * w * 6.0).clamp(24.0, 190.0) as u32;
         for i in 0..trials {
             let id = hash(&[self.seed, key, 0x6ea, i]);
@@ -306,28 +326,99 @@ impl Dress {
             if n.y < 0.58 { continue; }
             let (light, drip) = disc_sky(lamp, f, n);
             if light < 0.001 { continue; }
-            let seep = gn(f * vec3(1.7, 0.18, 1.7) + 7.0);
-            let wet = (0.32 + 0.54 * drip + 0.65 * seep).clamp(0.0, 1.0);
-            let vigor = ramp_day(0.009, 0.031, light) * ramp_day(0.19, 0.72, wet);
-            let s = r.range(0.32, 0.88) * (0.68 + 0.47 * vigor);
+            let wet = seep_water(f, drip);
+            let vigor = ramp_day(0.006, 0.026, light) * ramp_day(0.19, 0.72, wet);
+            let s = r.range(0.35, 0.65) * (0.86 + 0.17 * vigor);
             // A mature crown needs about three square metres of catchment.
-            let fern = !self.ice && crowns.len() < (w * w) as usize && r.chance(0.58 * vigor)
-                && crowns.iter().all(|a: &Vec3| a.distance(f) > 0.64 * s);
+            let fern = !self.ice && crowns.len() < (0.78 * w * w).ceil() as usize && r.chance(0.58 * vigor)
+                && crowns.iter().all(|a: &Vec3| a.distance(f) > 0.54 + 0.32 * s);
             if !fern && (n.y < 0.74 || !r.chance(0.88 - 0.36 * drip)) { continue; }
             let ray = lamp.pos - (f + n * 0.06);
             if fern && self.f.cast(f + n * 0.06, ray.normalize(), ray.length() - 0.6).is_some() { continue; }
             if fern {
+                let fronds = r.int(6, 12) as u32 + (vigor * 2.0) as u32;
+                let pairs = r.int(15, 22) as u32;
+                let cost = fronds * (12 + 2 * pairs);
+                if used + cost > budget * 2 / 3 { continue; }
+                used += cost;
                 crowns.push(f);
-                let fronds = r.int(7, 12) as u32;
-                let color = vec3(0.012, 0.030, 0.009).lerp(vec3(0.054, 0.079, 0.014), r.f()) * r.range(0.58, 1.08);
+                let color = vec3(0.010, 0.033, 0.017).lerp(vec3(0.040, 0.085, 0.048), r.f()) * r.range(0.58, 1.08);
                 self.o.tufts.push(Alive { pos: f - Vec3::Y * 0.018, kind: 0,
-                    size: Vec3::splat(s * 1.5), count: fronds * 36, color, seed: id,
+                    size: Vec3::splat(s * 1.5), count: cost, color, seed: id,
                     par: vec4(s, fronds as f32, wet, 17.0) });
             } else {
+                let cost = r.int(9, 23) as u32;
+                if used + cost > budget * 2 / 3 { continue; }
+                used += cost;
                 self.o.tufts.push(Alive { pos: f + n * 0.009, kind: 1,
-                    size: Vec3::splat(0.46), count: r.int(9, 23) as u32,
+                    size: Vec3::splat(0.46), count: cost,
                     color: vec3(0.14, 0.069, 0.025) * (1.0 - 0.55 * wet), seed: id,
                     par: vec4(r.range(0.55, 1.2), n.x, n.z, 12.0) });
+            }
+        }
+        // Probe radially from the open shaft. Select damp recesses and small
+        // shelves, including those underneath the lip, independently of the
+        // order in which the surrounding drawing boxes reach the player.
+        if !self.ice {
+            let mut sites = Vec::new();
+            let limit = (0.60 * w * w).ceil() as usize;
+            for i in 0..(w * high * 1.8).clamp(40.0, 240.0) as u32 {
+                if sites.len() >= limit { break; }
+                let id = hash(&[self.seed, key, 0xc157, i]);
+                let mut r = Rng::new(&[id]);
+                let radial = r.dir2();
+                let below = r.range(1.2, high.max(2.5) - 0.8);
+                let start = top - Vec3::Y * below;
+                if self.f.d(start) < 0.35 { continue; }
+                let Some(f) = self.f.cast(start, radial, w * 2.25) else { continue };
+                let n = self.f.n(f);
+                if n.dot(radial) > -0.48 || n.y < -0.48 || n.y > 0.78 { continue; }
+                let (light, drip) = disc_sky(lamp, f, n);
+                let wet = seep_water(f, drip);
+                if wet < 0.35 || light < 0.001 { continue; }
+                let up = Vec3::Y.reject_from_normalized(n).normalize();
+                let side = up.cross(n);
+                let crack = [up, side].iter().map(|&a| {
+                    let p = f + n * 0.065;
+                    2.0 * self.f.d(p) - self.f.d(p + a * 0.12) - self.f.d(p - a * 0.12)
+                }).fold(0.0f32, f32::max);
+                let ledge = ramp_day(-0.03, 0.32, n.y);
+                let nook = ramp_day(0.0, 0.025, crack);
+                if !r.chance((0.12 + 0.88 * nook.max(ledge)) * wet * ramp_day(0.001, 0.003, light)) { continue; }
+                if sites.iter().any(|p: &Vec3| p.distance(f) < 0.33) { continue; }
+                let hanging = r.chance((0.41 + 0.45 * ledge) * ramp_day(0.0025, 0.008, light));
+                let (kind, size, hue, count, pairs) = if hanging {
+                    (2, r.range(0.24, 0.49), vec3(0.052, 0.103, 0.012), r.int(4, 9), r.int(12, 18))
+                } else {
+                    (3, r.range(0.055, 0.108), vec3(0.026, 0.068, 0.025), r.int(5, 10), r.int(15, 23))
+                };
+                let cost = (count * (12 + 2 * pairs)) as u32;
+                if used + cost + 240 > budget { continue; }
+                used += cost;
+                sites.push(f);
+                self.o.tufts.push(Alive { pos: f + n * 0.008, kind,
+                    size: Vec3::splat(size * 1.25), count: cost,
+                    color: hue * r.range(0.66, 1.14), seed: id,
+                    par: vec4(size, count as f32, n.x.atan2(n.z), if hanging { 12.0 } else { 6.0 }) });
+            }
+        }
+        // Short root bundles hang from actual rock, never from empty sky.
+        if !self.ice && high > NO_CLIMB + 4.0 {
+            for i in 0..(w * 2.6) as u32 {
+                let id = hash(&[self.seed, key, 0xb077, i]);
+                let mut r = Rng::new(&[id]);
+                let dir = r.dir2();
+                let p = top - Vec3::Y * r.range(1.22, 1.84);
+                let Some(at) = self.f.cast(p, dir, 1.4 * w) else { continue };
+                let n = self.f.n(at);
+                let (light, drip) = disc_sky(lamp, at, n);
+                if light < 0.005 || seep_water(at, drip) < 0.18 { continue; }
+                if used + 24 > budget { break; }
+                used += 24;
+                self.o.tufts.push(Alive { pos: at - n * 0.014, kind: 4,
+                    size: Vec3::splat(1.5), count: 24, seed: id,
+                    color: vec3(0.035, 0.014, 0.006),
+                    par: vec4(r.range(0.48, 1.36), -dir.x, -dir.z, 36.0) });
             }
         }
         self.o.alive.push(Alive { pos: top, kind: 1, size: vec3(w * 1.45, high + 1.0, w * 1.45),
@@ -375,6 +466,11 @@ fn skylight(top: Vec3, radius: f32, height: f32) -> Light {
     l.seed = Light::SKY;
     l.reach = height + 5.0;
     l
+}
+
+fn seep_water(p: Vec3, drip: f32) -> f32 {
+    let seep = gn(p * vec3(1.7, 0.18, 1.7) + 7.0);
+    (0.32 + 0.54 * drip + 0.65 * seep).clamp(0.0, 1.0)
 }
 
 fn ramp_day(a: f32, b: f32, x: f32) -> f32 {
@@ -436,8 +532,21 @@ mod daylight_tests {
             ("gen", vec!["@", "field.wgsl", "pack.wgsl", "gen.wgsl"]),
             ("shade", vec!["@", "field.wgsl", "wave.wgsl", "shade.wgsl"]),
             ("alive", vec!["@", "field.wgsl", "alive.wgsl"]),
+            ("trace", vec!["@", "trace.wgsl"]),
+            ("forms", vec!["@", "field.wgsl", "wave.wgsl", "shade.wgsl"]),
         ] {
-            let src = crate::gpu::compose(stage, &own, &parts, true);
+            // The forms bench shares cover.wgsl and uses the default exposure.
+            let src = match stage {
+                "trace" => {
+                    let trace = format!("var<private> FOOT_: f32 = 0.004;\n{own}");
+                    crate::gpu::compose(stage, &trace, &parts, true).replace("fld.", "u.")
+                }
+                "forms" => {
+                    let bench = crate::scenes::get("forms").unwrap().source();
+                    crate::gpu::compose("shade", &bench, &parts, true)
+                }
+                _ => crate::gpu::compose(stage, &own, &parts, true),
+            };
             use wgpu::naga::{front::wgsl, valid::*};
             let m = wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{stage}: {}", e.emit_to_string(&src)));
             Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&m)
@@ -460,15 +569,31 @@ mod daylight_tests {
             let d = dressed(seed, &f);
             let blades: u32 = d.tufts.iter().map(|q| q.count).sum();
             let motes: u32 = d.alive.iter().filter(|q| q.kind == 1).map(|q| q.count).sum();
+            let mut wall = [0; 2];
+            for q in d.tufts.iter().filter(|q| matches!(q.kind, 2 | 3)) {
+                let pairs = (q.count / q.par.y as u32 - 12) / 2;
+                let (length, range) = if q.kind == 2 { (0.20..=0.50, 12..=18) }
+                    else { (0.05..=0.11, 15..=30) };
+                assert!(length.contains(&q.par.x) && range.contains(&pairs));
+                wall[(q.kind - 2) as usize] += 1;
+                if std::env::var_os("FERNS").is_some() {
+                    println!("wall {} {:.3} {:.3} {:.3}", q.kind, q.pos, q.par.x, q.par.z);
+                }
+            }
+            if old == 35840 { assert!(wall.iter().all(|&count| count > 0)); }
             let mut crowns = 0;
             for q in d.tufts.iter().filter(|q| q.kind == 0) {
                 crowns += 1;
+                if std::env::var_os("FERNS").is_some() {
+                    println!("wood {:.3} {:.3} {}", q.pos, q.par.x, q.par.y);
+                }
                 assert!(q.par.z > 0.19);
-                assert!(disc_sky(lamps[0], q.pos + Vec3::Y * 0.018, Vec3::Y).0 > 0.008);
-                assert_eq!(q.count, 36 * q.par.y as u32);
+                assert!((6.0..=14.0).contains(&q.par.y));
+                assert!(disc_sky(lamps[0], q.pos + Vec3::Y * 0.018, Vec3::Y).0 > 0.005);
+                assert!((42..=56).contains(&(q.count / q.par.y as u32)));
             }
             let slabs = d.prims.iter().filter(|p| p.mat == BLOCK).count();
-            println!("{at:.2}: {slabs} loose stones, {crowns} crowns, {blades} blades incl litter, {motes} motes");
+            println!("{at:.2}: {slabs} loose stones, {crowns} crowns, {blades} quads incl litter and roots, wall {wall:?}, {motes} motes");
             assert!(crowns > 0 && blades <= old && motes <= 700);
         }
     }

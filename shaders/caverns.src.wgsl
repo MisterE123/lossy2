@@ -272,6 +272,12 @@ fn skylit(p: vec3f, n: vec3f) -> vec2f {
   }
   return best;
 }
+// A fresh fall and rain from above expose the rock under older flowstone
+// and scallops. Use the catchment facing up before the normal is known.
+fn scene_exposure(p: vec3f) -> f32 {
+  let day = skylit(p, vec3f(0.0, 1.0, 0.0));
+  return smoothstep(0.001, 0.018, day.x) * (0.96 + 0.04 * day.y);
+}
 // Rain cuts the same grooves that hold the last moisture. Broad seep
 // paths end in finer threads, broken by the bed's own grain and relief.
 struct Patina { cut: f32, soil: f32, moss: f32, film: f32, rain: f32, stain: f32, grain: f32, tone: f32 }
@@ -452,7 +458,8 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
   return m;
 }
 fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
-  if (h.mat == 28u) { var g = mat0(vec3f(0.8), 1.0); g.glow = vec3f(7.0, 7.7, 8.2); return g; }
+  if (h.mat == 28u) { var g = mat0(vec3f(0.8), 1.0); let haze = sat(0.41 + 0.55 * gn(p * 0.38) + 0.22 * gn(p * 0.95));
+    g.glow = mix(vec3f(0.27, 0.48, 0.73), vec3f(0.76, 0.82, 0.87), haze); return g; }
   // the glass of a lamp: dusty and dead, or burning
   if (h.mat == 31u) { /* dust and dried splashes on it */ var g = mat0(srgb(vec3f(0.36, 0.34, 0.29)) * (0.8 + 0.4 * gn(p * 60.0) + 0.3 * gn(p * 19.0)), 0.42); let gel = u32(h.tag.y + 0.1) / 2u; if (gel > 0u) { g.albedo = array<vec3f, 4>(vec3f(0.20, 0.012, 0.010), vec3f(0.012, 0.10, 0.025), vec3f(0.010, 0.030, 0.17), vec3f(0.24, 0.10, 0.012))[min(gel, 4u) - 1u]; } if (h.tag.x > 0.5) { g.glow = vec3f(9.0, 5.8, 2.9); if (gel > 0u) { g.glow = g.albedo * 50.0; } } return g; }
   // zinc gone dull and white, with rust where it is worn through; and old enamel on sheet iron, chipped
@@ -554,12 +561,29 @@ fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { if (q.kind == 3u) { r
 // The older, outer fronds lose their colour and collapse first. The younger
 // ones unfurl toward the sky. Each segment and pair share one curved stem.
 var<private> LEAF: bool;
-fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
+fn scene_leaf(q: Alive, i: u32, n: u32, time: f32) -> Leaf {
   LEAF = true;
   let up = vec3f(0.0, 1.0, 0.0);
   let id = vec2f(f32(q.seed & 65535u), f32(q.seed >> 16u));
   let rnd = h33(vec3f(id, f32(i) + 80.0));
   var s: Leaf;
+  if (q.kind == 4u) {
+    let j = i % 3u;
+    let f = h33(vec3f(id, f32(j)));
+    let t = (f32(i / 3u) + 0.5) / 8.0;
+    let axis = vec3f(q.par.y, 0.0, q.par.z);
+    let side = cross(axis, up);
+    let d = axis * (0.15 + 0.33 * f.x) + side * (f.z - 0.5);
+    let l = q.par.x * (0.5 + 0.6 * f.y);
+    s.p = q.pos + l * (d * t * (1.5 - t) - up * t) + 0.018 * side * sin(10.0 * t + f.y);
+    s.b = (l * (d * (1.5 - 2.0 * t) - up) + 0.18 * side * cos(10.0 * t + f.y)) * 0.070;
+    s.a = side * (0.018 - 0.016 * t);
+    s.n = axis;
+    s.alb = q.color * (0.70 + 0.46 * rnd.x);
+    s.rough = 0.85;
+    s.shape = 4u;
+    return s;
+  }
   if (q.kind == 1u) {
     let N = vec3f(q.par.y, sqrt(max(0.01, 1.0 - dot(q.par.yz, q.par.yz))), q.par.z);
     let x = normalize(cross(N, vec3f(0.0, 0.0, 1.0)));
@@ -595,44 +619,93 @@ fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
   let F = u32(q.par.y);
   let f = i % F;
   let k = i / F;
+  let pairs = (n / F - 12u) / 2u;
   let r = h33(vec3f(id, f32(f)));
   let bend = h33(vec3f(id, f32(f) + 20.0));
   let age = (f32(f) + r.z) / f32(F);
-  let dead = age > 0.81;
-  let a = f32(f) * 2.39996 + 6.2832 * h33(vec3f(id, 40.0)).x + 0.58 * r.x;
-  let out = vec3f(cos(a), 0.0, sin(a));
-  let side = cross(out, up);
-  let L = q.par.x * (0.67 + 0.51 * r.y);
-  let stem = k % 3u == 0u;
-  let sd = select(-1.0, 1.0, k % 3u == 1u);
-  let u0 = (f32(k / 3u) + 0.5) / 12.0;
-  let u = select(0.17 + 0.81 * u0 + sd * 0.01, u0, stem);
-  let spread = 0.15 + 0.78 * age + 0.15 * bend.x;
-  let lift = select(1.46 - 0.35 * age, 0.55, dead);
-  let fold = select(0.56 + 0.81 * age, 0.51, dead);
-  let bow = out * 0.21 + side * (bend.z - 0.5) * 0.37 - up * fold;
-  let start = out * spread + up * lift;
-  let pos = q.pos + L * u * (start + bow * u);
-  let tangent = start + bow * (2.0 * u);
+  let wood = q.kind == 0u;
+  let isRound = q.kind == 3u;
+  let dead = wood && f32(f + 1u) >= 0.92 * f32(F);
+  let young = wood && f == 0u && bend.x > 0.47;
+  let a = f32(f) * 2.39996 + 6.2832 * h33(vec3f(id, 40.0)).x + 0.66 * r.x;
+  let wall = vec3f(sin(q.par.z), 0.0, cos(q.par.z));
+  let along = cross(wall, up);
+  var lift = up;
+  var out = vec3f(cos(a), 0.0, sin(a));
+  var arc = 1.37 + 1.17 * age + 0.57 * (bend.x - 0.5);
+  var start = 0.02 + 0.31 * age + 0.2 * (bend.z - 0.5);
+  var L = clamp(q.par.x * (0.75 + 0.47 * r.y), 0.30, 0.70);
+  if (dead) { start = 1.04; arc = 1.01; L *= 0.84; }
+  if (young) { arc = 0.48; L *= 0.73; }
+  if (!wood) {
+    out = normalize(wall + along * sin(a) * 1.9);
+    start = 0.61 + age * 0.96;
+    arc = 1.42 + 0.76 * bend.x;
+    L = clamp(q.par.x * (0.66 + 0.51 * r.y), 0.20, 0.50);
+    if (isRound) {
+      lift = wall;
+      out = normalize(along * sin(a) + up * (cos(a) - 0.30));
+      start = 0.90 + 0.40 * age;
+      arc = 0.68 + 0.29 * bend.x;
+      L = q.par.x * (0.70 + 0.32 * r.y);
+    }
+  }
+  let side = cross(out, lift);
+  let stem = k < 12u;
+  let sd = select(-1.0, 1.0, k % 2u == 1u);
+  let t0 = (floor((f32(k) - 12.0) * 0.5) + 0.40 + sd * (0.08 + 0.14 * r.x) + 0.14 * (rnd.z - 0.5)) / f32(pairs);
+  let t = clamp(t0, 0.0, 1.0);
+  let barePart = select(0.16, 0.24, wood);
+  let u = select(barePart + (1.0 - barePart) * (1.18 * t - 0.18 * t * t), (f32(k) + 0.5) / 12.0, stem);
+  let turn = start + u * arc;
+  let sweep = 0.27 * (bend.z - 0.5);
+  let pos = q.pos + L * ((lift * (sin(turn) - sin(start)) + out * (cos(start) - cos(turn))) / arc + side * sweep * u * u);
+  let tangent = lift * cos(turn) + out * sin(turn) + side * (2.0 * sweep * u);
   let dir = normalize(tangent);
-  let crosswise = normalize(cross(out, up) + (bend.y - 0.5) * (up * spread - out * lift) * 0.68);
+  let face = normalize(cross(side, dir));
+  let twist = select((bend.y - 0.5) * (0.36 + 1.4 * u) + (r.x - 0.5) * u,
+      0.63 * dot(side, wall) + (bend.y - 0.5) * 0.58, q.kind == 2u);
+  let rank = normalize(cross(dir, face) + face * twist);
+  let normal = normalize(cross(rank, dir));
+  let tint = q.color * (0.66 + 0.51 * r.x + 0.29 * u);
   if (stem) {
     s.p = pos;
-    s.b = tangent * (L * 0.047);
-    s.a = crosswise * (0.0045 - 0.0026 * u);
-    s.alb = select(q.color * (0.45 + 0.76 * u), vec3f(0.054, 0.024, 0.007), dead);
+    s.b = tangent * (L * 0.044);
+    s.a = rank * mix(select(0.0019, 0.00046, isRound), 0.00024, u);
+    s.alb = mix(vec3f(0.061, 0.026, 0.009), tint * 1.32, smoothstep(0.06, 0.35, u));
+    if (isRound) { s.alb = vec3f(0.009, 0.005, 0.003); }
+    if (young && k >= 9u) {
+      let angle = (f32(k) - 8.5) * 1.46;
+      let tip = start + 0.75 * arc;
+      let base = q.pos + L * ((lift * (sin(tip) - sin(start)) + out * (cos(start) - cos(tip))) / arc + side * sweep * 0.5625);
+      s.p = base + 0.045 * L * (lift * sin(angle) + out * (1.0 - cos(angle)));
+      s.b = (lift * cos(angle) + out * sin(angle)) * (0.037 * L);
+      s.a = rank * 0.005;
+    }
+    s.shape = 4u;
   } else {
-    let shape = sin(3.08 * (0.13 + 0.87 * u0));
-    let len = L * (0.059 + 0.043 * bend.x) * shape * (0.67 + 0.52 * rnd.x);
-    s.b = (crosswise * sd + dir * (0.3 + 0.36 * u) - up * (0.05 + 0.19 * rnd.z)) * len;
-    s.a = dir * L * (0.008 + 0.015 * shape) * (0.75 + 0.38 * rnd.y);
-    s.p = pos + s.b * 0.95;
-    s.alb = select(q.color, vec3f(0.076, 0.032, 0.012), dead) * (0.14 + 0.63 * u + 0.31 * rnd.y);
+    let lance = (0.83 + 0.29 * sin(4.7 * t + 0.27)) * (1.0 - pow(t, 3.3));
+    let outline = select(1.0 - 0.95 * pow(t, 1.55), lance, wood);
+    let spread = select(0.155 * L, clamp(0.17 * L, 0.061, 0.094), wood);
+    var len = spread * max(0.048, outline) * (0.89 + 0.20 * rnd.x);
+    var width = (0.64 - 0.21 * t) * L * (1.0 - barePart) / f32(pairs) * (0.87 + 0.22 * rnd.y);
+    if (isRound) {
+      len = mix(0.0031, 0.006, r.x) * (1.0 - 0.51 * t * t);
+      width = min(len * 0.50, L * 0.40 / f32(pairs));
+    }
+    if (young) { len *= 0.24 * (1.0 - smoothstep(0.25, 0.68, t)); width *= 0.65; }
+    let tilt = 0.12 + 0.28 * t + 0.40 * t * t + (rnd.y - 0.5) * 0.17;
+    let cup = (rnd.z - 0.5) * 0.43 + 0.32 * (1.0 - u);
+    s.b = normalize(rank * sd + dir * tilt + normal * cup - up * (0.07 + 0.19 * rnd.x)) * (0.5 * len);
+    s.a = normalize(dir + normal * (rnd.z - 0.5) * 0.57) * width;
+    s.p = pos + s.b * 0.98;
+    s.alb = tint * (0.78 + 0.34 * rnd.y) * select(vec3f(1.13, 1.08, 0.84), vec3f(0.68, 0.75, 0.62), wood);
+    s.shape = select(q.kind, 1u, wood);
   }
-  // The two ranks fold in opposite directions along the rachis.
-  s.n = normalize(cross(crosswise, dir) + 0.09 * up + side * sd * (0.18 + 0.51 * rnd.x));
-  s.rough = 0.39 + 0.36 * age;
-  s.thru = select(0.36, 0.10, dead);
+  if (dead) { s.alb = vec3f(0.076, 0.036, 0.013) * (0.38 + 0.67 * rnd.x); }
+  s.n = select(normalize(cross(s.b, s.a) * sd + 0.001 * normal), normal, stem);
+  s.rough = 0.48 + 0.27 * age;
+  s.thru = select(select(0.36, 0.59, q.kind == 2u), 0.09, dead || stem);
   return s;
 }
 fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f {
@@ -642,7 +715,7 @@ fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f {
   if (fld.cnt.w == 0u) { return vec3f(0.0); }
   if (!LEAF) {
     let day = skylit(p, n);
-    return vec3f(5.1, 6.3, 7.6) * day.x;
+    return vec3f(5.1, 6.3, 7.6) * day.x * (1.0 + 2.6 * smoothstep(0.025, 0.24, day.x));
   }
   let sky = skylit(p, select(n, -n, n.y < 0.0));
   return vec3f(5.4, 6.4, 7.1) * sky.x;
