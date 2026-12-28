@@ -275,12 +275,124 @@ fn all_points(seed: u32, c: Vec3, half: f32) -> Vec<(Arc<Net>, usize, usize)> { 
 fn stand_at(seed: u32, n: &Net, a: usize, b: usize) -> Option<(Vec3, f32, f32)> { let r = &n.runs[a]; let q = r.pts[b]; let lo = q.p - vec3(16.0, 6.0, 16.0); let hi = q.p + vec3(16.0, q.h + 4.0, 16.0); let fl = field(seed, lo, hi); let e = standing(&fl, q.p + Vec3::Y * q.pile)?; /* its floor may have been cut away by a lower way */ if e.y < q.p.y + q.pile + 0.4 { return None; } let d = flat(r.pts[(b + 1).min(r.pts.len() - 1)].p - r.pts[b.saturating_sub(1)].p).normalize_or(Vec3::X); let d0 = fl.d(e); let mut best = (0.0, 0.0); for k in [0.0f32, 0.35, -0.35] { for d in [d, -d] { let d = Quat::from_rotation_y(k) * d; let far = fl.cast_from(e, (d - Vec3::Y * 0.04).normalize(), 15.0, d0).map(|h| h.distance(e)).unwrap_or(15.0); if far > best.0 { best = (far, (-d.x).atan2(-d.z)); } } } if best.0 < 1.2 { return None; } Some((e, best.1, best.0)) }
 /// the tour of the new cave: the nearest place that fits each wish
 fn new_spots(seed: u32) -> Vec<(String, Vec3, f32, f32)> { static C: OnceLock<Mutex<HashMap<u32, Vec<(String, Vec3, f32, f32)>>>> = OnceLock::new(); let c = C.get_or_init(Default::default); if let Some(v) = c.lock().unwrap().get(&seed) { return v.clone(); }
-    let near = all_points(seed, Vec3::ZERO, 330.0); type Want = fn(&Pt, &Run) -> f32; let wish: [(&str, Want); 9] = [("Where you wake", |p, r| if p.go() == Go::Walk && p.cover > 0.5 && p.cover < 0.95 && p.w > 1.4 && p.h > 2.5 && p.h < 9.0 && p.lake < 0.05 && r.stage < 3 { 1.0 } else { 0.0 }), ("Grown over from wall to wall", |p, _| if p.cover > 0.85 && p.w > 1.3 && p.w < 4.5 && p.h > 2.4 && p.h < 7.0 && p.lake < 0.2 && p.pile < 0.15 { ((p.cover - 0.80) * 5.0).powi(4) } else { 0.0 }), ("Fallen roof: the way goes over it", |p, _| if p.go() == Go::Scramble && p.w > 1.5 && p.h - p.pile > 1.3 && p.pile > 0.8 { 1.0 } else { 0.0 }), ("Tight crack", |p, _| if p.room().0 < 0.75 && p.room().0 > 0.3 && p.h > 2.0 && p.go() != Go::Shut { 1.0 } else { 0.0 }), ("Crawl", |p, _| if p.go() == Go::Crawl && p.w > 0.8 { 1.0 } else { 0.0 }), ("Standing water", |p, _| if p.lake > 0.5 && p.lake < 1.3 && p.h > 2.4 && p.w > 1.3 { 1.0 } else { 0.0 }), ("Stream", |p, r| /* where it runs in its bed: neither still nor falling */ if p.water > 0.7 && p.lake > 0.1 && p.lake < 0.5 && p.h > 2.0 && p.q > 1.0 && r.pts.windows(3).any(|t| t[1].p == p.p && t.iter().all(|q| q.lake > 0.1 && q.lake < 0.5) && { let a = steep(t[0].p, t[2].p).abs(); a > 0.02 && a < 0.2 }) { 1.0 } else { 0.0 }), ("High canyon", |p, _| if p.h > 7.0 && p.w < 1.4 && p.w > 0.5 && p.lake < 0.4 { 1.0 } else { 0.0 }), ("Sharp rock", |p, _| if p.jag > 0.75 && p.h > 1.9 && p.w > 0.6 { 1.0 } else { 0.0 })];
+    let near = all_points(seed, Vec3::ZERO, 330.0); type Want = fn(&Pt, &Run) -> f32; let wish: [(&str, Want); 8] = [("Grown over from wall to wall", |p, _| if p.cover > 0.85 && p.w > 1.3 && p.w < 4.5 && p.h > 2.4 && p.h < 7.0 && p.lake < 0.2 && p.pile < 0.15 { ((p.cover - 0.80) * 5.0).powi(4) } else { 0.0 }), ("Fallen roof: the way goes over it", |p, _| if p.go() == Go::Scramble && p.w > 1.5 && p.h - p.pile > 1.3 && p.pile > 0.8 { 1.0 } else { 0.0 }), ("Tight crack", |p, _| if p.room().0 < 0.75 && p.room().0 > 0.3 && p.h > 2.0 && p.go() != Go::Shut { 1.0 } else { 0.0 }), ("Crawl", |p, _| if p.go() == Go::Crawl && p.w > 0.8 { 1.0 } else { 0.0 }), ("Standing water", |p, _| if p.lake > 0.5 && p.lake < 1.3 && p.h > 2.4 && p.w > 1.3 { 1.0 } else { 0.0 }), ("Stream", |p, r| /* where it runs in its bed: neither still nor falling */ if p.water > 0.7 && p.lake > 0.1 && p.lake < 0.5 && p.h > 2.0 && p.q > 1.0 && r.pts.windows(3).any(|t| t[1].p == p.p && t.iter().all(|q| q.lake > 0.1 && q.lake < 0.5) && { let a = steep(t[0].p, t[2].p).abs(); a > 0.02 && a < 0.2 }) { 1.0 } else { 0.0 }), ("High canyon", |p, _| if p.h > 7.0 && p.w < 1.4 && p.w > 0.5 && p.lake < 0.4 { 1.0 } else { 0.0 }), ("Sharp rock", |p, _| if p.jag > 0.75 && p.h > 1.9 && p.w > 0.6 { 1.0 } else { 0.0 })];
     let find = |v: &[(Arc<Net>, usize, usize)], c: Vec3, want: &dyn Fn(&Pt, &Run) -> f32| -> Option<(Vec3, f32)> { let mut w: Vec<(f32, &(Arc<Net>, usize, usize))> = v.iter().filter_map(|q| { let r = &q.0.runs[q.1]; let k = want(&r.pts[q.2], r); /* a view of a passage is not taken in a hall */ let at = r.pts[q.2]; let k = if at.pile < 0.3 && q.0.halls.iter().any(|h| flat(h.p - at.p).length() < h.r * h.long.max(1.0) && (h.p.y - at.p.y).abs() < 6.0) { k * 0.02 } else { k }; (k > 0.0 && q.2 > 0 && q.2 + 1 < r.pts.len()).then(|| (flat(r.pts[q.2].p - c).length() / k, q)) }).collect(); w.sort_by(|a, b| a.0.total_cmp(&b.0)); let mut best: Option<(f32, Vec3, f32)> = None; let mut last = Vec3::splat(1e6); let mut n = 0; for (_, q) in w { let p = q.0.runs[q.1].pts[q.2].p; if p.distance(last) < 5.0 { continue; } last = p; n += 1; if n > 7 { break; } if let Some((e, y, far)) = stand_at(seed, &q.0, q.1, q.2) { if best.is_none_or(|b| far > b.0) { best = Some((far, e, y)); } if far > 7.0 { break; } } } best.map(|b| (b.1, b.2)) };
     let kinds: [(Prov, &str); 10] = [(Prov::Plateau, "Old river cave (Mammoth Cave)"), (Prov::River, "River cave (Son Doong)"), (Prov::Maze, "Maze of cracks (Hamilton Cave)"), (Prov::Shafts, "Canyons and shafts (Mammoth Cave domes)"), (Prov::Bedding, "Low ways on one bed"), (Prov::Hypogene, "Eaten by acid from below (Lechuguilla)"), (Prov::Gypsum, "Gypsum maze (Optymistychna)"), (Prov::Marble, "Marble (Oregon Caves)"), (Prov::Lava, "Lava tube (Kazumura)"), (Prov::Ice, "Ice")]; let find = &find; let near = &near;
-    let far = Lands::near(seed, Vec3::ZERO, 1700.0); let far = &far; let o: Vec<(String, Vec3, f32, f32)> = std::thread::scope(|s| { let mut h = vec![]; for (n, w) in wish { h.push(s.spawn(move || { find(near, Vec3::ZERO, &w).map(|q| (n.to_string(), q.0, q.1, 0.0)) })); } for (k, n) in kinds { h.push(s.spawn(move || { let mut v: Vec<&Country> = far.v.iter().filter(|c| c.kind == k).collect(); v.sort_by(|a, b| a.c.length().total_cmp(&b.c.length())); for c in v.iter().take(2) { let pts = all_points(seed, c.c, 95.0); let q = find(&pts, c.c, &|p, r| { let _ = r; if p.go() == Go::Walk && p.w > 0.45 && p.h > 1.9 && p.lake < 0.4 { (1.0 + p.w.min(4.0) + if p.cover > 0.3 { 1.0 } else { 0.0 }) * if far.at(p.p).a.kind == k { 1.0 } else { 0.01 } } else { 0.0 } }); if let Some(q) = q { return Some((n.to_string(), q.0, q.1, 0.0)); } } None })); } h.into_iter().map(|h| h.join().ok().flatten()).collect::<Vec<_>>() }).into_iter().flatten().chain(show_spot(seed, near)).collect(); c.lock().unwrap().insert(seed, o.clone()); o }
+    let far = Lands::near(seed, Vec3::ZERO, 1700.0); let far = &far; let mut o: Vec<(String, Vec3, f32, f32)> = std::thread::scope(|s| { let mut h = vec![]; for (n, w) in wish { h.push(s.spawn(move || { find(near, Vec3::ZERO, &w).map(|q| (n.to_string(), q.0, q.1, 0.0)) })); } for (k, n) in kinds { h.push(s.spawn(move || { let mut v: Vec<&Country> = far.v.iter().filter(|c| c.kind == k).collect(); v.sort_by(|a, b| a.c.length().total_cmp(&b.c.length())); for c in v.iter().take(2) { let pts = all_points(seed, c.c, 95.0); let q = find(&pts, c.c, &|p, r| { let _ = r; if p.go() == Go::Walk && p.w > 0.45 && p.h > 1.9 && p.lake < 0.4 { (1.0 + p.w.min(4.0) + if p.cover > 0.3 { 1.0 } else { 0.0 }) * if far.at(p.p).a.kind == k { 1.0 } else { 0.01 } } else { 0.0 } }); if let Some(q) = q { return Some((n.to_string(), q.0, q.1, 0.0)); } } None })); } h.into_iter().map(|h| h.join().ok().flatten()).collect::<Vec<_>>() }).into_iter().flatten().chain(show_spot(seed, near)).collect(); let (p, y) = new_start(seed);
+    o.insert(0, ("Where you wake".into(), p, y, 0.0)); c.lock().unwrap().insert(seed, o.clone()); o }
 /// where one comes to oneself
-fn new_start(seed: u32) -> (Vec3, f32) { new_spots(seed).first().map(|q| (q.1, q.2)).unwrap_or((vec3(0.0, 2.0, 0.0), 0.0)) }
+// Sample the same block the walker asks for, here before a card has been given the place.
+fn start_ground(f: &Field, b: &crate::play::Body) -> crate::engine::Feel {
+    let need = b.need(); let lo = crate::ground::corner(need.mid()); let step = crate::ground::STEP;
+    // Nothing beyond Need plus the interpolation rim can be touched by a standing body.
+    let mut v = vec![-1.0;32768];
+    let a = ((need.lo-lo)/step).floor().as_uvec3();
+    let z = ((need.hi-lo)/step).ceil().as_uvec3();
+    for k in a.z..=z.z { for j in a.y..=z.y { for i in a.x..=z.x {
+        v[(i+32*(j+32*k)) as usize] = f.d(lo+vec3(i as f32,j as f32,k as f32)*step);
+    } } }
+    crate::engine::Feel { lo, step, v }
+}
+// The tour includes crawls and drowned ways. None can stand in for a missing first stop.
+fn new_start(seed: u32) -> (Vec3, f32) {
+    static STARTS: OnceLock<Mutex<HashMap<u32, (Vec3, f32)>>> = OnceLock::new();
+    let starts = STARTS.get_or_init(Default::default);
+    if let Some(&q) = starts.lock().unwrap().get(&seed) { return q; }
+    let mut radius = 330.0;
+    loop {
+        let points = all_points(seed, Vec3::ZERO, radius);
+        let mut choices = vec![];
+        for (n, a, b) in &points {
+            let r = &n.runs[*a]; let p = &r.pts[*b];
+            if *b == 0 || *b + 1 == r.pts.len() || p.lake >= 0.05 || p.h < 2.1 || p.w < 0.7 { continue; }
+            let preferred = p.go() == Go::Walk && p.cover > 0.5 && p.cover < 0.95 && p.w > 1.4 && p.h > 2.5 && p.h < 9.0 && p.lake < 0.05 && r.stage < 3;
+            let hall = p.pile < 0.3 && n.halls.iter().any(|h| flat(h.p - p.p).length() < h.r * h.long.max(1.0) && (h.p.y - p.p.y).abs() < 6.0);
+            choices.push((!preferred, flat(p.p).length() * if hall { 50.0 } else { 1.0 }, n, *a, *b));
+        }
+        choices.sort_by(|a,b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut last = Vec3::splat(1e6); let mut best = None;
+        for (k, (_, _, n, a, b)) in choices.into_iter().enumerate() {
+            if k >= 7 && best.is_some() { break; }
+            let p = n.runs[a].pts[b].p;
+            if p.distance(last) < 5.0 { continue; }
+            last = p;
+            let Some((eye, yaw, far)) = stand_at(seed, n, a, b) else { continue };
+            if best.is_some_and(|(_,_,d)| d >= far) { continue; }
+            let feet = eye - Vec3::Y * crate::play::STAND;
+            let rock = field(seed, feet - 3.0, feet + 3.0);
+            let body = crate::play::Body::new(feet, yaw);
+            let ground = start_ground(&rock, &body);
+            let turned = crate::play::Turned { f:&ground, q:Quat::IDENTITY };
+            if body.clear(&turned) != Some(feet) { continue; }
+            if rock.d(feet - Vec3::Y * 0.18) > 0.0 { continue; }
+            let mut water = Plan::default();
+            pools_in(seed, &Aabb::around(feet, Vec3::splat(2.0)), &mut water);
+            if water.wet_at(feet + Vec3::Y * 0.25, 0.6).is_some() { continue; }
+            best = Some((eye, yaw, far)); if far > 7.0 { break; }
+        }
+        if let Some((p, y, _)) = best { starts.lock().unwrap().insert(seed, (p,y)); return (p,y); }
+        radius *= 2.0;
+    }
+}
+#[cfg(test)] mod beginnings {
+    use super::*;
+    fn check(i: u32) {
+        use crate::menu::title::number;
+        let seed = match i { 0 => 0, 1 => 1, 2 => GAME-1, 3 => number("cave"), 4 => number("水"), _ => (i-4) * (GAME/36) };
+        let (eye, _) = Caves.spawn(seed);
+        let feet = eye - Vec3::Y * crate::play::STAND;
+        let f = field(seed | GAME, feet - 4.0, feet + 4.0);
+        let body = crate::play::Body::new(feet, 0.0);
+        let ground = start_ground(&f,&body);
+        let turned = crate::play::Turned { f:&ground, q:Quat::IDENTITY };
+        assert_eq!(body.clear(&turned), Some(feet), "rock {seed} {eye}");
+        assert!(crate::stay::safe(&body,&turned,&|_|None).is_some(), "unsupported {seed} {eye}");
+        let floor = f.floor_from(eye, f.d(eye)).unwrap();
+        assert!((feet.y - floor.y).abs() < 0.20, "drop {seed} {eye} {floor}");
+        let mut plan = Plan::default(); pools_in(seed | GAME, &Aabb::around(feet, Vec3::splat(3.0)), &mut plan);
+        assert!(plan.wet_at(feet, 0.6).is_none_or(|(_,l)| l-feet.y < 0.35), "deep {seed} {eye}");
+    }
+    #[test] fn start_00() { check(0); }
+    #[test] fn start_01() { check(1); }
+    #[test] fn start_02() { check(2); }
+    #[test] fn start_03() { check(3); }
+    #[test] fn start_04() { check(4); }
+    #[test] fn start_05() { check(5); }
+    #[test] fn start_06() { check(6); }
+    #[test] fn start_07() { check(7); }
+    #[test] fn start_08() { check(8); }
+    #[test] fn start_09() { check(9); }
+    #[test] fn start_10() { check(10); }
+    #[test] fn start_11() { check(11); }
+    #[test] fn start_12() { check(12); }
+    #[test] fn start_13() { check(13); }
+    #[test] fn start_14() { check(14); }
+    #[test] fn start_15() { check(15); }
+    #[test] fn start_16() { check(16); }
+    #[test] fn start_17() { check(17); }
+    #[test] fn start_18() { check(18); }
+    #[test] fn start_19() { check(19); }
+    #[test] fn start_20() { check(20); }
+    #[test] fn start_21() { check(21); }
+    #[test] fn start_22() { check(22); }
+    #[test] fn start_23() { check(23); }
+    #[test] fn start_24() { check(24); }
+    #[test] fn start_25() { check(25); }
+    #[test] fn start_26() { check(26); }
+    #[test] fn start_27() { check(27); }
+    #[test] fn start_28() { check(28); }
+    #[test] fn start_29() { check(29); }
+    #[test] fn start_30() { check(30); }
+    #[test] fn start_31() { check(31); }
+    #[test] fn start_32() { check(32); }
+    #[test] fn start_33() { check(33); }
+    #[test] fn start_34() { check(34); }
+    #[test] fn start_35() { check(35); }
+    #[test] fn start_36() { check(36); }
+    #[test] fn start_37() { check(37); }
+    #[test] fn start_38() { check(38); }
+    #[test] fn start_39() { check(39); }
+ }
 /// The new cave. Same rock, same light, same shader as the Caverns; another map
 pub struct Caves;
 impl Scene for Caves {
