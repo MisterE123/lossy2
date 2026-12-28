@@ -1,6 +1,9 @@
 // What holds water beside a drop. Part of caverns.rs (docs/WATER.md, 10).
 // Water stands beside open air only because something holds it. Where the ground of a water breaks off under its surface, the water ran over that edge for as long as the cave is old, lost its gas there, and built a wall of lime: a rimstone dam, level along its crest, winding along the edge, with flowstone hanging down outside. Where there is no lime the edge is a sill of the rock itself. Its lowest place is where the stream goes over.
 // The dams are found from the rock and the map as soon as it is known how far the water can come, before any level is settled (`settle`), and are rock like all other from then on.
+/// Does water build dams? The one switch for all of it: off, nothing here is asked for or made, and water ends at an edge as it did before. Tests and pictures: DAMS=1 or 0
+const DAMS: bool = false;
+fn dammed() -> bool { static D: OnceLock<bool> = OnceLock::new(); *D.get_or_init(|| std::env::var("DAMS").map_or(DAMS, |v| v != "0")) }
 /// how high the crest stands over the water (m); up to what depth an edge is dammed; half as thick as it is at its widest
 const LIP: f32 = 0.032; const TALLEST: f32 = 0.62; const BROAD: f32 = 0.215;
 /// a piece of a dam: of whose water it is, and its solids
@@ -35,4 +38,4 @@ fn dam_up(seed: u32, fl: &Field, air: &[Air], rise: &[f32], dew: &[(Dew, bool)],
 /// do two sides of cells have an end in common?
 fn meets(a: &Brink, b: &Brink) -> bool { let ends = |q: &Brink| { let (x, z) = (q.cell.0 * 2 + 1 + q.side.0, q.cell.1 * 2 + 1 + q.side.1); if q.side.0 != 0 { [(x, z - 1), (x, z + 1)] } else { [(x - 1, z), (x + 1, z)] } }; let (a, b) = (ends(a), ends(b)); a.iter().any(|e| b.contains(e)) }
 /// all dams that reach into a space, whoever asks: those of the everyday water. They stand in a flood too
-fn dams_in(seed: u32, lo: Vec3, hi: Vec3) -> Vec<Prim> { let v = squares_in(seed, lo - 1.0, hi + 1.0, false); let a = Aabb { lo, hi }; let mut o = vec![]; for (i, j) in v { if let Some(r) = raw(seed, i, j, false).as_ref() { o.extend(r.dams.iter().filter(|d| d.home == (i, j)).flat_map(|d| d.prims.iter()).filter(|p| a.hits(p.lo, p.hi)).copied()); } } o }
+fn dams_in(seed: u32, lo: Vec3, hi: Vec3) -> Vec<Prim> { if !dammed() { return vec![]; } let v = squares_in(seed, lo - 1.0, hi + 1.0, false); let a = Aabb { lo, hi }; let mut o = vec![]; for (i, j) in v { if let Some(r) = raw(seed, i, j, false).as_ref() { o.extend(r.dams.iter().filter(|d| d.home == (i, j)).flat_map(|d| d.prims.iter()).filter(|p| a.hits(p.lo, p.hi)).copied()); } } o }
