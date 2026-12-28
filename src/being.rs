@@ -2,7 +2,7 @@
 //! (sound, water, checkpoints, the camera's turn); here it is moved by the simulation and wears its public face. Whoever sets the `Body` somewhere (an arrival, the way back, another down)
 //! need not know of this: a body that is not where it was left is set down anew where it is now.
 //! What the player has not decided yet stands here as one constant each (docs/PLAYER.md, "Only the player can answer").
-use crate::{figure::*, kit::Kit, near::{Block, Place}, play::{Body, CRAWL, STOOP}, sound::{Gait, Ground, Trod}};
+use crate::{figure::*, flow::Limb, kit::Kit, near::{Block, Place}, play::{Body, CRAWL, STOOP}, sound::{Gait, Ground, Trod}};
 use glam::*;
 
 /// BODY=1, read once
@@ -20,8 +20,10 @@ const FREED_AFTER: Option<f32> = Some(45.0);
 const HELD: f32 = 0.10;
 /// (question 1, whether the only way on may be a real squeeze, is the map's: scenes. Question 5, batteries, belongs to the lamps: there are none yet)
 
-/// The eye hangs on the head by a spring this fast (rad/s; 6 Hz up and down is what a neck lets through), critically damped
-const NECK: f32 = 20.0;
+/// The eye hangs on the head by a spring this fast (rad/s), critically damped; and so quickly (1/s) it takes over how fast the body goes, so that it does not trail behind. Softer up and down: there every heel strikes, and one's own eyes take that out of what one sees
+const NECK: Vec3 = vec3(12.0, 9.0, 12.0); const HEED: Vec3 = vec3(8.0, 4.0, 8.0);
+/// so far off the head the spring is twice as stiff (m)
+const LEASH: f32 = 0.08;
 /// the view tilts with the head no further than this
 const ROLL: f32 = 0.14;
 /// the eye keeps this far from the rock (m)
@@ -43,10 +45,10 @@ pub struct Being { pub fig: Figure, /// the simulation's origin in the body's ow
     home: Vec3, q: Quat, put: Vec3, fresh: bool, /// the eye (own world), its speed, and the view's tilt
     eye: Vec3, drift: Vec3, roll: f32, calm: Vec3, /// where one was when one last got on, how long ago; how long deep in rock
     from: Vec3, tried: f32, deep: f32, air: f32, landed: f32, /// the last answers to what the ground is, on a grid of 10 cm
-    known: std::cell::RefCell<std::collections::HashMap<IVec3, Ground>>, turn: u32, /// what came down in this picture; what moves in the water: where, how fast, and N on the water (place)
-    pub trods: Vec<Trod>, pub paddles: Vec<Paddle> }
+    known: std::cell::RefCell<std::collections::HashMap<IVec3, Ground>>, turn: u32, /// what came down in this picture; his limbs in the water (place), and where they were a picture ago (own world)
+    pub trods: Vec<Trod>, pub limbs: Vec<Limb>, last: Option<[Vec3; 5]> }
 impl Being {
-    pub fn new(kit: &Kit) -> Being { Being { fig: Figure::new(DEFAULT, &kit.load(), Vec3::ZERO, 0.0, 1.62), home: Vec3::ZERO, q: Quat::IDENTITY, put: Vec3::splat(1e9), fresh: true, eye: Vec3::ZERO, drift: Vec3::ZERO, roll: 0.0, calm: Vec3::ZERO, from: Vec3::ZERO, tried: 0.0, deep: 0.0, air: 0.0, landed: 9.0, known: Default::default(), turn: 0, trods: vec![], paddles: vec![] } }
+    pub fn new(kit: &Kit) -> Being { Being { fig: Figure::new(DEFAULT, &kit.load(), Vec3::ZERO, 0.0, 1.62), home: Vec3::ZERO, q: Quat::IDENTITY, put: Vec3::splat(1e9), fresh: true, eye: Vec3::ZERO, drift: Vec3::ZERO, roll: 0.0, calm: Vec3::ZERO, from: Vec3::ZERO, tried: 0.0, deep: 0.0, air: 0.0, landed: 9.0, known: Default::default(), turn: 0, trods: vec![], limbs: vec![], last: None } }
     /// other solids: the ground may be another too
     pub fn renew(&mut self, turn: u32) { if self.turn != turn || self.known.borrow().len() > 4000 { self.turn = turn; self.known.borrow_mut().clear(); } }
     /// is it time to let him go by himself?
@@ -62,9 +64,9 @@ impl Being {
     pub fn middle(&self) -> Vec3 { let c = self.fig.skeleton().cores; self.q * (0.5 * (c[0].0 + c[2].0) + self.home) }
 
     pub fn step(&mut self, b: &mut Body, a: &Around, h: &Hands, dt: f32) {
-        self.trods.clear(); self.paddles.clear(); let mut settled = false;
+        self.trods.clear(); self.limbs.clear(); let mut settled = false;
         // somebody has moved the body, or its down is another
-        if self.fresh || b.feet.distance_squared(self.put) > 1e-6 || self.q != b.turn { self.home = b.feet.round(); self.q = b.turn; let v = b.vel; self.fig.settle(b.feet - self.home, b.yaw, b.high.max(0.3)); self.fig.fling(v.clamp_length_max(18.0)); self.eye = self.fig.skeleton().eye + self.home; self.drift = v; self.calm = v; self.fresh = false; self.from = b.feet; self.tried = 0.0; self.deep = 0.0; self.air = 0.0; self.landed = 9.0; settled = true; }
+        if self.fresh || b.feet.distance_squared(self.put) > 1e-6 || self.q != b.turn { self.home = b.feet.round(); self.q = b.turn; let v = b.vel; self.fig.settle(b.feet - self.home, b.yaw, b.high.max(0.3)); self.fig.fling(v.clamp_length_max(18.0)); self.eye = self.fig.skeleton().eye + self.home; self.drift = v; self.calm = v; self.fresh = false; self.from = b.feet; self.tried = 0.0; self.deep = 0.0; self.air = 0.0; self.landed = 9.0; self.last = None; settled = true; }
         if (b.feet - self.home).abs().max_element() > FAR { let to = b.feet.round(); self.fig.shift(self.home - to); self.home = to; }
         let home = self.home; let known = &self.known; let kind = |p: Vec3| -> Ground { *known.borrow_mut().entry((p * 10.0).floor().as_ivec3()).or_insert_with(|| (a.kind)(p)) };
         let rock = Place { wide: a.wide, fine: a.fine, q: self.q, home, kind: &kind }; let water = Wet { level: a.level.map(|l| l - home.y), flow: a.stream };
@@ -78,9 +80,9 @@ impl Being {
         // --- the public face
         let f = &self.fig; self.air = if f.fall { self.air + dt } else { 0.0 }; let sk = f.skeleton(); let feet = f.feet + home;
         // the eye: on a spring that knows how fast the body goes, so it does not trail behind, but lets the beat of the heels through only softly
-        self.calm += (f.vel - self.calm) * (1.0 - (-dt * 8.0).exp()); let to = sk.eye + home; if !settled { let n = (dt / 0.004).ceil().max(1.0); let k = dt / n; for i in 0..n as i32 { let to = to - self.calm * (dt - k * (i + 1) as f32); let a = (to - self.eye) * (NECK * NECK) + (self.calm - self.drift) * (2.0 * NECK); self.drift += a * k; self.eye += self.drift * k; } }
+        self.calm += (f.vel - self.calm) * (1.0 - (HEED * -dt).exp()); let to = sk.eye + home; if !settled { let n = (dt / 0.004).ceil().max(1.0); let k = dt / n; for i in 0..n as i32 { let to = to - self.calm * (dt - k * (i + 1) as f32); let far = to - self.eye; /* the further from the head, the tighter: no stop that one would run into */ let a = far * (NECK * NECK) * (1.0 + (far.length() / LEASH).powi(2)) + (self.calm - self.drift) * (2.0 * NECK); self.drift += a * k; self.eye += self.drift * k; } }
         // no further from the head than a neck is long, and never into the rock
-        let off = self.eye - to; if off.length() > 0.12 { self.eye = to + off.normalize() * 0.12; } for _ in 0..3 { let p = self.eye - home; let d = rock.at(p); if d >= OFF { break; } self.eye += rock.grad(p) * (OFF - d).min(0.05); }
+        let off = self.eye - to; if off.length() > 3.0 * LEASH { self.eye = to + off.normalize() * 3.0 * LEASH; } for _ in 0..3 { let p = self.eye - home; let d = rock.at(p); if d >= OFF { break; } self.eye += rock.grad(p) * (OFF - d).min(0.05); }
         let up = sk.cores[3].1 * Vec3::Y; let look = facing(b.yaw); let lean = up.dot(look.cross(Vec3::Y)).atan2(up.y.max(0.2)); self.roll += ((-lean * 0.35).clamp(-ROLL, ROLL) - self.roll) * (1.0 - (-dt * 5.0).exp());
         let mid = 0.5 * (sk.cores[0].0 + sk.cores[2].0); self.deep = if rock.at(mid) < -0.10 { self.deep + dt } else { 0.0 };
         let tries = will.go != Vec3::ZERO; if feet.distance(self.from) > HELD { self.from = feet; self.tried = 0.0; } else if tries && !swim { self.tried += dt; }
@@ -89,6 +91,20 @@ impl Being {
         let q = self.q; self.landed += dt; let run = vec2(f.vel.x, f.vel.z).length(); let low = f.stance() != Stance::Upright; let mut landed = self.landed; for t in f.report.touches.iter().filter(|t| t.down) { let (hand, knee) = (t.part == Part::Hand, t.part == Part::Knee);
             let gait = if swim { continue } else if hand && !low { Gait::Climb } else if low { if hand || knee { Gait::Crawl } else { continue } } else if was_air > 0.12 && self.air == 0.0 { if landed < 0.3 { continue; } landed = 0.0; Gait::Land } else if landed < 0.15 { continue } else if run > 3.9 { Gait::Run } else if run < 0.35 { Gait::Halt } else { Gait::Walk };
             self.trods.push(Trod { at: q * (t.at + home), up: q * t.up, ahead: q * t.ahead, left: t.left, gait, speed: if gait == Gait::Land { (f.report.impact.max(was_air * 9.8) * 1.3).min(9.0) } else { run }, ground: kind(q * (t.at + home)), wade: t.wade, knee: low.then_some(knee) }); } self.landed = landed;
-        self.paddles.extend(f.report.paddles.iter().map(|p| Paddle { at: q * (p.at + home), vel: q * p.vel, area: p.area, force: q * p.force }));
+        // each leg in the water is a post of its own, that stands while the foot stands and goes twice as fast as he does while it swings; hands and trunk only count when they are in it
+        let n = |i: usize| sk.nodes[i] + home; let now = [n(ankle(0)), n(ankle(1)), n(hand(0)), n(hand(1)), mid + home]; if let (Some(l), Some(was)) = (a.level, self.last) { for (i, p) in now.iter().enumerate() { let (top, low, r) = match i { 0 | 1 => (n(knee(i)).y.max(p.y), n(ball(i)).y - 0.02, 0.10), 2 | 3 => (p.y, p.y, 0.09), _ => (p.y + 0.15, p.y - 0.15, 0.20) }; if low > l || i == 4 && p.y > l { continue; } let vel = ((*p - was[i]) / dt.max(1e-3)).clamp_length_max(6.0); self.limbs.push(Limb { at: q * vec3(p.x, top, p.z), low: (q * vec3(p.x, low, p.z)).y, vel: q * vel, r }); } } self.last = Some(now);
     }
+}
+
+#[cfg(test)] mod tests { use super::*; use crate::{engine::Feel, figure::tests::{rubble, stairs}, near::Lazy, play::{Turned, STAND}};
+    fn block(b: &Body, d: &dyn Fn(Vec3) -> f32) -> Feel { let lo = ((b.feet + Vec3::Y * b.high - vec3(2.0, 2.75, 2.0)) / 0.125).floor() * 0.125; Feel { lo, step: 0.125, v: (0..32768).map(|i| d(lo + vec3((i % 32) as f32, (i / 32 % 32) as f32, (i / 1024) as f32) * 0.125)).collect() } }
+    /// the eye picture by picture, walking straight on: the simulated body, or the old one with the beat that play.rs thinks up for it
+    fn eyes(d: &dyn Fn(Vec3) -> f32, new: bool, hard: bool, secs: f32) -> (Vec<Vec3>, f32) {
+        let mut b = Body::new(Vec3::ZERO, 0.0); let mut c = block(&b, d); let mut z = Being::new(&Kit::clothed()); let fine = Lazy { d, known: Default::default() }; let mut out = vec![]; let dt = 1.0 / 60.0;
+        for _ in 0..(secs * 60.0) as i32 { if (c.lo + vec3(2.0, 2.75, 2.0)).distance(b.feet + Vec3::Y * b.high) > 0.4 { c = block(&b, d); } if new { z.step(&mut b, &Around { wide: &c, fine: Some(&fine), kind: &|_| Ground::Rock, level: None, stream: Vec3::ZERO }, &Hands { ahead: 1.0, hard, ..Default::default() }, dt); out.push(z.eye()); }
+            else { b.step(&Turned { f: &c, q: Quat::IDENTITY }, vec3(0.0, 0.0, if hard { -4.6 } else { -3.0 }), STAND, dt); let sp = vec2(b.vel.x, b.vel.z).length().min(3.2) / 3.2 / b.pace().max(0.3); let bob = vec3(0.0, (b.stride * 4.3).sin() * 0.011, 0.0) * sp + Vec3::X * (b.stride * 2.15).sin() * 0.008 * sp; out.push(b.eye() + if b.fall { Vec3::ZERO } else { bob }); } } let way = -out[out.len() - 1].z; (out, way) }
+    /// How a camera shakes: what is left of the eye's way when a third of a second is smoothed out of it (mm), how hard it is thrown about (m/s2), and how suddenly (m/s3); up and down, and aside
+    fn shakes(e: &[Vec3]) -> [f32; 6] { let e = &e[60..]; let w = 10usize; let mut s = [0.0f32; 6]; let mut n = 0.0; for i in w..e.len() - w { let mean = e[i - w..=i + w].iter().sum::<Vec3>() / (2 * w + 1) as f32; let o = e[i] - mean; let a = (e[i + 1] - e[i] * 2.0 + e[i - 1]) * 3600.0; let j = (e[i + 2] - e[i + 1] * 3.0 + e[i] * 3.0 - e[i - 1]) * 216000.0; for (k, v) in [(0, o * 1e3), (1, a), (2, j)] { s[k] += v.y * v.y; s[k + 3] += v.x * v.x; } n += 1.0; } s.map(|v| (v / n).sqrt()) }
+    /// The camera must not shake with every heel
+    #[test] fn the_view_is_calm() { let flat = |p: Vec3| p.y; let grounds: [(&str, &dyn Fn(Vec3) -> f32, f32); 3] = [("flat", &flat, 10.0), ("rubble", &rubble, 12.0), ("stairs", &stairs, 3.0)]; let mut bad = vec![]; for (name, d, secs) in grounds { for hard in [false, true] { let mut old = [0.0; 6]; for new in [false, true] { let (e, way) = eyes(d, new, hard, secs); let s = shakes(&e); println!("eyes: {name}, {} {}: {:.1} m/s; up {:.1} mm {:.1} m/s2 {:.0} m/s3, aside {:.1} mm {:.1} {:.0}", if hard { "run" } else { "walk" }, if new { "new" } else { "old" }, way / secs, s[0], s[1], s[2], s[3], s[4], s[5]); if !new { old = s; } else if s[1] > 6.0f32.max(old[1] * 1.3) { bad.push(name); } } } } println!("eyes: worse than the old walk at {bad:?}"); }
 }

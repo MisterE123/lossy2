@@ -6,7 +6,7 @@
 //! What is granted, not simulated: balance. The turning moment that keeps the trunk upright on its feet is limited and only there while the rock carries the body, but it is not billed to the soles. A player who falls over by himself would be true and no fun.
 #![allow(dead_code, unused_imports)] // the game does not use it yet: docs/PLAYER.md, step 2
 mod build; mod drive; mod gait; pub mod kind; mod pose; pub mod rock; mod sense; mod solve; mod swim; mod tight;
-#[cfg(test)] mod draw; #[cfg(test)] mod tests;
+#[cfg(test)] mod draw; #[cfg(test)] pub(crate) mod tests;
 pub use build::{ankle, ball, elbow, hand, heel, knee, wrist, CHEST, HEAD, PELVIS, WAIST};
 pub use kind::{BodyType, Sizes, DEFAULT};
 pub use pose::Stance;
