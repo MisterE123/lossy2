@@ -81,6 +81,9 @@ Thin leftovers of a sheet with nothing behind them.
 ## Dark specks on far rock, ragged rims at streams [caves, picture]
 Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
 
+## Rimstone dams and waterfalls are hardly ever built [caves, water, feature]
+Dams that follow from the flow of water are switched off (caverns_dams.rs `DAMS`), only decorative ones are drawn, rarely. Waterfalls exist, but the finder reads names that never reach it. See docs/CAUSES.md.
+
 ## White water on steep streams looks fake [water, realism, look first]
 Seen in BB at 732.56,28.55,-363.02 0.867 -0.907. Flat white flakes on an even slope. It should be steps and pools: smooth dark tongues, a churning mound of bubbles where the water strikes, streaks that clear within a few decimetres. Air becomes something the water carries, the same for brooks, springs, floods and breakers.
 
