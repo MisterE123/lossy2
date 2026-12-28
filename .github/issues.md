@@ -96,6 +96,16 @@ Saltpetre works of the 1800s, rare, in dry passages where wood lasts.
 ## Arrows, smoke marks and names on the walls [caves, feature]
 Invented names and dates only, survey stations, arrows to a way out that is not there.
 
+## A boat left at a show cave dock [caves, water, movement, feature]
+A kayak or a rowing boat, old and scuffed, tied up where a show path meets a river: get in, push off, drift with the current or paddle.
+- It floats on the water that is there: lift and tilt from the heights under its hull, pushed by the current, slowed by the water, knocked round by rock.
+- A true cause: some show caves ran boat trips, so a dock, a rope, an oar, a landing farther on. Rare, and only on water that is long, deep and high enough under the roof.
+- Under a low roof one lies forward in it, with the key for crawling (Z); where the roof meets the water the boat stays behind and the swimmer goes on, or not.
+- It stays where one leaves it. A flood lifts it and may carry it off.
+- It leaves a wake, and the lamp throws its shadow and the glitter of the water on the walls.
+
+Needs first: things that move (doors, hatches) and the body.
+
 ## Geodes [caves, feature]
 
 ## Dry, dusty districts [caves, feature]
@@ -108,6 +118,33 @@ Systems hundreds of metres deep, with short meanders between the shafts; beds th
 
 ## A body with weight, arms and legs [movement, feature]
 Squeezing sideways, crawling over blocks, climbing by real holds, swimming, feet that splash one at a time, mud tracks, gear that changes how one moves. On branch `body`.
+
+## Expeditions for two on one network [multiplayer, engine, feature]
+One hosts, one joins on the same local network; each on a computer and a graphics card of their own. Two and no more: the place stays lonely, and only one more lamp with a live shadow has to be drawn.
+- The world needs no sending: the same seed and the same version give the same cave to both. The host says seed, version and place; whoever has another version is told so.
+- What has to be sent: where each body is and what it does, lamps, what has been changed (doors, boats, broken boards, chalk marks, footprints), the clock and the flood.
+- Water is worked out on each card for itself. The host decides what matters to all (level, flood, current, what floats); small waves may differ.
+- To see the other: a whole body with clothes and gear, its lamp and its shadow, sound from where it is.
+- Each may walk off alone: every computer builds only what its own player is near.
+- Doors between levels wait until both are in and both computers are ready.
+
+For everything built from now on that changes the world: state with keys, kept apart from the drawing, changed only through events in order. That is what saving needs as well.
+
+## A voice that sounds through the cave [multiplayer, sound, feature]
+Two players talk, and the cave carries it: from where the other stands, fainter with the way it has to go round corners, with the echo of the room, dull through rock and from behind a squeeze, lost beside a waterfall and gone under water.
+- Uses what the game's own sounds use (way, room, obstruction), so nothing special for voices.
+- Held key or open microphone, off until one switches it on, mute always at hand. Never recorded or kept.
+- Needs cancelling of one's own loudspeakers, or headphones.
+- Later perhaps: a cave telephone or a pair of radios as things one carries, which fail as such things do.
+
+## Expeditions for two over the internet, by invitation only [multiplayer, engine, feature]
+Comes after the local network and uses the same messages; only how the two reach each other is new.
+- One hosts and gets a code, the other types it in. No list of rooms, no search, no strangers, no accounts, no names kept.
+- The code is long enough not to be guessed, good for one guest, and dead when the room closes.
+- A small service introduces the two computers and forgets them. It never sees the world or hears the voices: what the two send each other is encrypted from end to end, with a key that comes from the code and that the service does not get.
+- Direct where the routers let it, else through a relay, which sees only scrambled data. A direct way shows each the other's internet address; a switch "always through the relay" avoids that.
+- Late or lost messages: each moves without waiting; the other is drawn a little behind and smoothly; the host decides about doors, boats and floods.
+- Somebody has to pay for and look after the service and the relay.
 
 ## Rock can be climbed without an end [movement]
 Holding the jump key climbs any wall. Climbing should need a hold and a surface that is not too slick.
