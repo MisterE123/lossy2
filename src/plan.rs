@@ -125,6 +125,8 @@ pub const WET: f32 = 0.25;
 pub fn wet_cell(up: f32, deep: f32, open: bool, murk: f32, wet: bool) -> u32 { ((up * 1000.0).round().clamp(-32000.0, 32000.0) as i32 + 32768) as u32 | ((deep * 10.0).ceil().clamp(0.0, 255.0) as u32) << 16 | (open as u32) << 24 | (wet as u32) << 25 | ((murk * 80.0).round().clamp(0.0, 63.0) as u32) << 26 }
 /// the second number of a cell. Bits 0-11 and 12-23: the current along x and z (4 mm/s); 24-31: by how much less than the whole rise a flood rises here (1/127 of it; under 0: by more)
 pub fn current(v: Vec2, less: f32) -> u32 { let g = |v: f32| (v * 250.0).round().clamp(-2047.0, 2047.0) as i32 as u32 & 0xfff; g(v.x) | g(v.y) << 12 | ((less * 127.0).round().clamp(-127.0, 127.0) as i32 as u32) << 24 }
+/// how a surface that slopes is told in the last number of a water. Bits 0-11: by how much it falls in all (cm); 12-15: how steep it is at the most, 8 * (k / 15)^2. 0: it is level
+pub fn slopes(fall: f32, steep: f32) -> u32 { ((fall * 100.0 - 1e-3).ceil().clamp(1.0, 4095.0) as u32) | (((steep.max(0.0) / 8.0).sqrt() * 15.0 - 1e-3).ceil().clamp(1.0, 15.0) as u32) << 12 }
 /// by how much less than the whole rise a flood rises in a cell
 pub fn less(v: u32) -> f32 { (v as i32 >> 24) as f32 / 127.0 }
 /// the water over one place: how high it stands, at the most that its waves make of it, and how fast it goes (m/s). None: nobody knows, which is not the same as at rest

@@ -26,8 +26,8 @@ Ripples run at the speed of a long wave whatever their length. Short ones should
 ## Water run up on rocks laps back too fast [water]
 After somebody has thrown water on a bank or on stones, it runs and laps quicker than real water does.
 
-## Steep, fast running water shows holes and shards [water]
-On steep sheets the search for the surface finds it too late or not at all for about a quarter of the lines of sight. The cure is written, not finished (branch `springs3`).
+## Seed 18: water ends in the air at some falls when it floods [water]
+The test `edges_18` fails since steep water is a film: 652 of 504027 cells at a rise of 0.75 m and 606 of 524584 at 1 m, the limit is one in a thousand (before: 353 and 543). No single cause: runs of 5 to 40 cells, most of them within 2 to 4 m of a fall, for example at -157.62,17.51,-167.12 and -175.12,9.88,-132.12. Seeds 3 and 7 pass.
 
 ## Springs that fall from a wall look broken [water, realism]
 A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
@@ -62,6 +62,12 @@ One can go out on the water, but cliffs with sea caves stand all round it. Swell
 Breakers and swell of the scene The Shore are drawn by other rules than cave water. One water for all scenes.
 
 ## Waterfalls and rimstone dams are hardly ever built [caves, feature]
+
+## Thin slivers of rock stand between the hollows dug at a spring [caves, water]
+Where the diggings of a spring or a sink nearly meet, a sheet of mud or rock a few centimetres thick stays between them. A pool should be one hollow. Places (x, y, z): seed 18: -677.62,8.85,438.38; -680.38,8.76,449.62; 29.62,24.83,-531.62; seed 7: 8.12,36.22,-478.12; 45.88,18.89,-463.62; -10.38,26.34,-505.12; -690.88,25.03,451.62; -674.78,1.17,524.72. Test: `nothing_thin_is_left`.
+
+## Rimstone dams are written and switched off [caves, water, realism]
+Low dams of flowstone along the edges of pools (caverns_dams.rs, `DAMS`). The one picture taken so far, at 59.28,4.00,-75.59 1.571 -0.714, shows white lobes with hard dark lines and no water behind them. They stay off until pictures speak for them; otherwise take them out.
 
 ## Ice is never clear as glass [ice, realism]
 Some cave ice is transparent. Here it is white and blue everywhere, with dark lines along cracks, square hollows and corners that are too clean.
