@@ -53,7 +53,8 @@ impl Figure {
         let want = self.feel.want.min(self.feel.asked.max(0.2)).min(will.low + 0.16).max(0.18); let r = &mut self.feel; r.room = if want < r.room { (r.room - 2.6 * TICK).max(want) } else { (r.room + 1.3 * TICK).min(want) }.min(2.2);
         // stance, one step at a time: from the belly one gets on hands and knees before one stands
         let lie = self.stance == Stance::Swim; let depth = self.level.map_or(-9.0, |l| l - self.feel.floor.unwrap_or(l - 9.0)); let head = self.body.cores[HEAD].x.y; let h = self.sizes.kind.height;
-        let deep = if lie { depth > (0.62 * h).min(self.feel.want - 0.25) } else { depth > 0.72 * h || self.stance != Stance::Upright && self.level.is_some_and(|l| l > head + 0.08) }; let deep = deep && self.level.is_some_and(|l| l > mid.y - 0.45);
+        /* one who swims on stands up only where the water is no deeper than his hips: to the chest it carries him, his feet find no hold, and it takes him back out. Who stays where he is may stand there */ let stands = if level(will.go).length() > 0.05 { 0.45 } else { 0.62 };
+        let deep = if lie { depth > (stands * h).min(self.feel.want - 0.25) } else { depth > 0.72 * h || self.stance != Stance::Upright && self.level.is_some_and(|l| l > head + 0.08) }; let deep = deep && self.level.is_some_and(|l| l > mid.y - 0.45);
         let next = if deep { Stance::Swim } else if self.limp > 0.0 { Stance::Lie } else { let s = stance(Some(self.stance), self.feel.room); match (self.stance, s) { (Stance::Lie, Stance::Upright) => Stance::Crawl, (Stance::Upright, Stance::Lie) => Stance::Crawl, _ => s } };
         if next != self.stance && (self.since > 0.3 || next == Stance::Swim) { if self.stance == Stance::Swim { self.feel.room = self.feel.room.min(1.0 + self.flat); } self.stance = next; self.since = 0.0; self.release(); }
         self.swim = self.stance == Stance::Swim;

@@ -33,7 +33,8 @@ pub static ITEMS: &[Item] = &[
     Item { id: ItemId(3), key: "torch", slots: &[Slot::HandR, Slot::HandL], mass: 0.17, litres: 0.2, fx: NOTHING, light: Some(&TORCH), holds: 0.0 },
     // what everybody has on from the first day: half a centimetre of cloth all round, and boots
     Item { id: ItemId(4), key: "suit", slots: &[Slot::Suit], mass: 1.60, litres: 5.0, fx: Effects { bulk: [0.0, 0.5, 0.5, 0.5, 0.5], drag: 0.012, warm: 1.0, soaks: 3.0, snag: 0.5, noise: 0.2, float: 2.0, ..NOTHING }, light: None, holds: 0.0 },
-    Item { id: ItemId(5), key: "boots", slots: &[Slot::Feet], mass: 1.40, litres: 7.0, fx: Effects { drag: 0.008, warm: 0.2, noise: 0.2, ..NOTHING }, light: None, holds: 0.0 },
+    // (their soles hold on rough limestone, 0.88 dry and 0.62 wet: with the 0.7 and 0.5 of smooth stone nobody without hands to help comes up a wet bank of 27 degrees)
+    Item { id: ItemId(5), key: "boots", slots: &[Slot::Feet], mass: 1.40, litres: 7.0, fx: Effects { sole: 0.25, drag: 0.008, warm: 0.2, noise: 0.2, ..NOTHING }, light: None, holds: 0.0 },
 ];
 pub fn item(id: ItemId) -> Option<&'static Item> { ITEMS.iter().find(|i| i.id == id) }
 pub fn named(key: &str) -> Option<&'static Item> { ITEMS.iter().find(|i| i.key == key) }

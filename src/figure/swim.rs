@@ -14,7 +14,9 @@ fn along(p: &[([f32; 4], f32); 6], t: f32) -> (Vec3, f32) { let k = p.iter().rpo
 impl Figure {
     /// how flat one lies, where hands and feet are in the stroke
     pub(super) fn strokes(&mut self, will: &Will) {
-        let z = self.sizes; let top = self.level.is_some_and(|l| self.body.cores[HEAD].x.y > l - 0.12); let mut go = will.go.clamp_length_max(1.0); go.y += will.up * 0.9; if top && go.y > 0.0 { go.y = 0.0; } let go = go.clamp_length_max(1.0); let going = go.length() > 0.1; self.wish.go = go; self.wish.push = 0.0;
+        let z = self.sizes; let top = self.level.is_some_and(|l| self.body.cores[HEAD].x.y > l - 0.12); let mut go = will.go.clamp_length_max(1.0); go.y += will.up * 0.9;
+        // near the surface one swims with the head out, unless one looks or wants down
+        let out = self.level.map_or(0.0, |l| l + 0.12 - self.body.cores[HEAD].at(z.eye_in()).y); if go.length() > 0.1 && go.y > -0.35 && will.small < 0.5 && out > 0.0 && out < 0.9 { go.y = go.y.max(0.7 * (out / 0.25).min(1.0)); } if (top && out < 0.0 || out < -0.1) && go.y > 0.0 { go.y = 0.0; } let go = go.clamp_length_max(1.0); let going = go.length() > 0.1; self.wish.go = go; self.wish.push = 0.0;
         self.flat += ((if going { 1.0 } else { 0.0 }) - self.flat).clamp(-0.6 * TICK, 1.2 * TICK);
         // whoever does not go anywhere treads water near the surface, as much as it takes to keep the mouth out; sinking on purpose one does nothing
         let eye = self.body.cores[HEAD].at(z.eye_in()).y; let low = self.level.map_or(0.0, |l| l + 0.12 - eye - 0.35 * self.vel.y); let tread = if will.up < 0.0 || will.small > 0.5 || low > 0.7 || going || self.limp > 0.0 { 0.0 } else { (low / 0.12).clamp(0.0, 1.0) };
@@ -30,6 +32,8 @@ impl Figure {
             // the foot stands broad in the kick, trails with straight toes else
             let d = if broad > 0.5 { pelvis * (o * 0.85 + Vec3::NEG_Z * 0.4 + Vec3::NEG_Y * 0.1) } else { pelvis * (Vec3::NEG_Y * 0.9 + Vec3::NEG_Z * 0.35) }.normalize(); let q = { let back = (a - e).normalize_or(Vec3::NEG_Y); (back - d * back.dot(d)).normalize_or(pelvis * Vec3::Z) }; let hl = a - d * z.heel + q * (z.ankle - SOLE); self.aim_at(heel(s), hl, 90.0); self.aim_at(ball(s), hl + d * z.sole, 90.0); } }
 
+    /// On foot in the water nobody is faster than it lets him: from the ankles to the hips the pace goes down to 0.7 m/s, 1.0 with all he has. Whoever wants more there, with half his weight borne, only hops on the spot
+    pub(super) fn waded(&self, v: f32, will: &Will) -> f32 { let Some(l) = self.level else { return v }; if self.stance == Stance::Swim { return v; } let s = ((l - self.feel.ground) / self.sizes.hip).clamp(0.0, 1.0).powf(1.5); let most = 0.7 + 0.3 * will.effort.clamp(0.0, 1.0); if v > most { v / (1.0 + (v / most - 1.0) * s) } else { v } }
     /// how much of its weight the water bears
     pub(super) fn lifted(&self) -> f32 { self.sunk.clamp(0.0, 1.0) }
     /// share of a ball of radius r round p that is under the surface

@@ -19,18 +19,25 @@ pub struct Tight {
     pub raise: [f32; 2], /// 0..1: this limb (the shoulder counts with its arm) has run into rock ahead
     pub bump: [f32; 4], snag: Option<Snag>, slid: f32, last: Vec3, /// m/s one comes on the way one wants, over the last half second: a body that struggles shakes, and shaking is not getting on
     pace: Vec3, /// N the limbs pushed the trunk along with last
-    pub drive: Vec3 }
+    pub drive: Vec3, /// 1: he lets his breath out by himself, to get through
+    pub out: f32 }
 impl Tight {
-    pub fn new(b: &Flesh) -> Tight { let mut t = Tight { rest: vec![], way: VecDeque::with_capacity(64), ease: 1.0, tried: 0.0, held: 0.0, raise: [0.0; 2], bump: [0.0; 4], snag: None, slid: 0.0, last: Vec3::ZERO, pace: Vec3::ZERO, drive: Vec3::ZERO }; t.fit(b); t }
+    pub fn new(b: &Flesh) -> Tight { let mut t = Tight { rest: vec![], way: VecDeque::with_capacity(64), ease: 1.0, tried: 0.0, held: 0.0, raise: [0.0; 2], bump: [0.0; 4], snag: None, slid: 0.0, last: Vec3::ZERO, pace: Vec3::ZERO, drive: Vec3::ZERO, out: 0.0 }; t.fit(b); t }
     pub fn shift(&mut self, by: Vec3) { for p in &mut self.way { *p += by; } if let Some(s) = &mut self.snag { s.at += by; } self.last += by; }
     pub fn push(&mut self, f: Vec3) { self.drive = f; }
     pub fn fit(&mut self, b: &Flesh) { self.rest = b.skins[..SOFT].iter().map(|s| match s.on { On::End(End::Core(_, o)) => o, _ => Vec3::ZERO }).collect(); }
 }
 impl Figure {
+    /// how full the lungs could get where he lies (0 to 1): the ribs go out in front and behind until rock stops them, and they press a few millimetres against it
+    fn room_to_breathe(&self) -> f32 { let mut gap = [0.03f32; 2]; for k in 0..16 { let s = &self.body.skins[k]; if s.near && self.tight.rest[k].z.abs() > 0.02 { let g = &mut gap[(s.part == Part::Back) as usize]; *g = g.min((s.n.dot(self.body.spot(s.on)) - s.c).max(-0.03)); } } (self.breath + (gap[0] + gap[1] + 0.003) / (2.0 * self.sizes.breath)).clamp(0.0, 1.0) }
     /// lungs, and what they do to the chest; the belly keeps its volume: what is pressed in at one place comes out at another
     pub(super) fn breathe(&mut self, will: &Will) {
         let t = self.ticks as f32 * TICK; let under = self.level.is_some_and(|l| l > self.body.cores[HEAD].x.y + 0.05);
-        let want = if will.small > 0.0 { 0.5 * (1.0 - will.small) } else if will.up < 0.0 && self.swim { 0.0 } else if under { self.breath } else if self.swim { 0.92 + 0.08 * (t * 1.6).sin() } else { 0.5 + 0.12 * (t * 1.7).sin() };
+        // He breathes by himself, in when he can. Held or pressed on his way, on land, he lets his breath out, until there is room again for half a chest; no key asks for it, and it may cost him: see `gets`
+        let top = self.room_to_breathe(); let going = level(will.go).length() > 0.05 && self.limp <= 0.0; let land = !under && !self.swim;
+        let tight = land && going && (self.report.stuck > 0.1 || self.report.freedom < 0.98 || self.tight.out > 0.0 && top < 0.5); self.tight.out = (self.tight.out + if tight { 4.0 } else { -2.0 } * TICK).clamp(0.0, 1.0);
+        let strain = if going { 0.3 + 0.7 * will.effort.clamp(0.0, 1.0) } else { 0.0 }; self.report.strain = strain; self.report.gets = if under { 0.0 } else { /* ribs that cannot move leave the belly, which is an eighth of a breath */ ((top / 0.24).min(1.0) * (1.0 - 0.7 * self.tight.out)).max(0.12) };
+        let want = if will.small > 0.0 { 0.5 * (1.0 - will.small) } else if will.up < 0.0 && self.swim { 0.0 } else if under { self.breath } else if self.swim { 0.92 + 0.08 * (t * 1.6).sin() } else if self.tight.out > 0.5 { 0.0 } else { let free = 0.5 + 0.12 * (t * 1.7).sin(); /* no room for that: quick and shallow, as far as the rock lets the ribs go */ free.min((top - 0.05 + 0.05 * (t * 3.4).sin()).max(0.0)) };
         self.breath += (want - self.breath).clamp(-1.4 * TICK, 1.1 * TICK); self.breath = self.breath.clamp(0.0, 1.0);
         let swell = self.sizes.breath * (self.breath - 0.5); let (mut p, mut n) = (0.0, 0.0f32); for s in &self.body.skins[16..SOFT] { p += s.press; n += 1.0; } let bulge = p / n;
         for k in 0..SOFT { let r = self.tight.rest[k]; let mut o = r; if k < 16 { if r.z.abs() > 0.02 { o.z += r.z.signum() * swell; } } else { let s = &self.body.skins[k]; let out = (bulge - s.press).max(0.0); o += vec3(r.x, 0.0, r.z).normalize_or(Vec3::ZERO) * out; } if let On::End(End::Core(_, at)) = &mut self.body.skins[k].on { *at = o; } }
