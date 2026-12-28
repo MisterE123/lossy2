@@ -28,6 +28,19 @@ impl Gpu {
         r.slice(..).map_async(wgpu::MapMode::Read, |_| {}); let _ = self.dev.poll(wgpu::PollType::wait_indefinitely()); let v = r.slice(..).get_mapped_range().unwrap().to_vec(); r.unmap(); v
     }
 }
+/// Something the card gives back some pictures after it was asked for. Nobody waits for it: one looks whether it is there. Or it is lost, because the card had no room for it or has forgotten it: then nothing is read, and whoever asked asks again
+pub struct Back { b: wgpu::Buffer, told: Told }
+/// what the driver says about a buffer: true, it can be read
+pub struct Told(pub std::sync::mpsc::Receiver<bool>);
+impl Told { /// None: not yet
+    pub fn come(&self) -> Option<bool> { match self.0.try_recv() { Ok(b) => Some(b), Err(std::sync::mpsc::TryRecvError::Empty) => None, /* he who should have said it is gone */ Err(_) => Some(false) } } }
+impl Back {
+    /// to be called when the copy into it is on its way
+    pub fn of(b: &wgpu::Buffer) -> Back { let (tx, rx) = std::sync::mpsc::channel(); b.slice(..).map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r.is_ok()); }); Back { b: b.clone(), told: Told(rx) } }
+    /// None: not yet. Some(None): lost. To be thrown away after either answer; the buffer itself can then be written to again
+    pub fn come<T: bytemuck::Pod>(&self) -> Option<Option<Vec<T>>> { Some(if self.told.come()? { let v = self.b.slice(..).get_mapped_range().ok().map(|v| bytemuck::cast_slice::<u8, T>(&v).to_vec()); self.b.unmap(); v } else { None }) }
+}
+#[cfg(test)] mod back_tests { use super::*; #[test] fn lost_is_not_here() { let (tx, rx) = std::sync::mpsc::channel(); let t = Told(rx); assert_eq!(t.come(), None); tx.send(true).unwrap(); assert_eq!(t.come(), Some(true)); tx.send(false).unwrap(); assert_eq!(t.come(), Some(false)); drop(tx); assert_eq!(t.come(), Some(false), "it would be waited for for ever"); } }
 /// shader text: from the shaders folder next to the program or the project if it is there (so it can be edited while running), else built in
 /// the points a card works on in one row ask about the same solid at the same time (field.wgsl, map). NOSUB=1: each as its own list has it, as it was
 pub static TOGETHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
