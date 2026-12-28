@@ -1,0 +1,157 @@
+use super::*;
+use std::time::Instant;
+
+#[test]
+fn survey() {
+    let mut times = vec![];
+    for (name, p, y, t) in Complex.views(7) {
+        let mut plan = Plan::default();
+        let a = Aabb::around(p, Complex.span());
+        let start = Instant::now();
+        Complex.plan(7, &a, &mut plan);
+        times.push(start.elapsed());
+        plan.finish(&a);
+        println!("{name} {},{},{} {y} {t} {} solids", p.x, p.y, p.z, plan.prims.len());
+    }
+    times.sort();
+    println!("median {:?}", times[times.len()/2]);
+}
+// Sweep a vertical capsule above the sole. Allow one riser at the toe.
+fn check(plan: &Field, f: Frame, from: f32, to: f32, height: f32, what: &str) {
+    let n = ((to-from)/0.12).ceil() as i32;
+    for i in 0..=n {
+        let base = f.at(0., 0., from+(to-from)*i as f32/n as f32);
+        let a = Aabb::around(base+Vec3::Y*(height*0.5), vec3(0.4, height*0.5+0.42, 0.4));
+        let local: Vec<_>=plan.near(base).filter(|p|a.hits(p.lo, p.hi)).copied().collect();
+        let d = |h: f32|crate::sdf::map(&local, true, base+Vec3::Y*h).0;
+        assert!(d(-0.22)<0. || d(-0.39)<0., "no floor {what} {base:?}");
+        // The maximum of two overlapping cuts underestimates the distance
+        // at a doorway. Check the body itself there.
+        let mut y = 0.25;
+        loop {
+            let dist = d(y);
+            assert!(dist>0., "centre blocked {what} {base:?}");
+            if dist<0.251 {
+                for k in 0..12 {
+                    let angle = k as f32*PI/6.;
+                    for r in [0.125, 0.25]{
+                        let at = base+vec3(r*angle.cos(), y, r*angle.sin());
+                        let (gap, m) = crate::sdf::map(&local, true, at);
+                        assert!(gap>0., "blocked {what} {base:?} at {at:?} mat = {m} d = {gap}");
+                    }
+                }
+            }
+            if y>=height-0.25 {break}
+            y = (y+(dist-0.24).clamp(0.085, 0.32)).min(height-0.25);
+        }
+    }
+}
+
+fn walk(seed: u32) {
+    let mut r = Rng::new(&[seed, 87]);
+    let mut counts = [0;3];
+    let start = Instant::now();
+    for _ in 0..4 {
+        let centre = vec3(r.range(-2400., 2400.), -25., r.range(-2400., 2400.));
+        let a = Aabb::around(centre, vec3(145., 40., 145.));
+        let mut plan = Plan::default();
+        Complex.plan(seed, &a, &mut plan);
+        plan.finish(&a);
+        let plan = Field::new(plan);
+        for p in parcels(seed, &a) {
+            for o in &p.openings {
+                let f = Frame {p: world(origin(&p)+o.at, o.sill), q: Quat::from_rotation_y(yaw(o.normal))};
+                if o.door==Door::Bricked||!a.grow(-2.).has(f.p) {continue}
+                let mut raised = f;raised.p.y+=0.15;
+                check(&plan, raised, -0.37, 0.37, if o.height<1.75 {0.85} else {1.75}, &format!("{seed} {:?}", o.door));
+                counts[0]+=1;
+            }
+            for s in &p.spaces {
+                let f = frame(&p, s);
+                if !a.grow(-4.).has(f.p) {continue}
+                if let Shape::Stair {turns, steps_per_flight: n, well, flight_width} = s.shape {
+                    let rise = (s.floor[1]-s.floor[0]) as f32/(turns*4*n) as f32;
+                    for i in 0..turns*4 {
+                        let q = f.on(0., i as f32*n as f32*rise, 0., -((i%4) as f32)*FRAC_PI_2);
+                        let mid = (well+flight_width) as f32*0.5;
+                        check(&plan, q.on(mid, 0.14, -mid, 0.), -0.32, 0.32, 1.75, "landing");
+                        for j in 0..n {
+                            let z = well as f32*((j as f32+0.5)/n as f32-0.5);
+                            let t = q.on((well+flight_width) as f32*0.5, (j+1) as f32*rise+0.14, z, 0.);
+                            check(&plan, t, -0.04, 0.04, 1.75, "stair");
+                        }
+                    }
+                    counts[2]+=1;
+                } else if s.shape==Shape::Run {
+                    let l = s.plan.half.x as f32-0.48;
+                    if ![-l, l].iter().all(|&z|a.grow(-1.).has(f.at(0., 0., z))) {continue}
+                    let crawl = s.usage=="Squeeze";
+                    let q = f.on(0., if crawl {0.33} else {0.14}, 0., 0.);
+                    check(&plan, q, -l, l, if crawl {0.85} else {1.75}, s.usage);
+                    counts[1]+=1;
+                }
+            }
+        }
+    }
+    println!("{seed} doors, runs, stairs {counts:?} in {:?}", start.elapsed());
+    assert!(counts.iter().all(|&n|n>0));
+}
+
+#[test] fn walk_7() {walk(7)
+}
+
+#[test] fn walk_18() {walk(18)
+}
+
+#[test] fn walk_91() {walk(91)
+}
+
+struct Field {
+    plan: Plan,
+    cells: std::collections::HashMap<glam::IVec2, Vec<usize>>
+}
+
+fn cell(p: Vec3) -> glam::IVec2 {
+    (vec2(p.x, p.z)/3.).floor().as_ivec2()
+}
+
+impl Field {
+    fn new(plan: Plan) -> Self {
+        let mut field = Self {plan, cells: Default::default()};
+        for (i, p) in field.plan.prims.iter().enumerate() {
+            let a = cell(p.lo-0.41);
+            let b = cell(p.hi+0.41);
+            for x in a.x..=b.x {
+                for y in a.y..=b.y {
+                    field.cells.entry(glam::ivec2(x, y)).or_default().push(i);
+                }
+            }
+        }
+        field
+    }
+
+    fn near(&self, p: Vec3) -> impl Iterator<Item = &Prim> {
+        self.cells.get(&cell(p)).into_iter().flatten().map(|&i|&self.plan.prims[i])
+    }
+}
+
+#[test]
+fn overlapping_plans_agree() {
+    for seed in [7, 18, 91] {
+        let (p, _) = Complex.spawn(seed);
+        let shared = Aabb::around(p, vec3(25., 12., 25.));
+        let build = |offset| {
+            let mut plan = Plan::default();
+            Complex.plan(seed, &Aabb::around(p + offset, Complex.span()), &mut plan);
+            plan.finish(&shared);
+            assert!(!plan.prims.is_empty());
+            plan.prims
+        };
+        let a = build(Vec3::X * 22.);
+        let b = build(Vec3::NEG_X * 22.);
+        assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            assert_eq!(bytemuck::bytes_of(x), bytemuck::bytes_of(y));
+        }
+    }
+}

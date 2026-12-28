@@ -7,7 +7,8 @@ fn word(k: u32, q: vec2f) -> f32 {
   if (q.y < -0.2 || q.y > 1.2 || q.x < -0.3 || q.x > 9.6) { return 1.0; } let adv = 0.78; let i0 = i32(floor(q.x / adv)); var d = 1.0;
   for (var i = max(i0 - 1, 0); i <= min(i0 + 1, 11); i++) { let ch = (WT[k * 3u + u32(i) / 4u] >> ((u32(i) % 4u) * 8u)) & 255u; if (ch == 0u) { continue; } let o = vec2f(q.x - f32(i) * adv, q.y);
     for (var s = 0u; s < 8u; s++) { let g = (GL[ch * 2u + s / 4u] >> ((s % 4u) * 8u)) & 255u; if (g == 0u) { continue; } let a = g >> 4u; let b = g & 15u; let pa = vec2f(f32(a % 3u) * 0.25, f32(a / 3u) * 0.25); let pb = vec2f(f32(b % 3u) * 0.25, f32(b / 3u) * 0.25); let ab = pb - pa; let t = clamp(dot(o - pa, ab) / dot(ab, ab), 0.0, 1.0); let e = abs(o - pa - ab * t); d = min(d, max(max(e.x, e.y), (e.x + e.y) * 0.75) - 0.068); }
-    d = max(d, 0.022 - abs(o.x - 0.25 - 0.02 * f32(ch % 3u))); } // the bridges that hold the stencil together
+    // the bridges that hold the stencil together
+    d = max(d, 0.022 - abs(o.x - 0.25 - 0.02 * f32(ch % 3u))); }
   return d;
 }
 fn dam(h: Hit) -> f32 { return f32((h.seed >> 4u) & 15u) / 14.0; }
@@ -61,7 +62,14 @@ fn scene_macro(p: vec3f, h: Hit) -> f32 {
     else if (room) { let fl = k < 0.5; c = select(p * 0.8, vec3f(p.x, 0.0, p.z) * select(1.7, 0.55, i == 0) + 3.0, fl); a = select(select(0.0, 0.010, i == 0), select(0.010, 0.022, i == 0), fl); if (a == 0.0) { break; } }
     else { c = p * 5.0 + f32(h.seed % 97u); a = select(0.010, 0.022, m == 12u); }
     let v = gn(c); d += a * select(v, abs(v) - 0.22, rock && k >= 0.01 && i > 1); }
-  if (rock && k >= 0.01) { return d * k; } return d; }
+  if (rock && k >= 0.01) {
+    // A blasted face has a limit to the depth of its broken skin.
+    // Ease into that limit so the surface stays continuous.
+    return k * d * inverseSqrt(1.0 + 52.0 * d * d);
+  }
+  if (rock) { return d * (1.0 - smoothstep(0.0, 0.01, k)); }
+  return d;
+}
 // everything that happened to a concrete surface
 struct Con { h: f32, spall: f32, bar: f32, honey: f32, hole: f32, crack: f32, id: f32, seam: f32, paint: f32, under: f32, iron: f32, run: f32 }
 fn concrete(p: vec3f, y: f32, top: f32, d: f32, painted: bool, boards: bool, all: bool) -> Con {
@@ -80,7 +88,8 @@ fn concrete(p: vec3f, y: f32, top: f32, d: f32, painted: bool, boards: bool, all
   let sp = bN_[9] + 0.05 * bN_[12] - 0.40 + 0.26 * d + 0.05 * smoothstep(top - 0.5, top, y); c.spall = smoothstep(0.0, 0.028, sp);
   if (c.spall > 0.0) { var dp = 0.006 + 0.007 * smoothstep(0.0, 0.15, sp) - 0.004 * smoothstep(0.45, 0.2, bC_[0].x) + 0.003 * bN_[11]; let bu = parts(u + 0.01 * bN_[0], 0.185, sd + 31.0); let bv = parts(v, 0.24, sd + 32.0); let br = min((0.5 - abs(bu.z - 0.5)) * 0.185, (0.5 - abs(bv.z - 0.5)) * 0.24 + 0.003); let q = clamp(br / 0.0065, 0.0, 1.0); c.bar = smoothstep(1.0, 0.75, q) * smoothstep(0.03, 0.07, sp); dp = mix(dp, 0.008 - 0.0065 * sqrt(1.0 - q * q * 0.98), c.bar); c.h = mix(c.h, -dp, c.spall); c.honey *= 1.0 - c.spall; }
   c.h += 0.0004 * bN_[2] + 0.0016 * bN_[11];
-  if (painted) { // coats of limewash and oil paint: thick, brittle, curling where they let go
+  // coats of limewash and oil paint: thick, brittle, curling where they let go
+  if (painted) {
     let damp = 0.26 * smoothstep(0.75 + 0.9 * bN_[13], 0.0, y) + 0.12 * smoothstep(top - 0.4, top, y) - 0.45 * bN_[13]; let e = bN_[10] + 0.30 * bN_[11] + 0.10 * bN_[14] + 0.27 - 0.36 * d - damp; c.paint = smoothstep(0.0, 0.006, e) * (1.0 - c.spall); c.under = smoothstep(-0.075, -0.068, e + 0.05 * bN_[12]) * (1.0 - c.spall);
     let curl = exp(-pow((e - 0.014) / 0.013, 2.0)) * smoothstep(-0.1, 0.4, bN_[15]); let ck = smoothstep(0.06, 0.0, bC_[1].y) * smoothstep(0.16, 0.0, e); c.h = mix(c.h, c.h * 0.6 + 0.0045 * c.honey, c.paint) + c.paint * (0.0009 + 0.0026 * curl - 0.0011 * ck) + c.under * 0.0005; c.under *= 1.0 - c.paint; c.honey *= 1.0 - 0.9 * c.paint; }
   return c;
@@ -92,8 +101,10 @@ fn gritk() -> f32 { return step(0.72, bC_[1].z) * smoothstep(0.34, 0.12, bC_[1].
 fn floorset(p: vec3f, h: Hit, b: u32) { fill(30u, b); pebbles(vec3f(p.x, 0.0, p.z) * 9.5 + 0.22 * vec3f(bN_[32], 0.0, -bN_[32]), p * 23.0, 2); }
 fn paintstyle(h: Hit) -> bool { let s = h.seed & 15u; return h.mat != 4u && s != 0u && s != 6u; }
 fn tile(u: f32, v: f32, w: f32, sd: f32) -> vec3f { let q = vec2f(u, v) / w; let i = floor(q); let f = q - i; let e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * w; let r = lh(i.x * 131.0 + i.y, sd + 3.0); return vec3f(e, r, fract(r * 61.7)); }
-fn grain(h: Hit) -> vec3f { let d = h.dim; var q = h.lp; if (d.x >= d.y && d.x >= d.z) { q = h.lp.xyz; } else if (d.y >= d.z) { q = h.lp.yxz; } else { q = h.lp.zyx; } return q; } // x runs with the grain
-fn instr(h: Hit) -> vec4f { // instrument front: height, dark hole, white dial, needle
+// x runs with the grain
+fn grain(h: Hit) -> vec3f { let d = h.dim; var q = h.lp; if (d.x >= d.y && d.x >= d.z) { q = h.lp.xyz; } else if (d.y >= d.z) { q = h.lp.yxz; } else { q = h.lp.zyx; } return q; }
+// instrument front: height, dark hole, white dial, needle
+fn instr(h: Hit) -> vec4f {
   if (h.lp.z < h.dim.z - 0.02) { return vec4f(0.0); } let r = h.seed; let big = r % 3u; let w = select(0.034, 0.17, big == 0u); let q = (h.lp.xy + h.dim.xy) / w; let i = floor(q); let f = (q - i - 0.5) * w; if (any(h.lp.xy + h.dim.xy - (i + 1.0) * w > vec2f(0.0)) || any(2.0 * h.dim.xy < (i + 1.0) * w)) { return vec4f(0.0); } let k = hashv(r, u32(i.x) * 31u + u32(i.y)); let d = length(f);
   if (big == 0u) { if (k < 0.45) { let a = (k * 2.2 - 0.5) * 2.2; let nd = abs(dot(f, vec2f(cos(a), -sin(a)))); let on = f32(dot(f, vec2f(sin(a), cos(a))) > -0.01); return vec4f(0.012 * smoothstep(0.066, 0.063, d) * smoothstep(0.052, 0.055, d) + 0.004 * smoothstep(0.066, 0.063, d), 0.0, smoothstep(0.053, 0.051, d), max(smoothstep(0.0014, 0.0008, nd) * on * step(d, 0.042), step(abs(d - 0.043), 0.004) * step(0.6, fract(atan2(f.y, f.x) * 4.5)))); } if (k < 0.75) { return vec4f(0.014 * smoothstep(0.026, 0.022, d), smoothstep(0.027, 0.024, d) * 0.8, 0.0, 0.0); } return vec4f(-0.012 * smoothstep(0.018, 0.016, d), smoothstep(0.018, 0.016, d), 0.0, 0.0); }
   if (k < 0.12) { return vec4f(0.0); } return vec4f(0.003 * smoothstep(0.0085, 0.0075, d) - 0.012 * smoothstep(0.0046, 0.004, d), smoothstep(0.0046, 0.004, d), 0.0, 0.0);
@@ -106,23 +117,56 @@ fn wall(p: vec3f, h: Hit, a: Pl) { bU_ = a.u; bV_ = a.v; bY_ = a.y; bS_ = floor(
 fn tiled(a: Pl, s: u32) -> bool { return s == 5u && a.y < 1.65 && a.face != 2u && a.face != 1u; }
 fn tileoff(h: Hit) -> f32 { return 1.0 - 0.02 - (0.35 + 0.6 * dam(h)) * smoothstep(0.12, 0.42, bN_[37] + 0.12 * smoothstep(0.5, 0.0, bY_)); }
 fn drill(p: vec3f, h: Hit, y: f32) -> f32 { let a = atan2(max(y - 1.0, 0.0), h.lp.x) * 1.6 + min(y, 1.0) * sign(h.lp.x); let b = parts(a, 0.55, f32(h.seed % 977u)); bBX_ = b.x; bV_ = h.lp.z; return abs(b.z - 0.5) * 0.55; }
-fn sound(h: Hit) -> f32 { let q = max(h.dim - abs(h.lp), vec3f(0.0)); var e = q.x + q.y + q.z - max(q.x, max(q.y, q.z)) - min(q.x, min(q.y, q.z)); if (abs(h.dim.x - h.dim.z) < 0.001) { e = q.y; } let size = max(h.dim.x, max(h.dim.y, h.dim.z)); return 0.34 * smoothstep(0.0, min(0.16, size * 0.5), e) + 0.12 * smoothstep(-h.dim.y, -h.dim.y + 0.35, h.lp.y) - 0.16; } // paint holds best in the open field
+// paint holds best in the open field
+fn sound(h: Hit) -> f32 { let q = max(h.dim - abs(h.lp), vec3f(0.0)); var e = q.x + q.y + q.z - max(q.x, max(q.y, q.z)) - min(q.x, min(q.y, q.z)); if (abs(h.dim.x - h.dim.z) < 0.001) { e = q.y; } let size = max(h.dim.x, max(h.dim.y, h.dim.z)); return 0.34 * smoothstep(0.0, min(0.16, size * 0.5), e) + 0.12 * smoothstep(-h.dim.y, -h.dim.y + 0.35, h.lp.y) - 0.16; }
 fn plate(h: Hit) -> f32 { return bN_[60] * 0.8 + 0.12 * bN_[61] + 0.10 * bN_[65] + 0.18 - 0.42 * dam(h) + sound(h) - 0.7 * smoothstep(0.34, 0.6, bN_[68]) * smoothstep(-0.1, 0.3, bN_[67]); }
 fn wood(h: Hit) { bG_ = grain(h); bAN_ = atan2(bG_.y, bG_.z); }
 fn rockcells(p: vec3f, gravel: bool) { let w = 0.10 * vec3f(bN_[45], -bN_[45], bN_[45]); pebbles(select(bG_ * vec3f(2.3, 2.0, 2.3) + w * 2.0, p * vec3f(8.5, 11.0, 7.0) + w * 1.5, gravel), select(bG_ * vec3f(7.0, 7.5, 7.0) + w * 4.0, p * 31.0 + w * 4.0, gravel), 2); }
 // broken stone lies where it was tipped; between, clay has come up through it, and the middle is trodden down
 fn tipped(h: Hit) -> f32 { return bN_[54] * 1.6 + 0.35 * bN_[45] + 0.12 - 0.35 * exp(-h.lp.x * h.lp.x * 6.0); }
 fn stones(t: f32) -> f32 { let a = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z); let b = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z); return 0.020 * a * smoothstep(0.02, 0.10 + 0.25 * fract(bC_[0].z * 17.0), bC_[0].y) * (0.4 + 0.6 * fract(bC_[0].z * 7.0)) + 0.0065 * b * smoothstep(0.02, 0.3, bC_[1].y) * (0.3 + 0.7 * fract(bC_[1].z * 7.0)); }
+// Bed joints follow the intrados. The crown is the datum for the two halves.
+fn courses(h: Hit, n: vec3f) -> vec3f {
+  let stone = h.mat == 25u;
+  let pitch = select(0.075, 0.285, stone);
+  let len = select(0.255, 0.52, stone);
+  let sp = h.dim.y - h.tag.x;
+  let r = (h.dim.x + h.tag.x) * 0.5;
+  let end = abs(h.lp.z) > h.dim.z - 0.012;
+  let arc = r * atan2(max(0.0, h.lp.y - sp) / max(h.tag.x, 0.01), abs(h.lp.x) / h.dim.x);
+  let v = select(min(h.lp.y, sp) + arc, h.lp.y, end);
+  let u = select(h.lp.z, h.lp.x, end);
+  let row = floor(v / pitch);
+  let shift = fract(row * 0.5) + select(0.0, 0.18 * lh(row, bS_), stone);
+  let t = vec2f(u / len + shift, v / pitch);
+  let joint = abs(fract(t + 0.5) - 0.5) * vec2f(len, pitch);
+  let k = lh(floor(t.x) + row * 73.0, bS_);
+  let bed = min(joint.x, joint.y) + 0.0025 * bN_[65] + 0.002 * bN_[62];
+  return vec3f(smoothstep(0.002, 0.009, bed), k, smoothstep(0.7, 0.98, n.y));
+}
 fn micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
   setup(p, h); let m = h.mat;
   if (m == 1u || m == 2u || m == 4u) { let a = place(h, n); let s = select(h.seed & 15u, 0u, m == 4u);
     if (a.face == 1u) { floorset(p, h, 35u); if (m == 4u) { return 0.0015 * bN_[33] + 0.0005 * bN_[34] + 0.004 * gritk() * smoothstep(0.0, 0.4, bN_[31]); } let w = siltw(); let d = dryw() * w; var b = 0.0012 * bN_[33] + 0.0004 * bN_[34]; if (s == 5u || s == 4u) { let t = tile(h.lp.x, h.lp.z, 0.146, 1.0); b += 0.0016 * smoothstep(0.0012, 0.003, t.x) + (t.y - 0.5) * 0.0014 - 0.010 * step(0.95, t.z); } return mix(b, 0.004 - 0.006 * mudk() * d - 0.0016 * smoothstep(0.05, 0.16, bC_[0].y) * d + 0.0004 * bN_[34], w) + 0.006 * gritk() * smoothstep(-0.1, 0.4, bN_[31]); }
     wall(p, h, a); if (tiled(a, s)) { fill(37u, 38u); let t = tile(a.u, a.y, 0.152, bS_); if (t.z < tileoff(h)) { return 0.009 + 0.0022 * smoothstep(0.0008, 0.0035, t.x) + (t.y - 0.5) * 0.0008; } return 0.0012 * sin(a.y * 420.0); }
     return concrete(p, a.y, a.top, dam(h), paintstyle(h), s != 6u, false).h; }
-  if (m == 3u || m == 23u) { bG_ = bed(p); var y = 1.0; var dr = 1.0; if (m == 3u) { y = rockh(p, h); dr = drill(p, h, y); } fill(45u, 52u); let gravel = y < 0.10 && n.y > 0.5; rockcells(p, gravel); if (gravel) { fill(54u, 55u); return 0.007 * bN_[51] + stones(tipped(h)); }
-    let r = 0.022 * (bC_[0].z - 0.5) * smoothstep(0.0, 0.10, bC_[0].y) + 0.009 * (bC_[1].z - 0.5) * smoothstep(0.0, 0.07, bC_[1].y) - 0.004 * smoothstep(0.03, 0.0, bC_[0].y) + 0.010 * (abs(bN_[45]) - 0.2) + 0.008 * (0.35 - abs(bN_[46])) + 0.006 * (abs(bN_[47]) - 0.2) + 0.0030 * abs(bN_[48]) + 0.0008 * bN_[49]; if (m == 23u) { return r; } return r - smoothstep(0.05, 0.25, bN_[50] - 0.05) * 0.011 * sqrt(max(1.0 - pow(dr / 0.019, 2.0), 0.0)); }
+  if (m == 3u || m == 23u) { bG_ = bed(p); var y = 1.0; var dr = 1.0; if (m == 3u) { y = rockh(p, h); dr = drill(p, h, y); } fill(45u, 52u); let gravel = y < 0.10 && n.y > 0.5; rockcells(p, gravel); if (gravel) { fill(54u, 55u); let scatter = smoothstep(-0.38, 0.24, bN_[54] + 0.47 * bN_[51]);
+      return 0.006 * bN_[51] + (0.31 + 0.61 * scatter) * stones(tipped(h)); }
+    let r = 0.022 * (bC_[0].z - 0.5) * smoothstep(0.0, 0.10, bC_[0].y) + 0.009 * (bC_[1].z - 0.5) * smoothstep(0.0, 0.07, bC_[1].y) - 0.004 * smoothstep(0.03, 0.0, bC_[0].y) + 0.010 * (abs(bN_[45]) - 0.2) + 0.008 * (0.35 - abs(bN_[46])) + 0.006 * (abs(bN_[47]) - 0.2) + 0.0030 * abs(bN_[48]) + 0.0008 * bN_[49]; if (m == 23u) { return r; }
+    // Short cuts left by the point between the half-round drill holes.
+    let stroke = h.lp.z + 0.63 * y + 0.023 * bN_[45];
+    let mark = abs(fract(stroke * 15.0) - 0.5);
+    let pick = smoothstep(0.11, 0.015, mark) * smoothstep(0.09, 0.38, bN_[46]);
+    let bore = sqrt(max(1.0 - pow(dr / 0.019, 2.0), 0.0));
+    return r - 0.003 * pick - smoothstep(0.05, 0.25, bN_[50] - 0.05) * 0.009 * bore;
+  }
   if (m == 9u || m == 10u || m == 16u || m == 19u || m == 20u) { return 0.0; }
   if (m == 7u) { wood(h); fill(69u, 74u); let pl = parts(bG_.y + bG_.z, 0.13, bS_); let big = f32(min(h.dim.x, h.dim.z) > 0.055 && h.dim.y > 0.4); let shake = smoothstep(0.05, 0.0, abs(bN_[72])) * smoothstep(-0.1, 0.25, bN_[73]); let wide = f32(min(h.dim.x, h.dim.z) > 0.15 || h.dim.y > 0.15); return big * (0.004 * bN_[71] - 0.010 * shake) + 0.0011 * bN_[69] - 0.0016 * smoothstep(0.30, 0.55, bN_[70]) - 0.006 * wide * smoothstep(0.003, 0.0008, pl.y); }
+  if (m == 24u || m == 25u) {
+    fill(60u, 69u);
+    let b = courses(h, n);
+    return mix(b.x * (0.005 + 0.003 * b.y) + 0.0014 * bN_[65], 0.002 * bN_[62], b.z);
+  }
   if (m == 17u) { let r = parts(h.lp.y, 0.071, 3.0); let b = parts(h.lp.x + h.lp.z + fract(r.x * 0.5) * 0.25, 0.25, r.x); fill(65u, 66u); return smoothstep(0.002, 0.009, min(r.y, b.y) - 0.002 + 0.003 * bN_[65]) * (0.008 + 0.005 * lh(r.x, b.x)) + 0.001 * bN_[65]; }
   if (m == 21u) { return instr(h).x; } if (m == 18u) { return 0.0; } if (m == 8u) { return 0.0; }
   fill(60u, 69u); if (m == 11u || m == 12u) { bC_[0] = cells(p * 44.0); }
@@ -137,7 +181,8 @@ fn micro(p: vec3f, n: vec3f, h: Hit) -> f32 {
 }
 fn wash(m: vec3f, c: vec3f, k: f32) -> vec3f { return mix(m, srgb(c), sat(k)); }
 fn rustc(a: f32, f: f32) -> vec3f { return mix(srgb(vec3f(0.235, 0.165, 0.13)), srgb(vec3f(0.405, 0.28, 0.19)), smoothstep(-0.12, 0.42, a)) * (0.85 + 0.35 * f); }
-fn mapcolour(p: vec2f) -> vec3f { // the floor of the command room: a coast no atlas knows
+// the floor of the command room: a coast no atlas knows
+fn mapcolour(p: vec2f) -> vec3f {
   let z = bN_[40] + 0.03 * p.x; let sea = z < 0.0; var a = select(mix(srgb(vec3f(0.66, 0.63, 0.50)), srgb(vec3f(0.55, 0.48, 0.38)), smoothstep(0.05, 0.4, z)), srgb(vec3f(0.43, 0.48, 0.475)), sea); let g = max(length(vec2f(bN_[41] - bN_[40], bN_[42] - bN_[40])) * 42.0, 0.02);
   let ln = abs(fract(z / 0.055 + 0.5) - 0.5) * 0.055 / g; a = mix(a, a * 0.5, smoothstep(0.006, 0.003, ln) * select(0.75, 0.25, sea)); a = mix(a, vec3f(0.03), smoothstep(0.012, 0.007, abs(z) / g)); a = mix(a, srgb(vec3f(0.36, 0.20, 0.17)), smoothstep(0.012, 0.006, abs(bN_[43])) * f32(!sea)); let gr = abs(fract(p + 0.5) - 0.5); return mix(a, vec3f(0.05), 0.5 * smoothstep(0.005, 0.003, min(gr.x, gr.y))); }
 fn dusty(a: vec3f, n: vec3f, k: f32) -> vec3f { return wash(a, vec3f(0.44, 0.40, 0.33), smoothstep(0.45, 0.92, n.y) * k); }
@@ -174,6 +219,15 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     case 12u: { return wetten(mat0(srgb(vec3f(0.41, 0.37, 0.305)) * (0.8 + 0.6 * bN_[60] + 0.12 * bN_[64]) * cav, 0.94), 0.5 * smoothstep(0.0, 0.3, bN_[67])); }
     case 13u: { let s = h.seed; var a = srgb(vec3f(0.50, 0.465, 0.39)); if (s == 1u) { a = mix(srgb(vec3f(0.68, 0.66, 0.60)), srgb(vec3f(0.36, 0.40, 0.45)), 0.7 * step(0.72, fract(h.lp.x * 22.0))); } if (s == 2u) { a = wash(srgb(vec3f(0.33, 0.335, 0.32)) * (0.85 + 0.3 * bN_[64]), vec3f(0.58, 0.56, 0.49), smoothstep(0.036, 0.033, abs(abs(h.lp.z - h.dim.z * 0.72) - 0.06))); } if (s == 3u) { a = srgb(vec3f(0.72, 0.70, 0.64)); } if (s < 4u) { return mat0(wash(a, vec3f(0.55, 0.51, 0.43), 0.35 * smoothstep(0.0, 0.4, bN_[67])), 0.95); } a = mix(a, a * 0.45 * vec3f(1.0, 0.93, 0.8), smoothstep(-0.05, 0.25, bN_[67])); return mat0(wash(a, vec3f(0.23, 0.24, 0.20), smoothstep(0.12, 0.3, bN_[60]) * 0.7), 0.96); }
     case 16u: { let d = smoothstep(-0.2, 0.4, bN_[60] + 0.5 * ng.y); return mat0(wash(vec3f(0.035, 0.042, 0.036), vec3f(0.42, 0.39, 0.33), d * 0.6), mix(0.08, 0.6, d)); }
+    case 24u, 25u: {
+      let b = courses(h, ng);
+      let block = mix(vec3f(0.31, 0.185, 0.12), vec3f(0.53, 0.33, 0.235), b.y);
+      let stone = vec3f(0.47, 0.45, 0.41) * (0.84 + 0.28 * b.y);
+      let wallc = mix(vec3f(0.49, 0.46, 0.41), select(block, stone, m == 25u), b.x);
+      let tide = smoothstep(0.44, 0.02, h.lp.y - 0.1 * bN_[67]);
+      let tone = mix(wallc, vec3f(0.39, 0.36, 0.32), b.z);
+      return wetten(mat0(srgb(tone) * cav * (0.92 + 0.21 * bN_[60] + 0.15 * bN_[65]), 0.88), 0.46 * tide);
+    }
     case 17u: { let r = parts(h.lp.y, 0.071, 3.0); let b = parts(h.lp.x + h.lp.z + fract(r.x * 0.5) * 0.25, 0.25, r.x); let k = smoothstep(0.003, 0.008, min(r.y, b.y) + 0.002 * bN_[65]); return mat0(mix(srgb(vec3f(0.52, 0.49, 0.44)), mix(srgb(vec3f(0.44, 0.26, 0.20)), srgb(vec3f(0.34, 0.215, 0.18)), lh(r.x, b.x)) * (0.85 + 0.4 * bN_[65]), k) * cav, 0.9); }
     case 18u: { var o = mat0(srgb(vec3f(0.60, 0.565, 0.49)) * (0.85 + 0.3 * bN_[65]), 0.45); o.wet = 0.5; o.sss = 0.4; return o; }
     case 19u: { let t = smoothstep(-0.1, 0.3, bN_[60]); var o = mat0(mix(srgb(vec3f(0.52, 0.40, 0.23)), srgb(vec3f(0.25, 0.33, 0.27)), t), mix(0.38, 0.85, t)); o.metal = 1.0 - t; return o; }
@@ -182,4 +236,5 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     default: { return mat0(wash(srgb(vec3f(0.50, 0.465, 0.405)) * (0.85 + 0.5 * bN_[60]), vec3f(0.55, 0.535, 0.50), smoothstep(0.02, 0.05, bN_[67])) * cav, 0.95); }
   }
 }
-const REACH_: f32 = 0.30; // how far the broad relief may set a surface back outside the box of its solid
+// Bound the broken face, including the return at the foot.
+const REACH_: f32 = 0.15;
