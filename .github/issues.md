@@ -79,6 +79,12 @@ Thin leftovers of a sheet with nothing behind them.
 ## Dark specks on far rock, ragged rims at streams [caves, picture]
 Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
 
+## Square black holes in ice walls [ice, picture, look first]
+Seen in BB at 98.19,10.07,-142.28 0.587 0.334: whole blocks of a wall are missing, with one piece still waiting. Either a block was thought empty by the generator (gen.wgsl `bricks`, `voxels`: a distance that promises too much there) or a finer piece was never asked for.
+
+## Rock plates on the walls of glacier caves [ice, realism, look first]
+Seen in BB at 103.55,5.33,-128.12 0.416 -0.141. A trench dug for a stream wears the stones of its bed all the way up. What rock lies at a place must follow from the place, not from what dug the hollow. Being worked on (branch `ice2`).
+
 ## Boards of a walkway load as coarse pixels [caves, picture]
 
 ## Single pictures differ in brightness by 6 to 13 % [picture]
