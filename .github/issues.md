@@ -224,6 +224,9 @@ True kinds only, each where its food, damp and dark allow it, few and easily mis
 - Old bones: heaps on the cone below a pit where animals fell in for thousands of years, bones brown and half in the clay, some washed together at a bend, some under flowstone or grown fast in it. Rarely an animal that no longer lives: a cave bear's hollow where it slept through winters, claw marks on the wall, a peccary skull. In deep caves without openings: none.
 - One system for everything alive in the whole game, see docs/LIFE.md.
 
+## Bat swarms as an event [caves, sound, feature]
+At dusk a colony streams out through its opening and past whoever stands on its way; a lamp held on a roost, noise or touching sets it off too. They follow the passages, brush past and attack nobody. Signs come first: stains, droppings, a hum. Winter sleepers pay for being woken. Rules in docs/LIFE.md, 8.
+
 ## True trees [open levels, realism, feature]
 Grown by rule from seed, kind, age, light and wind: trunk, bark, branches, roots over rock at the lip of a sinkhole, fallen trunks and branches on the cone below. The same generator as for ferns and moss; far trees merge into fewer, larger splats. First ones at sinkholes, then the forest and the jungle behind the shore.
 
