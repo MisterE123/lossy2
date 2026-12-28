@@ -176,6 +176,9 @@ Fits the game as few others: dark, close, a lamp on the head, hands that look fo
 - What helps: full detail only where the eye looks; what is outside the lamp's cone is black and nearly free; both eyes share pieces, shadows, water and most of what the exact search found.
 - A first trial needs no headset: draw two eyes, sharp only in the middle, and read the milliseconds.
 - Then OpenXR beside wgpu (Vulkan), the body following head and hands, a way to move that does not make one sick, menu and text in the room.
+- First target: Quest 3 through SteamVR, by OpenXR. Panels of 2064 x 2208 for each eye, 72 pictures a second at the least: 13.9 ms, or 27.8 ms with every second one made up. It does not follow the eyes, so the sharp part stays fixed in the middle, and its lenses are clear to the edge, so the fall in detail must be gentle. Compressing and sending the picture also costs time.
+- Measure at about 1450 x 1550 for each eye first (4.5 million pixels together), sharp middle, coarser rim.
+- Its screens are LCD: black is a dark grey. Darkness in the cave has to be judged in the headset, not on the monitor.
 - Order: speed first, then the body, then this.
 
 ## Rock can be climbed without an end [movement]
