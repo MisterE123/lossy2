@@ -1,8 +1,12 @@
 // Water in the air and on rock: the way of one jet, where it meets the water that stands there now, and what moves of it. One law for all who ask: caverns_fall.rs finds the way through the rock with it, the plan cuts it at the surface as high as it is today (Plan::meet), and the picture (fallw, filmw and strikew in caverns.src.wgsl) flies by the same numbers.
 use crate::plan::Alive; use glam::*; use std::f32::consts::PI;
 pub const G: f32 = 9.81;
-/// water at the moment it leaves: where (on the floor of its opening), which way (level) and how fast (m/s), litres a second, half the width it has there; `drops`: it comes out of a roof and touches nothing
-#[derive(Clone, Copy, Debug)] pub struct Jet { pub p: Vec3, pub dir: Vec3, pub v: f32, pub q: f32, pub w: f32, pub drops: bool, pub seed: u32 }
+/// water at the moment it leaves: where (on the floor of its opening), which way (level) and how fast (m/s), litres a second, half the width it has there; `drops`: it comes out of a roof and touches nothing. `under`: water that stands higher than this it cannot fall into: at an edge that is the stream it comes from
+#[derive(Clone, Copy, Debug)] pub struct Jet { pub p: Vec3, pub dir: Vec3, pub v: f32, pub q: f32, pub w: f32, pub drops: bool, pub seed: u32, pub under: f32 }
+impl Jet {
+    /// the highest a water may stand that it still falls into, for it has to come down through the surface from above
+    pub fn below(&self) -> f32 { self.under.min(self.p.y) }
+}
 /// one piece of its way: free, or on the rock (then `n` is the way out of it). Its velocity at `a`, how long it takes (free water only), half its width at `a` and at `b` (free: as it would be if it did not spread), how far it has come at `a`
 #[derive(Clone, Copy, Debug)] pub struct Leg { pub film: bool, pub a: Vec3, pub b: Vec3, pub n: Vec3, pub v: Vec3, pub t: f32, pub w: [f32; 2], pub s: f32 }
 /// free water that strikes rock: where, the way out of it, how hard, how wide; `leg`: at the end of which piece
@@ -28,13 +32,13 @@ impl Leg {
     fn cut(&self, u: f32) -> Leg { let b = self.at(u).0; Leg { b, t: self.t * u, w: [self.w[0], self.w[0] + (self.w[1] - self.w[0]) * u], ..*self } }
 }
 impl Course {
-    /// The same way as far as the water: `level` says how high open water stands over a place that lies under its surface. It ends where it goes through that height, as fast and as wide as it is there. A stream that goes over an edge begins under its own water, which does not count; what never comes out into the air is not seen
-    pub fn meet(&self, q: f32, level: &dyn Fn(Vec3) -> Option<f32>) -> Course {
-        let mut out = false; for (k, l) in self.legs.iter().enumerate() { let n = (l.long() / 0.03).ceil().max(1.0) as i32; for i in 0..=n { let u = i as f32 / n as f32; let Some(top) = level(l.at(u).0) else { out = true; continue }; if !out { continue; }
+    /// The same way as far as the water: `level` says how high open water stands over a place that lies under its surface. It ends where it goes down through that height, as fast and as wide as it is there. What stands higher than where it begins it cannot fall into (Jet::below): on its way that is the stream it comes from, or a pool beside it; but if the place where it would land lies under such water, nothing of it is seen
+    pub fn meet(&self, j: &Jet, level: &dyn Fn(Vec3) -> Option<f32>) -> Course {
+        let q = j.q; for (k, l) in self.legs.iter().enumerate() { let n = (l.long() / 0.03).ceil().max(1.0) as i32; for i in 0..=n { let u = i as f32 / n as f32; let Some(top) = level(l.at(u).0).filter(|t| *t <= j.below()) else { continue };
             /* it may have come under that height a little earlier, where the water is not known in so fine a grain: the place is where it went through it for the last time */ let (mut k, mut u) = (k, u); loop { let l = &self.legs[k]; let m = (l.long() / 0.03).ceil().max(1.0) as i32; let mut j = (u * m as f32).floor() as i32; while j >= 0 && l.at(j as f32 / m as f32).0.y <= top { j -= 1; }
                 if j >= 0 { let (mut a, mut b) = (j as f32 / m as f32, ((j + 1) as f32 / m as f32).min(1.0)); for _ in 0..14 { let c = (a + b) * 0.5; if l.at(c).0.y > top { a = c; } else { b = c; } } let mut o = self.clone(); let (p, v) = l.at(b); o.legs.truncate(k + 1); o.legs[k] = l.cut(b); o.hits.retain(|h| h.leg < k); o.end = p; o.v = v.length(); o.w = l.wide(b, q); o.wet = true; return o; }
                 if k == 0 { return self.drowned(); } k -= 1; u = 1.0; } } }
-        if out { Course { wet: false, ..self.clone() } } else { self.drowned() } }
+        if level(self.end).is_some() { self.drowned() } else { Course { wet: false, ..self.clone() } } }
     fn drowned(&self) -> Course { Course { legs: vec![], hits: vec![], end: self.legs.first().map_or(self.end, |l| l.a), v: 0.0, w: self.w, wet: true } }
 }
 impl Fall {
@@ -45,7 +49,7 @@ impl Fall {
     pub fn passes(&self, p: Vec3) -> bool { self.way.legs.iter().filter(|l| !l.film && p.y < l.a.y.max(l.b.y) + 0.5 && p.y > l.b.y - 0.3).any(|l| { let n = (l.long() / 0.15).ceil().max(1.0) as i32; (0..=n).any(|i| { let q = l.at(i as f32 / n as f32).0; (q.y - p.y).abs() < 0.5 && vec2(q.x - p.x, q.z - p.z).length() < l.w[0] + 0.35 }) }) }
     /// What moves of it, down to the water as it stands: a piece of water for each piece of the way, one for each strike, one for the place where it goes into the water. Always as many of them, in the same order; what is not there now has kind 9
     pub fn shown(&self, level: &dyn Fn(Vec3) -> Option<f32>) -> Vec<Alive> {
-        let (j, full) = (&self.jet, &self.way); let c = full.meet(j.q, level); let id = j.seed % 4096; let part = |n: f32| (n * self.part).max(4.0) as u32; let hidden = Alive { pos: j.p, kind: 9, size: Vec3::splat(0.01), count: 1, color: Vec3::ZERO, seed: id, par: Vec4::ZERO }; let mut o = vec![];
+        let (j, full) = (&self.jet, &self.way); let c = full.meet(j, level); let id = j.seed % 4096; let part = |n: f32| (n * self.part).max(4.0) as u32; let hidden = Alive { pos: j.p, kind: 9, size: Vec3::splat(0.01), count: 1, color: Vec3::ZERO, seed: id, par: Vec4::ZERO }; let mut o = vec![];
         for k in 0..full.legs.len() { let Some(l) = c.legs.get(k) else { o.push(hidden); continue }; let d = l.b - l.a; o.push(if l.film { let r = d.length() + l.w[0].max(l.w[1]) + 0.1; let area = d.length() * (l.w[0] + l.w[1] + 0.03); let many = part((area * (900.0 + 700.0 * j.q.min(2.0)) + 4.0).min(160.0)); if d.length() < 0.004 { hidden } else { Alive { pos: l.a, kind: 5, size: vec3(r, l.w[1], r), count: many, color: l.n * l.v.length().max(0.08), seed: id | ((l.s.max(0.0) * 100.0) as u32).min(0xfffff) << 12, par: d.extend(l.w[0]) } } }
             else { let n = ropes(j.q, l.w[0]); let out = vec2(l.v.x, l.v.z).length(); let dir = if out > 1e-4 { vec3(l.v.x, 0.0, l.v.z) / out } else { j.dir }; let many = part((n * l.t * 210.0 * (0.7 + 0.3 * j.q.min(3.0)) + 40.0).min(2200.0)); if l.t < 0.01 { hidden } else { Alive { pos: l.a, kind: 0, size: vec3(vec2(d.x, d.z).length().max(d.y.abs()) + l.w[0] + 0.3, (l.a.y - c.end.y).max(0.05), 0.0), count: many, color: vec3(out, -l.v.y, unbroken(j.q, l.v.length(), n)), seed: id, par: vec4(l.w[0], l.t, dir.x.atan2(dir.z), j.q) } } }); }
         let splash = |p: Vec3, n: Vec3, v: f32, w: f32, wet: bool| { let k = j.q.sqrt() * v; let many = part(if wet { 70.0 + 120.0 * k } else { 16.0 + 60.0 * k }.min(480.0)); Alive { pos: p, kind: 4, size: Vec3::splat(1.8), count: many, color: vec3(if wet { 1.0 } else { 0.0 }, n.x, n.z), seed: id, par: vec4(w, v, j.dir.x.atan2(j.dir.z), j.q) } };
@@ -53,9 +57,9 @@ impl Fall {
 }
 #[cfg(test)] mod tests { use super::*; use crate::plan::{Aabb, Plan, Water, wet_cell, HIGH, DROWNED};
     fn leg(a: Vec3, v: Vec3, t: f32) -> Leg { let l = Leg { film: false, a, b: a, n: Vec3::Y, v, t, w: [0.05; 2], s: 0.0 }; Leg { b: l.at(1.0).0, ..l } }
-    fn fall(l: Vec<Leg>) -> Fall { let e = l.last().unwrap().b; Fall { jet: Jet { p: l[0].a, dir: Vec3::X, v: 1.0, q: 0.8, w: 0.05, drops: false, seed: 5 }, way: Course { legs: l, hits: vec![], end: e, v: 0.0, w: 0.05, wet: true }, part: 1.0 } }
+    fn fall(l: Vec<Leg>) -> Fall { let e = l.last().unwrap().b; Fall { jet: Jet { p: l[0].a, dir: Vec3::X, v: 1.0, q: 0.8, w: 0.05, drops: false, seed: 5, under: f32::MAX }, way: Course { legs: l, hits: vec![], end: e, v: 0.0, w: 0.05, wet: true }, part: 1.0 } }
     /// a jet that leaps up first lands where and when it must, as fast as the height it fell gives it
-    #[test] fn flies_by_one_law() { let f = fall(vec![leg(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.5, 0.0), 0.8)]); let c = f.way.meet(0.8, &|p| (p.y < 0.0).then_some(0.0)); let t = (1.5 + (1.5f32 * 1.5 + 2.0 * G).sqrt()) / G; assert!(c.wet && c.end.y.abs() < 1e-3 && (c.end.x - t).abs() < 1e-3 && (c.v - (3.25 + 2.0 * G).sqrt()).abs() < 1e-2, "{c:?}"); assert!((c.legs[0].t - t).abs() < 1e-3); }
+    #[test] fn flies_by_one_law() { let f = fall(vec![leg(vec3(0.0, 1.0, 0.0), vec3(1.0, 1.5, 0.0), 0.8)]); let c = f.way.meet(&f.jet, &|p| (p.y < 0.0).then_some(0.0)); let t = (1.5 + (1.5f32 * 1.5 + 2.0 * G).sqrt()) / G; assert!(c.wet && c.end.y.abs() < 1e-3 && (c.end.x - t).abs() < 1e-3 && (c.v - (3.25 + 2.0 * G).sqrt()).abs() < 1e-2, "{c:?}"); assert!((c.legs[0].t - t).abs() < 1e-3); }
     /// The flood: only where its sheet really lies it takes the foot of a fall, and the same however it rose. Its splash goes sideways as well as up, and comes down more slowly
     #[test] fn ends_at_the_flood() { let f = fall(vec![leg(vec3(0.0, 2.0, 0.6), vec3(1.0, 0.0, 0.0), 0.66)]); let dry = fall(vec![leg(vec3(0.0, 2.0, 5.1), vec3(1.0, 0.0, 0.0), 0.66)]); let mut o = Plan { falls: vec![f, dry], ..Default::default() };
         let w = |level: f32, m: u32, z: f32| Water { lo: vec3(-1.0, level - 2.0, -1.0), hi: vec3(3.0, level + 0.02, z), level, murk: 0.2, tint: Vec3::ONE, flow: 0.0, mask: [0, 0, 0, m] }; o.waters.push(Water { flow: 0.5, ..w(0.0, 0, 7.0) }); /* the second half of the everyday water is never under the flood */ let n = (16usize, 12usize); o.mark(w(0.0, HIGH, 2.0), n.0, n.1, &vec![wet_cell(0.0, 1.5, true, 0.0, true); n.0 * n.1]); let _ = DROWNED;
