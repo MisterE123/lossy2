@@ -7,6 +7,11 @@ use crate::sdf::gn;
     pub layers: u32 }
 /// what lies over one cell at one height
 #[derive(Clone, Copy, Default)] struct Bit { w: f32, y: f32, run: f32, cold: f32 }
+impl Mist { /// between which heights there is mist within sight of the eye, the flood having risen so far: the light pass lays its steps there (`airy` in shade.wgsl). One answer for the whole picture: asked for each line of sight, it jumped from cell to cell
+    pub fn band(&self, eye: Vec3, rise: f32) -> Option<(f32, f32)> { let (nx, nz) = (self.nx as i32, self.nz as i32); let c = |v: f32, n: i32| (v.floor() as i32).clamp(0, n); let (x0, x1, z0, z1) = (c(eye.x - self.lo.x - SIGHT, nx), c(eye.x - self.lo.x + SIGHT, nx), c(eye.z - self.lo.z - SIGHT, nz), c(eye.z - self.lo.z + SIGHT, nz)); let mut o: Option<(f32, f32)> = None;
+        for l in 0..self.layers as i32 { for z in z0..z1 { for e in &self.cells[(x0 + nx * (z + nz * l)) as usize..(x1.max(x0) + nx * (z + nz * l)) as usize] { if *e == 0 { continue; } let y = self.lo.y + rise + (e & 0x3fff) as f32 * 0.005; let (a, b) = (y - 0.9, y + ((e >> 20 & 15) as f32 * 0.2 + 0.2) * (1.0 + 0.35 * rise) * 2.1); if a > eye.y + SIGHT || b < eye.y - SIGHT { continue; } o = Some(o.map_or((a, b), |q| (q.0.min(a), q.1.max(b)))); } } } o } }
+/// farther than this no mist is looked for (m; 26 in shade.wgsl)
+const SIGHT: f32 = 27.0;
 const FAR: i32 = 3;
 fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 /// a development tool: MIST=0 none at all, up to 1: everywhere over water so much
