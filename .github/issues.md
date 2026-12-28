@@ -170,6 +170,14 @@ Comes after the local network and uses the same messages. Nobody runs, pays for 
 - Where neither works (some mobile and shared connections), say plainly why, and point to the other two ways: open a port by hand, or a private network of one's own between the two computers, over which the game for one local network runs as it is.
 - Late or lost messages: each moves without waiting; the other is drawn a little behind and smoothly; the host decides about doors, boats and floods.
 
+## A build for the Mac [engine, feature]
+Looked at 28 Dec 2026: nothing in the code forbids it, nothing was tried. Not before the content.
+- wgpu is built here for Vulkan and DirectX 12 only: add Metal. Every card feature is asked for only where the card has it.
+- Sound goes out on Windows only (cpal is a Windows dependency, src/sound.rs, src/sound/hear.rs); src/casts.rs has Windows parts.
+- One buffer of 1.3 GB for the splats, about 2.6 GB in all: a Mac with 16 GB or more of shared memory.
+- First step: a job at GitHub that only builds on macOS and runs the tests that need no card. Then somebody with a Mac has to look: pictures, driver traps, milliseconds.
+- Giving it away: macOS blocks programs that are not signed by Apple's paid programme; without that the player must allow it by hand.
+
 ## A headset on the PC [vr, engine, speed, feature]
 Fits the game as few others: dark, close, a lamp on the head, hands that look for holds. Not possible at today's speed.
 - Today one picture of about 0.5 to 1.4 million pixels takes 15 to 40 ms in dense places. A headset wants two pictures, together some 5 to 9 million, in 11 ms, or in 22 ms with every second one made up by the headset.
