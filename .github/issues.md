@@ -81,6 +81,9 @@ Thin leftovers of a sheet with nothing behind them.
 ## Dark specks on far rock, ragged rims at streams [caves, picture]
 Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
 
+## Flowstone in marble looks sprayed on [caves, realism, look first]
+Seen in BB at 546.82,50.87,-104.11 1.860 0.311. One orange arch covers wall and roof and ends along a smooth curve; shaft, cone and stalactites beside each other have colours that do not belong together; the bands of the marble are too even. A sheet of calcite is painted as an ellipsoid round a group of dripstone (caverns_dress.rs `skin`, `coat`). It must lie where water ran, below its source, and take its colour from that water. Being worked on (branch `film`).
+
 ## Square black holes in ice walls [ice, picture, look first]
 Seen in BB at 98.19,10.07,-142.28 0.587 0.334: whole blocks of a wall are missing, with one piece still waiting. Either a block was thought empty by the generator (gen.wgsl `bricks`, `voxels`: a distance that promises too much there) or a finer piece was never asked for.
 
