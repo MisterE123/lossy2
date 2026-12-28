@@ -3,26 +3,12 @@ use wgpu::util::DeviceExt;
 pub static LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub struct Gpu { pub dev: wgpu::Device, pub queue: wgpu::Queue, pub name: String, /// the programs in the card's own language, kept beside the game: to translate them takes the driver most of a minute, and its own store is shared with all other games and may be full
     pub kept: Option<(wgpu::PipelineCache, std::path::PathBuf, std::sync::atomic::AtomicUsize)> }
-/// Which program this is: its own bytes. A store of finished shaders belongs to one build and to no other
-fn build() -> Option<String> { let d = std::fs::read(std::env::current_exe().ok()?).ok()?; let mut h = 0xcbf29ce484222325u64; for w in d.chunks(8) { let mut b = [0u8; 8]; b[..w.len()].copy_from_slice(w); h = (h ^ u64::from_le_bytes(b)).wrapping_mul(0x100000001b3).rotate_left(23); } Some(format!("{h:016x}")) }
-/// Where this build keeps its finished shaders. The stores of the two builds used last before it stay as well, older ones go: nothing in them would ever be read again
-fn store(dir: &std::path::Path, key: &str, build: &str) -> std::path::PathBuf {
-    let own = dir.join(format!("{key}_{build}.shaders"));
-    let mut old: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| *p != own && p.extension().is_some_and(|x| x == "shaders") && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(key))).filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p))).collect();
-    old.sort(); old.reverse(); for (_, p) in old.into_iter().skip(2) { let _ = std::fs::remove_file(p); } own
-}
-#[test] fn every_build_has_its_own_store() {
-    let d = std::env::temp_dir().join(format!("lossy2-store-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap();
-    for (i, n) in ["card.shaders", "card_a.shaders", "card_b.shaders", "card_c.shaders", "other_x.shaders", "card_a.rgba"].iter().enumerate() { let f = std::fs::File::create(d.join(n)).unwrap(); f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000 + i as u64)).unwrap(); }
-    assert_eq!(store(&d, "card", "a"), d.join("card_a.shaders")); let mut v: Vec<String> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect(); v.sort();
-    assert_eq!(v, ["card_a.rgba", "card_a.shaders", "card_b.shaders", "card_c.shaders", "other_x.shaders"]); std::fs::remove_dir_all(&d).unwrap();
-}
 impl Gpu {
     pub fn new(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> (Self, wgpu::Adapter) {
         let ad = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, compatible_surface: surface, force_fallback_adapter: /* pictures on the processor, slowly, while the card is wanted for something else */ std::env::var("SOFT").is_ok(), ..Default::default() })).expect("no graphics adapter");
         let l = ad.limits(); let (dev, queue) = pollster::block_on(ad.request_device(&wgpu::DeviceDescriptor { label: Some("lossy2"), required_features: ad.features() & (wgpu::Features::PIPELINE_CACHE | wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::SUBGROUP | wgpu::Features::SUBGROUP_VERTEX | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES), required_limits: l, ..Default::default() })).expect("no device");
         dev.set_device_lost_callback(|r, m| { if !matches!(r, wgpu::DeviceLostReason::Destroyed) { let t = format!("The graphics card stopped answering ({r:?}): {m}"); eprintln!("{t}"); let _ = std::fs::write("Lossy 2 error.txt", &t); LOST.store(true, std::sync::atomic::Ordering::SeqCst); } });
-        TOGETHER.store(dev.features().contains(wgpu::Features::SUBGROUP | wgpu::Features::SUBGROUP_VERTEX) && std::env::var("NOSUB").is_err(), std::sync::atomic::Ordering::SeqCst); let kept = dev.features().contains(wgpu::Features::PIPELINE_CACHE).then(|| { let key = wgpu::util::pipeline_cache_key(&ad.get_info())?; let dir = std::env::current_exe().ok()?.parent()?.join("coverings"); let file = store(&dir, &key, &build()?); let data = std::fs::read(&file).ok(); let had = data.as_ref().map_or(0, |d| d.len());
+        TOGETHER.store(dev.features().contains(wgpu::Features::SUBGROUP | wgpu::Features::SUBGROUP_VERTEX) && std::env::var("NOSUB").is_err(), std::sync::atomic::Ordering::SeqCst); let kept = dev.features().contains(wgpu::Features::PIPELINE_CACHE).then(|| { let key = wgpu::util::pipeline_cache_key(&ad.get_info())?; let dir = std::env::current_exe().ok()?.parent()?.join("coverings"); let file = dir.join(format!("{key}.shaders")); /* what older builds left in it only grows: from time to time it begins anew */ let data = std::fs::read(&file).ok().filter(|d| d.len() < 160 << 20); let had = data.as_ref().map_or(0, |d| d.len());
             // Safety: the data was written by this very function (`keep`), and the driver checks its head; what does not fit is thrown away (fallback)
             Some((unsafe { dev.create_pipeline_cache(&wgpu::PipelineCacheDescriptor { label: Some("kept"), data: data.as_deref(), fallback: true }) }, file, std::sync::atomic::AtomicUsize::new(had))) }).flatten();
         (Gpu { dev, queue, name: ad.get_info().name, kept }, ad)

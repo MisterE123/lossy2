@@ -30,31 +30,125 @@ impl Sea {
 fn basin_feats(seed: u32, i: i32, j: i32, lands: &Lands, put: &mut dyn FnMut(u32, What, Plan)) {
     let mine = |p: Vec3| ((p.x / REG).floor() as i32, (p.z / REG).floor() as i32) == (i, j);
     for q in &lands.seas { let reach = q.r * 1.7 + REG; if (q.c.x - (i as f32 + 0.5) * REG).abs() > reach || (q.c.z - (j as f32 + 0.5) * REG).abs() > reach { continue; }
-        let k = lands.v.iter().find(|c| c.key == q.key).unwrap(); let rm = walls(k); let up = |y: f32| vec3(0.0, q.y + y, 0.0);
+        let k = lands.v.iter().find(|c| c.key == q.key).unwrap(); let rm = walls(k); let rock = CoastRock::new(seed, k); let up = |y: f32| vec3(0.0, q.y + y, 0.0);
         for (n, (p, r)) in q.open.get_or_init(|| q.discs()).iter().copied().enumerate() { if !mine(p) { continue; } let mut o = Plan::default(); let p = flat(p); let low = -MIDST - 2.5; let v = &mut o.prims; v.push(Prim::cylinder(p + up((OPEN + low) * 0.5), Q, r, (OPEN - low) * 0.5, 0.0, 1.5).mat(rm).carve().blend(0.8)); v.push(Prim::cylinder(p + up(-MIDST - 2.0), Q, r + 5.0, 2.0, 0.0, 0.3).mat(SAND).tag(1.0, 0.0).layer(L_FILL).blend(RUNS)); put(hash(&[q.key, 0x3e8, n as u32]), What::S(Bay { at: p + up(0.0), sea: q.key, open: true }), o); }
-        for (n, (p, w, h)) in q.stacks.iter().enumerate() { if !mine(*p) { continue; } let mut o = Plan::default(); stack(seed, q, flat(*p) + up(0.0), *w, *h, rm, hash(&[q.key, 0x3e9, n as u32]), &mut o.prims); put(hash(&[q.key, 0x3e9, n as u32]), What::S(Bay { at: flat(*p) + up(0.0), sea: q.key, open: true }), o); }
-        let co = q.coast(); for (n, (a, b)) in q.stretches(&co).into_iter().enumerate() { let mid = co[(a + b) / 2]; if !mine(mid.0) { continue; } let key = hash(&[q.key, 0x3ea, n as u32]); let mut o = Plan::default(); cliff(seed, q, k, &co[a..b], rm, key, q.beaches.contains(&(n as u32)), &mut o); put(key, What::S(Bay { at: mid.0, sea: q.key, open: false }), o); } }
+        for (n, (p, w, h)) in q.stacks.iter().enumerate() { if !mine(*p) { continue; } let mut o = Plan::default(); stack(seed, &rock, flat(*p) + up(0.0), *w, *h, rm, hash(&[q.key, 0x3e9, n as u32]), &mut o.prims); put(hash(&[q.key, 0x3e9, n as u32]), What::S(Bay { at: flat(*p) + up(0.0), sea: q.key, open: true }), o); }
+        let co = q.coast(); for (n, (a, b)) in q.stretches(&co).into_iter().enumerate() { let mid = co[(a + b) / 2]; if !mine(mid.0) { continue; } let key = hash(&[q.key, 0x3ea, n as u32]); let mut o = Plan::default(); cliff(seed, q, &rock, &co[a..b], rm, key, q.beaches.contains(&(n as u32)), &mut o); put(key, What::S(Bay { at: mid.0, sea: q.key, open: false }), o); } }
 }
 /// how softly sand runs up to what stands in it. Less than the 40 cm from which on a pile and its blocks give only a rough distance (heapD, stackD in prim.wgsl): with more, the sand had a step wherever that began. All of it bears the mark 1: nothing but sand. Without a mark mud and stones lie in patches among it (bed in caverns.src.wgsl), as floods leave them in a cave; the waves have long sorted them
 const RUNS: f32 = 0.36;
+/// The two joint traces are the ones that lead the sea caves. Measure dip
+/// within one fault block, but find each parting at its actual slipped height.
+struct CoastRock {
+    along: Vec3,
+    cross: Vec3,
+    spacing: f32,
+    work: f32,
+}
+impl CoastRock {
+    fn new(seed: u32, c: &Country) -> Self {
+        let along = strike(c.c, seed);
+        let cross = yawq(c.lay.twist.to_radians()) * along;
+        let mut r = Rng::new(&[seed, c.key, 0x3ed]);
+        Self { along, cross, spacing: r.range(3.8, 6.4) / (0.6 + c.lay.j),
+            work: r.range(0.28, 0.95) }
+    }
+    fn face(&self, n: Vec3) -> Vec3 {
+        let a = self.along.cross(Vec3::Y);
+        let b = self.cross.cross(Vec3::Y);
+        [a, -a, b, -b].into_iter().max_by(|a,b| a.dot(n).total_cmp(&b.dot(n))).unwrap()
+    }
+    fn parting(p: Vec3) -> Vec3 {
+        let z = strata::height(p);
+        let b = strata::bed(z);
+        let delta = if z - b.lo < b.hi - z { b.lo - z } else { b.hi - z };
+        p + Vec3::Y * delta
+    }
+    fn bed(p: Vec3, dir: Vec3) -> Quat {
+        let rise = |d| strata::height_at(p + d, 0.0) - strata::height_at(p - d, 0.0);
+        let normal = vec3(rise(Vec3::X * 2.0), 4.0, rise(Vec3::Z * 2.0)).normalize();
+        Quat::from_rotation_arc(Vec3::Y, normal) * yawq(facing(dir))
+    }
+}
 /// one stretch of the cliffs
-fn cliff(seed: u32, q: &Sea, c: &Country, line: &[(Vec3, Vec3)], rm: u32, key: u32, beach: bool, o: &mut Plan) {
-    let mut r = Rng::new(&[seed, key, 0x3eb]); let v = &mut o.prims; let st = strike(q.c, seed); let two = Quat::from_rotation_y(c.lay.twist.to_radians()) * st; let sets = if (st.dot(two)).abs() < 0.94 { [st, -st, two, -two] } else { let t = st.cross(Vec3::Y); [st, -st, t, -t] };
+fn cliff(seed: u32, q: &Sea, rock: &CoastRock, line: &[(Vec3, Vec3)], rm: u32, key: u32, beach: bool, o: &mut Plan) {
+    let mut r = Rng::new(&[seed, key, 0x3eb]); let v = &mut o.prims; let work = rock.work;
     let mouth = |p: Vec3| q.caves.iter().flat_map(|k| &k.pts[..k.pts.len().min(5)]).map(|s| flat(s.p - p).length() - s.w).fold(1e9, f32::min); let long: f32 = line.windows(2).map(|w| w[0].0.distance(w[1].0)).sum(); let at = |t: f32| line[((t * line.len() as f32) as usize).min(line.len() - 1)];
+    // A block can miss the lip of a skew mouth yet cross its approach
+    // farther out. Reserve the whole channel, as for an isolated stack.
+    let clear = |at: Vec3, radius: f32| q.caves.iter().all(|c| {
+        let a = c.pts[3].p;
+        let axis = flat(c.pts[0].p - a).normalize_or(Vec3::X);
+        let d = flat(at - a);
+        (d - axis * d.dot(axis).clamp(0.0, 22.0)).length() > radius + c.pts[2].w + 0.6
+    });
     // first everything before the cliff, up to its line, joined to the great cylinders: whatever the faces do, no rock is left hanging in the air between them
     let k = (long / 4.5).ceil().max(2.0) as i32; for i in 0..=k { let (p, n) = at((i as f32 / k as f32).min(0.999)); let e = r.range(4.6, 5.6); let low = -FOOT - 1.5; v.push(Prim::cylinder(p - n * (e + r.range(-0.2, 0.5)) + Vec3::Y * (OPEN - 4.0 + low) * 0.5, Q, e, (OPEN - 4.0 - low) * 0.5, 0.0, 0.8).mat(rm).carve().blend(0.7)); }
     // the faces: each along a joint, from the bed up into the fog
-    let m = (long / r.range(6.0, 8.5)).ceil().max(2.0) as i32; for i in 0..m { let (p, n) = at((i as f32 + r.range(0.25, 0.75)) / m as f32); let dir = sets.into_iter().max_by(|a, b| a.dot(n).total_cmp(&b.dot(n))).unwrap(); let dir = Quat::from_rotation_y(r.about(0.0, 0.07)) * dir; let skew = 1.0 - dir.dot(n).clamp(0.0, 1.0);
+    let m = (long / r.range(6.0, 8.5)).ceil().max(2.0) as i32; for i in 0..m { let (p, n) = at((i as f32 + r.range(0.25, 0.75)) / m as f32); let dir = rock.face(n); let dir = Quat::from_rotation_y(r.about(0.0, 0.07)) * dir; let skew = 1.0 - dir.dot(n).clamp(0.0, 1.0);
         let wide = r.range(4.2, 8.0) * (1.0 - 0.5 * skew); let lean = r.range(0.02, 0.10); let out = r.range(-1.3, 1.5) - 2.0 * skew; let (lo, hi) = (-FOOT - r.range(0.6, 2.0), OPEN - 15.0); let rot = yawq(facing(dir)) * Quat::from_rotation_x(-lean); let deep = 7.5; let axis = rot * Vec3::Y;
         v.push(Prim::cuboid(p + dir * (out - deep) + axis * (lo + hi) * 0.5, rot, vec3(wide, (hi - lo) * 0.5, deep), r.range(0.35, 1.0)).mat(rm).carve().blend(0.45));
-        // lower down it is worn back farther: a roof hangs over the water there
-        if r.chance(0.55) { let h = r.range(4.0, 15.0); let back = r.range(0.8, 2.8); let w = wide * r.range(0.55, 1.0); let rot = yawq(facing(dir) + r.about(0.0, 0.06)) * Quat::from_rotation_x(-r.range(0.0, 0.14)); let side = dir.cross(Vec3::Y) * r.range(-0.4, 0.4) * wide; let round = r.range(0.5, 1.4); /* not across the mouth of a cave: that has a shape of its own (`joint_cave`) */ if mouth(p + side) > w * 0.8 { v.push(Prim::cuboid(p + dir * (out + back - 6.0) + side + Vec3::Y * (h - FOOT - 1.0) * 0.5, rot, vec3(w, (h + FOOT + 1.0) * 0.5, 6.0), round).mat(rm).carve().blend(0.4)); } }
+        // Keep the upper wall whole. Below, the weak beds retreat as
+        // far as the next joint, leaving a buttress between neighbouring cuts.
+        let side = dir.cross(Vec3::Y);
+        let foot = p + dir * out;
+        if r.chance(0.55) {
+            let h = r.range(4.0, 15.0);
+            let back = r.range(1.2, 2.8);
+            let w = wide * r.range(0.41, 0.92);
+            let turn = r.about(0.0, 0.05);
+            let under = r.range(0.3, 1.15);
+            let at = foot + side * r.range(-0.4, 0.4) * wide;
+            let round = r.range(0.15, 0.48);
+            let lip = CoastRock::parting(at + Vec3::Y * h);
+            let weak = strata::strata(lip - Vec3::Y * 0.07).r < 0.0;
+            if mouth(at) > w {
+                let cut = CoastRock::bed(lip, dir) * yawq(turn);
+                let hh = (lip.y - q.y + FOOT + 1.0) * 0.5;
+                let reach = back + work * if weak { 2.0 * under } else { 0.42 };
+                v.push(Prim::cuboid(lip + cut * vec3(0.0, -hh, reach - 5.0),
+                    cut, vec3(w, hh, 5.0), round).mat(rm).carve().blend(0.22));
+            }
+        }
         // the notch, where the water stands and gnaws: deepest a little over its middle height
         let back = r.range(1.0, 2.7); let hh = r.range(0.85, 1.25); v.push(Prim::cuboid(p + dir * (out + back - 6.0) + Vec3::Y * (hh - 0.65), yawq(facing(dir)), vec3(wide + back * 0.7, hh, 6.0), hh * 0.92).mat(rm).carve().blend(0.35));
-        // what broke out of the wall along the beds
-        for _ in 0..r.int(1, 3) { let h = 2.0 + 24.0 * r.f().powf(1.4); let q = Quat::from_euler(glam::EulerRot::YXZ, facing(dir) + r.about(0.0, 0.08), r.about(0.045, 0.03), r.about(0.07, 0.03)); let e = vec3(r.range(0.8, 2.6), r.range(0.4, 1.3), r.range(0.7, 1.8)); let at = p + dir * (out - lean * h + 0.2) + dir.cross(Vec3::Y) * r.range(-0.85, 0.85) * wide + Vec3::Y * h; if mouth(at) > e.x + 0.6 { scar(v, at, q, e, 2, rm); } }
-        // rain that runs down the rock for ages cuts a rounded chute
-        if r.chance(0.35) { let e = r.range(0.7, 1.9); let s = p + dir * (out + e * r.range(-0.3, 0.35)) + dir.cross(Vec3::Y) * r.range(-0.9, 0.9) * wide; let h = r.range(10.0, 34.0); let (y, k) = (r.range(1.0, 5.0), r.range(0.6, 1.0)); if mouth(s) > e + 0.8 { v.push(Prim::rod(s + Vec3::Y * y, s - dir * lean * h + Vec3::Y * h, e, e * k).mat(rm).carve().blend(0.5)); } }
+        let mut fallen = false;
+        for _ in 0..r.int(1, 3) {
+            let h = 2.0 + 16.0 * r.f().powf(1.4);
+            let yaw = r.about(0.0, 0.065);
+            let tilt = r.about(0.0, 0.025);
+            let roll = r.about(0.0, 0.025);
+            let e = vec3(r.range(0.8, 2.6), r.range(0.4, 1.3), r.range(0.7, 1.8));
+            let base = foot + side * r.range(-0.85, 0.85) * wide;
+            if mouth(base) <= e.x + 0.8 { continue; }
+            let lip = CoastRock::parting(base + (Vec3::Y - dir * lean) * h);
+            let dip = CoastRock::bed(lip, dir) * Quat::from_euler(glam::EulerRot::YXZ, yaw, tilt, roll);
+            let start = v.len();
+            scar(v, lip + dip * Vec3::Y * e.y, dip, e, 2, rm);
+            for face in &mut v[start..] { face.par.y = -7.0; }
+            let at = base - n * (e.z + 1.8);
+            if !beach && !fallen && e.x * e.y > 1.7 && clear(at, (e.x * 0.8).hypot(e.z) + 1.6) {
+                let size = vec3(e.x * 0.8, 2.8, e.z);
+                let fall = dip * Quat::from_rotation_z((roll * 15.0).clamp(-0.55, 0.55));
+                v.push(Prim::block(at - Vec3::Y * 1.84, fall, size, 5,
+                    hash(&[key, i as u32]), 0.04).mat(rm).layer(L_SKIN).blend(0.09));
+                fallen = true;
+            }
+        }
+        // Open a gully along the joint leading inland, stopping below
+        // the continuous upper wall. Preserve the free channel at a mouth.
+        if r.chance(0.35) {
+            let cut = r.range(0.42, 1.4) * (0.55 + work);
+            let back = r.range(1.3, 3.2) + work * 1.35;
+            let at = foot + side * r.range(-0.9, 0.9) * wide;
+            let h = r.range(10.0, 18.0);
+            let lo = r.range(-1.5, 1.0);
+            let deep = r.range(4.0, 6.0);
+            if mouth(at) > cut + 1.6 {
+                v.push(Prim::cuboid(at + rot * vec3(0.0, (lo+h)*0.5, back-deep), rot,
+                    vec3(cut, (h-lo)*0.5, deep), 0.14).mat(rm).carve().blend(0.15));
+            }
+        }
     }
     // the sand comes up towards the cliff
     let (p, n) = at(0.5); let w = long * 0.5 + 9.0; let y = -q.deep(p, 0.0); v.push(Prim::ellipsoid(p - n * 3.0 + Vec3::Y * (y - 4.0), yawq(facing(n)), vec3(w, 4.0, 19.0)).mat(SAND).tag(1.0, 0.0).layer(L_FILL).blend(RUNS));
@@ -71,12 +165,79 @@ fn hanging(seed: u32, f: &Feat, b: &Bay) -> Vec<Prim> {
     let near = [IVec3::X, -IVec3::X, IVec3::Y, -IVec3::Y, IVec3::Z, -IVec3::Z]; let inside = |c: IVec3| c.cmpge(IVec3::ZERO).all() && c.cmplt(n).all(); let edge = |c: IVec3| c.cmpeq(IVec3::ZERO).any() || c.cmpeq(n - 1).any(); let cells = || (0..n.y).flat_map(move |y| (0..n.z).flat_map(move |z| (0..n.x).map(move |x| ivec3(x, y, z)))); let mut go: Vec<IVec3> = cells().filter(|c| edge(*c) && full[id(*c)]).collect(); while let Some(c) = go.pop() { if !std::mem::replace(&mut full[id(c)], false) { continue; } go.extend(near.iter().map(|e| c + *e).filter(|e| inside(*e) && full[id(*e)])); }
     /* what is left hangs. Two metres of it at a time, that no more than itself goes */ let mut bits: std::collections::BTreeMap<[i32; 3], (Vec3, Vec3)> = Default::default(); for c in cells().filter(|c| full[id(*c)]) { let p = at(c); let e = bits.entry((c / 4).to_array()).or_insert((p, p)); e.0 = e.0.min(p); e.1 = e.1.max(p); } let mat = f.body.prims.iter().find(|p| p.op == Op::Carve as u32).map_or(LIME, |p| p.mat); bits.values().take(60).map(|(l, h)| roomy(Prim::ellipsoid((*l + *h) * 0.5, Quat::IDENTITY, (*h - *l) * 0.5 * 1.5 + 0.75).mat(mat).carve().blend(0.10))).collect()
 }
-/// a rock left standing in the water: worn thin where the water stands and widest over that, then its sides broken off along the joints, each to its own height, and nothing level on top
-fn stack(seed: u32, q: &Sea, p: Vec3, w: f32, h: f32, rm: u32, key: u32, v: &mut Vec<Prim>) {
-    let mut r = Rng::new(&[seed, key, 0x3ec]); let st = strike(q.c, seed); let bed = -q.deep(p, q.off(p)) - 1.0; let y = facing(st); /* a low one is a block that the waves have rounded: with a thin foot it would look like a boat */ let low = h < w * 2.5; let foot = w * if low { r.range(0.96, 1.05) } else { r.range(0.60, 0.76) }; let wide = w * r.range(0.95, 1.12); let belly = (h * r.range(0.25, 0.45)).max(0.9); let tip = wide * r.range(0.55, 0.85); let tilt = Quat::from_rotation_x(r.about(0.0, 0.05)) * Quat::from_rotation_z(r.about(0.0, 0.05));
-    v.push(Prim::cone(p + Vec3::Y * (bed + 0.3) * 0.5, yawq(y), w * 1.25, foot, (0.3 - bed) * 0.5, 0.3).mat(rm).layer(L_SKIN).blend(0.8)); v.push(Prim::cone(p + Vec3::Y * (belly - 0.2) * 0.5, yawq(y), foot, wide, (belly + 0.2) * 0.5, 0.1).mat(rm).layer(L_SKIN).blend(0.5)); v.push(Prim::cone(p + Vec3::Y * (belly + h) * 0.5, yawq(y) * tilt, wide, tip, (h - belly).max(0.6) * 0.5 + 0.1, 0.25).mat(rm).layer(L_SKIN).blend(0.6));
-    let across = st.cross(Vec3::Y); for (n, d) in [st, across, -st, -across].into_iter().enumerate() { for _ in 0..1 + r.chance(0.45) as i32 { let d = Quat::from_rotation_y(r.about(0.0, 0.16)) * d; let side = d.cross(Vec3::Y); let from = h * if low || n == 0 { r.range(-0.8, -0.3) } else { r.range(0.18, 0.75) }; let in_ = wide * r.range(0.42, 0.86); /* no farther than the stack itself reaches: a cut that went on through the air cut the cliff behind it too */ let deep = (wide * 1.4 - in_) * 0.5; /* along the face it goes right through on one side at least, and ends on the other well inside the rock: near the rim it left blades that hung in the air */ let half = (wide * wide - in_ * in_).max(0.0).sqrt(); let a = if r.chance(0.4) { -wide * 1.5 } else { half * r.range(-0.45, 0.25) }; let b = wide * 1.5; let flip = if r.chance(0.5) { -1.0 } else { 1.0 }; let e = vec3((b - a) * 0.5, h, deep); v.push(Prim::cuboid(p + d * (in_ + deep) + side * flip * (a + b) * 0.5 + Vec3::Y * (from + h), yawq(facing(d)) * Quat::from_rotation_x(r.about(0.0, 0.07)) * Quat::from_rotation_z(r.about(0.0, 0.05)), e, 0.12).carve().layer(L_DUG).mat(rm).blend(0.10)); } }
-    for _ in 0..2 { let d = r.dir2(); let e = vec3(wide * 1.25, h * 0.2 + wide * 0.4 + 0.5, wide * 0.7); v.push(Prim::cuboid(p + d * wide * r.range(0.75, 1.15) + Vec3::Y * (h * if low { r.range(0.40, 0.90) } else { r.range(0.62, 0.95) } + e.y), yawq(facing(d)) * Quat::from_rotation_x(if low { r.range(0.25, 0.65) } else { r.range(0.08, 0.40) }), e, 0.15).carve().layer(L_DUG).mat(rm).blend(0.15)); }
+/// Keep an intact core down to the sand. A downward-facing fracture
+/// which would cut the whole base off is not a possible surviving rib.
+fn sea_rib(c: Vec3, rot: Quat, e: Vec3, key: u32) -> Prim {
+    let mut rib = Prim::cuboid(c, rot, e, 0.08);
+    for i in 0..32 {
+        let trial = Prim::block(c, rot, e, 4, hash(&[key, i]), 0.055);
+        if crate::sdf::cuts(&trial).all(|(n, h)| -n.y * e.y + 0.18 * e.x.min(e.z) < h) {
+            rib = trial;
+            break;
+        }
+    }
+    rib
+}
+/// A strip of cliff left between two long joints. Cross
+/// joints divide it into ribs. Each bears on the seabed, even across a cleft.
+fn stack(seed: u32, rock: &CoastRock, p: Vec3, w: f32, h: f32, rm: u32, key: u32, v: &mut Vec<Prim>) {
+    let mut r = Rng::new(&[seed, key, 0x3ec]);
+    let age = (rock.work + r.range(-0.22, 0.22)).clamp(0.1, 1.0);
+    let long = if r.chance(0.72) { rock.along } else { rock.cross };
+    let side = long.cross(Vec3::Y);
+    let half = w * (0.62 - 0.24 * age);
+    let count = (2.0 * w / rock.spacing + age).ceil().clamp(2.0, 6.0) as i32;
+    let step = 2.0 * w / count as f32;
+    let cleft = 1 + (r.u() % (count - 1) as u32) as i32;
+    let high = r.range(-0.55, 0.55);
+    let mut a = -w;
+    for i in 0..count {
+        let b = if i + 1 == count { w } else { -w + step * (i as f32 + r.range(0.8, 1.2)) };
+        let gap = if i == cleft { (0.18 + age * 0.56).min(step * 0.26) } else { -0.12 };
+        let u = (a + gap + b) * 0.5 / w;
+        let mid = p + long * (w * u) + side * half * r.range(-0.23, 0.23);
+        let width = half * (1.0 - 0.36 * u.abs()) * r.range(0.82, 1.15);
+        let loss = (u - high).abs() * (0.29 + 0.36 * age) + r.range(-0.08, 0.08);
+        let top = CoastRock::parting(mid + Vec3::Y * h * (1.0 - loss));
+        let rot = CoastRock::bed(mid, long);
+        let axis = rot * Vec3::Y;
+        let cap = (top.y - p.y).clamp(h * 0.22, h * 1.08);
+        let base = -MIDST - 3.0;
+        let len = (b - a - gap) * 0.5;
+        let c = mid + axis * ((cap + base) * 0.5 / axis.y);
+        v.push(sea_rib(c, rot, vec3(width, (cap - base) * 0.5 / axis.y, len), hash(&[key, i as u32]))
+            .mat(rm).layer(L_SKIN).blend(0.09));
+        // An outer leaf survives up to a lower parting on the sheltered side.
+        let face = if r.chance(0.5) { side } else { -side };
+        let ledge = mid + face * width * 0.92;
+        let lip = CoastRock::parting(ledge + Vec3::Y * cap * r.range(0.22, 0.91));
+        let rise = (lip.y - p.y).clamp(0.28, cap);
+        let e = vec3(width * r.range(0.25, 0.48), (rise - base) * 0.5, len * r.range(0.48, 0.94));
+        v.push(sea_rib(ledge + axis * ((rise + base) * 0.5), rot, e, r.u())
+            .mat(rm).layer(L_SKIN).blend(0.08));
+        // Wave quarrying removes only part of one face, never an entire course.
+        let bite = (age * width * 0.63).min(1.1);
+        let hit = mid - face * (width + 0.36) + Vec3::Y * 0.28;
+        v.push(Prim::cuboid(hit, yawq(facing(long)), vec3(0.36 + bite, 0.42 + 0.32 * age, len * 1.07), 0.24)
+            .carve().layer(L_DUG).mat(rm).blend(0.12));
+        a = b;
+    }
+    // Broken wave platform. Its high end is buried in the standing ribs.
+    for sign in [-1.0, 1.0] {
+        let run = w * r.range(0.36, 0.63);
+        let rot = yawq(facing(long * sign)) * Quat::from_rotation_x(r.range(0.19, 0.46));
+        let end = p + long * sign * w * 0.76 + side * half * r.range(-0.55,0.55);
+        let up = rot * Vec3::Y;
+        v.push(Prim::cuboid(end - up * 4.9, rot, vec3(half * 1.18, 5.0, run), 0.19)
+            .mat(rm).layer(L_SKIN).blend(0.21));
+        for _ in 0..r.int(2, 5) {
+            let d = r.range(0.32, 0.83) * half.min(1.8);
+            let at = end + rot * vec3(r.range(-0.97, 0.97) * half, -0.12, r.range(-0.4, 0.83) * run);
+            let turn = rot * yawq(r.range(-0.85,0.85)) * Quat::from_rotation_z(r.range(-0.6,0.6));
+            v.push(Prim::block(at, turn, vec3(d, d * 0.76, d * 1.35), 5, r.u(), 0.04)
+                .mat(rm).layer(L_SKIN).blend(0.06));
+        }
+    }
 }
 // ---- its water
 /// half the height of the great waves out on the water (m): a sea shut in by cliffs, to which the swell of the ocean comes only through rock
@@ -92,14 +253,14 @@ const LAPS: usize = 3;
 const TURNS: usize = 32;
 /// the rock one has to know to say where the sea stands in a tile of its caves. The order of the jobs (caverns.rs, ahead) must know it too
 fn sea_rock(y: f32, i: i32, j: i32) -> Aabb { let m = (TURNS + LAPS + 2) as f32 * WS; let lo = vec3(i as f32 * WT, y, j as f32 * WT); Aabb { lo: lo - vec3(m, MIDST + 2.0, m), hi: lo + vec3(WT + m, 2.0, WT + m) } }
-/// the sea in one tile: the sheet that is drawn, over each cell how deep down it goes and where the first rock is over it (looked for up to 2 m), if it stands there, and its height
-type SeaCells = (Option<Pond>, Vec<Option<(f32, f32)>>, f32);
+/// the sea in one tile: the sheet that is drawn, over each cell how deep down it goes, if it stands there, and its height
+type SeaCells = (Option<Pond>, Vec<Option<f32>>, f32);
 fn sea_ponds(seed: u32, i: i32, j: i32) -> Arc<Vec<SeaCells>> { static C: Kept<(u32, i32, i32), Arc<Vec<SeaCells>>> = OnceLock::new(); once(&C, (seed, i, j), 900, || Arc::new(sea_poured(seed, i, j))) }
 /// does the sea come into a tile with cells of its caves? Then it asks for the rock round there
 fn sea_comes(seed: u32, i: i32, j: i32) -> Vec<(Arc<Sea>, Vec<usize>)> { let lo = vec3(i as f32 * WT, 0.0, j as f32 * WT); let m = (TURNS + LAPS + 1) as f32 * WS; sea_caves(seed, lo - m, lo + WT + m) }
 /// The sea as the courses of the rivers know it, over a stretch of ground: asked with the middle of a cell and with the bottom and the top of the air there, the height of the sea if it stands in that air. To all other water that height is given, and it is where that water ends, on dry days and in a flood
 fn sea_in(seed: u32, lo: Vec3, hi: Vec3) -> impl Fn(Vec3, f32, f32) -> Option<f32> { let (a, b) = (home(lo), home(hi)); let by: HashMap<(i32, i32), Arc<Vec<SeaCells>>> = (a.1..=b.1).flat_map(|j| (a.0..=b.0).map(move |i| (i, j))).map(|t| (t, sea_ponds(seed, t.0, t.1))).filter(|t| !t.1.is_empty()).collect(); let e = (WT / WS) as usize + 2;
-    move |p, b, r| { if by.is_empty() { return None; } let t = home(p); let c = |v: f32, i: i32| ((v - i as f32 * WT) / WS) as usize + 1; by.get(&t)?.iter().find_map(|(_, bed, y)| bed[c(p.x, t.0) + e * c(p.z, t.1)].filter(|d| b < *y && r > d.0).map(|_| *y)) } }
+    move |p, b, r| { if by.is_empty() { return None; } let t = home(p); let c = |v: f32, i: i32| ((v - i as f32 * WT) / WS) as usize + 1; by.get(&t)?.iter().find_map(|(_, bed, y)| bed[c(p.x, t.0) + e * c(p.z, t.1)].filter(|d| b < *y && r > *d).map(|_| *y)) } }
 /// The water in the caves of the sea, in one tile: the sea itself at its own height, as cells, for a cave has no round shore. It begins where the open water ends (plan::RIM), and is one surface with it: the same height, the same waves (sea.wgsl, calmed).
 /// The sea stands where it can come to. A cave of the sea falls towards its mouth all along, so on its line, where that lies under the sea, there is sea water; from there it goes on from column to column through the open air, never through rock. The way it may go is bounded, so every tile finds the same without knowing the whole cave.
 /// With it goes how far down it goes in every cell, and its height: there no other water stands (`pour`). The rim of the open water counts among them, for it lies in tiles too that no cave comes to
@@ -114,12 +275,12 @@ fn sea_poured(seed: u32, i: i32, j: i32) -> Vec<SeaCells> {
         let mut wet: Vec<Option<(f32, f32)>> = vec![None; n * n]; let mut asked = vec![false; n * n]; let mut now = vec![]; for k in from { asked[k] = true; wet[k] = column(k); if wet[k].is_some() { now.push(k); } }
         let beside = |k: usize| { let (x, z) = (k % n, k / n); [(x > 0, k.wrapping_sub(1)), (x + 1 < n, k + 1), (z > 0, k.wrapping_sub(n)), (z + 1 < n, k + n)].into_iter().filter(|q| q.0).map(|q| q.1) }; let mut seen: HashMap<usize, Option<(f32, f32)>> = HashMap::new();
         for _ in 0..TURNS { let mut next = vec![]; for k in now { let (h, b) = wet[k].unwrap(); for o in beside(k) { if asked[o] { continue; } let c = *seen.entry(o).or_insert_with(|| column(o)); if c.is_some_and(|c| c.0.min(h) > c.1.max(b)) { asked[o] = true; wet[o] = c; next.push(o); } } } now = next; }
-        let bead = |k: usize, d: f32, open: bool| Bead { x: (k % n) as i32 - m as i32, z: (k / n) as i32 - m as i32, t: Tarn { level: y, murk: SEA_MURK, flow: 1.0 + WAVE / 0.45, ice: false }, d, open, own: true, go: Vec2::ZERO, need: 0.0, share: 1.0, lip: 0, under: None, sheet: 0 };
+        let bead = |k: usize, d: f32, open: bool| Bead { x: (k % n) as i32 - m as i32, z: (k / n) as i32 - m as i32, t: Tarn { level: y, murk: SEA_MURK, flow: 1.0 + WAVE / 0.45, ice: false }, d, open, own: true, go: Vec2::ZERO, need: 0.0, share: 1.0, sheet: 0 };
         // the rim of the open water is its own: here begins what it leaves
         let mut s: Sheet = (0..n * n).map(|k| wet[k].filter(|_| q.off(at(k)) > crate::plan::RIM - 0.4).map(|(h, b)| bead(k, (y - b).max(0.05), h == y))).collect();
         /* never through a thin wall into the air behind it */ for _ in 0..LAPS { let more: Vec<usize> = (0..n * n).filter(|k| s[*k].is_none_or(|b| !b.open) && beside(*k).any(|o| s[o].is_some_and(|b| b.open)) && fl.d(at(*k)) <= 0.0).collect(); for k in more { let d = s[k].map_or(0.1, |b| b.d); s[k] = Some(bead(k, d, true)); } }
-        let own = |k: usize| k % e + m + n * (k / e + m); out.push((pond((0..e * e).map(|k| s[own(k)]).collect(), &[], false), (0..e * e).map(|k| wet[own(k)].map(|w| { let p = vec3(at(own(k)).x, w.0, at(own(k)).z); (w.1, if w.0 < y { w.0 } else { fl.cast(p, Vec3::Y, 2.0).map_or(y + 2.0, |g| g.y) }) })).collect(), y)); }
-    for q in seas_in(seed, lo, lo + WT) { if q.off(lo + vec3(WT, 0.0, WT) * 0.5) < crate::plan::RIM + WT { out.push((None, (0..e * e).map(|k| (q.off(lo + vec3(((k % e) as f32 - 0.5) * WS, 0.0, ((k / e) as f32 - 0.5) * WS)) < crate::plan::RIM).then_some((q.y - MIDST, q.y))).collect(), q.y)); } }
+        let own = |k: usize| k % e + m + n * (k / e + m); out.push((pond((0..e * e).map(|k| s[own(k)]).collect(), &[], false), (0..e * e).map(|k| wet[own(k)].map(|w| w.1)).collect(), y)); }
+    for q in seas_in(seed, lo, lo + WT) { if q.off(lo + vec3(WT, 0.0, WT) * 0.5) < crate::plan::RIM + WT { out.push((None, (0..e * e).map(|k| (q.off(lo + vec3(((k % e) as f32 - 0.5) * WS, 0.0, ((k / e) as f32 - 0.5) * WS)) < crate::plan::RIM).then_some(q.y - MIDST)).collect(), q.y)); } }
     out
 }
 /// places to see a sea from, for the finder: on its beaches, looking out; or afloat in its caves, some way in, looking back at the day
@@ -132,6 +293,31 @@ fn sea_sights(seed: u32, c: &Country, cave: bool) -> Vec<(String, Vec3, f32, f32
 #[cfg(test)] mod basin_tests { use super::*;
     /// these tests need the sea in the game: without SEA=1 one calls itself again with it
     fn with_sea(name: &str) -> bool { if seas_on() { return true; } let o = std::process::Command::new(std::env::current_exe().unwrap()).args([&format!("scenes::caverns::basin_tests::{name}"), "--exact", "--nocapture"]).env("SEA", "1").output().unwrap(); print!("{}", String::from_utf8_lossy(&o.stdout)); assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("1 passed"), "{}", String::from_utf8_lossy(&o.stderr)); false }
+    #[test]
+    fn sea_spectrum_stays_in_its_envelope() {
+        let mut pl = Plan::default();
+        pl.sea(sea_water(0.0), Vec3::ZERO, |_| 80.0);
+        let mut energy = 0.0;
+        let mut bias = 0.0;
+        for i in 0..2048 {
+            let p = vec3((i % 31) as f32 - 15.0, 0.0, (i % 47) as f32 - 23.0);
+            let t = i as f32 * 0.173;
+            let h = pl.swell(p, t, None).unwrap();
+            let stand = pl.stand(p.x, p.z, t, &|_| None, None).next().unwrap();
+            assert_eq!(stand.top, h);
+            energy += h * h;
+            bias += h;
+            let bound = pl.crest(&stand, p.x, p.z);
+            for d in [-0.5, 0.0, 0.3, 0.8, 2.0] {
+                for slope in [0.1, 1.0] {
+                    let y = pl.swell(p, t, Some(vec3(d, slope, 0.0))).unwrap();
+                    assert!(y.abs() <= bound);
+                }
+            }
+        }
+        let rms = (energy / 2048.0).sqrt();
+        assert!(bias.abs() / 2048.0 < 0.015 && (0.08..0.16).contains(&rms));
+    }
     /// the seas next to where one starts, the nearest first
     fn seas(seed: u32, r: i32) -> Vec<(Country, Arc<Sea>)> { let mut v = vec![]; for x in -r..=r { for z in -r..=r { let c = country(seed, x, z); if c.kind == Prov::Sea { let l = Lands::near(seed, c.c, 200.0); let q = l.seas.iter().find(|q| q.key == c.key).unwrap().clone(); v.push((c, q)); } } } v.sort_by(|a, b| a.0.c.length().total_cmp(&b.0.c.length())); v }
     /// for the eye: where the seas are, and good places to look from (SEED=7)

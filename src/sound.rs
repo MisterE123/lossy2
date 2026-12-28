@@ -50,7 +50,8 @@ fn gn(p: Vec3) -> f32 { // as in shaders/common.wgsl: the waves are heard where 
     let l = |a: f32, b: f32, t: f32| a + (b - a) * t; let x = |y: usize, z: usize| l(c(0, y, z), c(1, y, z), u.x); 1.35 * l(l(x(0, 0), x(1, 0), u.y), l(x(0, 1), x(1, 1), u.y), u.z) }
 fn smooth(a: f32, b: f32, x: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
-
+/// the loudness last set is kept beside the program
+fn kept() -> Option<std::path::PathBuf> { Some(std::env::current_exe().ok()?.with_file_name("Lossy 2 volume.txt")) }
 /// one stretch of shore that is listened to: where its waves break, and how steep it is
 struct Shore { x: f32, brk: Option<Vec3>, edge: Vec3, slot: [Option<u8>; 2], was: f32, burst: f32, amp: f32 }
 
@@ -70,7 +71,7 @@ pub struct Hearing {
 #[derive(Clone, Copy)] enum Late { Ev(Event, Way, f32), Step(Way, f32) }
 
 impl Hearing {
-    pub fn new() -> Hearing { let ring = Ring::new(); open(ring.clone()); Self::on(ring) }
+    pub fn new() -> Hearing { let ring = Ring::new(); open(ring.clone()); let mut h = Self::on(ring); if let Some(t) = kept().and_then(|f| std::fs::read_to_string(f).ok()) { let mut w = t.split_whitespace(); if let Some(v) = w.next().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()) { h.volume = v.clamp(0.03, 3.2); } h.muted = w.next() == Some("muted"); } h }
     fn on(ring: Arc<Ring>) -> Hearing { Hearing { ring, id: "", air: air_of(""), born: 0, r: Rng::new(&[std::process::id(), 5]), now: 0.0, exact: 0.0, busy: [0.0; VOICES], muted: false, volume: 1.0, here: true, sect: [Sector::default(); TAPS], turn: 0, room: None, said: 0.0, first: 0, es: vec![], key: (0, 0, 0, 0), cursor: 0, bays: vec![], shores: vec![], coast: f32::NAN, beyond: [None; 2], flood: Default::default(), rumble: [None; 2], sea: None, web: Default::default(), step: 0.0, side: false, was: None, still_for: 0.0, moving: false, last_step: 0.0, effort: 0.0, breath: 0.0, inward: true, brush: 0.0, ground: Ground::Concrete, wade: 0.0, wading: None, odd: 200.0, later: vec![], glide: vec![], echo: None, trod: vec![], soak: 0.0, below: 0.0, float: false, drop: 0.0, log: vec![], traced: vec![], tracing: false, leaves: 0.0, cost: [0.0; 3], found: vec![], part: None, strip: 0, top: vec![], wet: vec![], ranked: 0.0, fell: 0.0, drops: vec![] } }
     /// a new place: everything that sounded fades
     pub fn enter(&mut self, id: &'static str) { self.ring.put(Msg::Hush); self.ring.put(Msg::Under(0.0)); let here = self.here; let v = (self.volume, self.muted, self.born, self.now + 0.5); let r = Rng::new(&[self.r.u(), 9]); let ring = self.ring.clone(); let busy = self.busy.map(|b| if b > self.now { self.now + 1.0 } else { 0.0 }); *self = Self::on(ring); self.busy = busy; self.r = r; (self.volume, self.muted, self.born, self.now) = v; self.exact = self.now as f64; self.here = here; self.id = id; self.air = air_of(id); self.odd = self.now + self.r.range(380.0, 800.0); self.ring.put(Msg::Still(self.air.still * self.air.trim, self.air.hiss)); self.loud(); }
@@ -78,10 +79,9 @@ impl Hearing {
     pub fn here(&mut self, on: bool) { if on != self.here { self.here = on; self.loud(); } }
     /// how loud it is set, 1 = as made; 0 = muted
     pub fn level(&self) -> f32 { if self.muted { 0.0 } else { self.volume } }
-    pub fn setting(&self) -> (f32,bool) { (self.volume,self.muted) }
-    pub fn set(&mut self, volume:f32, muted:bool) { self.volume=volume; self.muted=muted; self.loud(); }
-    pub fn mute(&mut self) { self.muted = !self.muted; self.loud(); }
-    pub fn louder(&mut self, by: f32) { self.volume = (self.volume * 10f32.powf(by * 2.0 / 20.0)).clamp(0.03, 3.2); self.muted = false; self.loud(); }
+    fn keep(&self) { if let Some(f) = kept() { let _ = std::fs::write(f, format!("{:.3} {}", self.volume, if self.muted { "muted" } else { "" })); } }
+    pub fn mute(&mut self) { self.muted = !self.muted; self.loud(); self.keep(); }
+    pub fn louder(&mut self, by: f32) { self.volume = (self.volume * 10f32.powf(by * 2.0 / 20.0)).clamp(0.03, 3.2); self.muted = false; self.loud(); self.keep(); }
 
     // ---- voices
     fn slot(&mut self, secs: f32) -> Option<u8> { let i = (0..VOICES).find(|i| self.busy[*i] <= self.now)?; self.busy[i] = self.now + secs; Some(i as u8) }

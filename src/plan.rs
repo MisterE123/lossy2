@@ -125,8 +125,6 @@ pub const WET: f32 = 0.25;
 pub fn wet_cell(up: f32, deep: f32, open: bool, murk: f32, wet: bool) -> u32 { ((up * 1000.0).round().clamp(-32000.0, 32000.0) as i32 + 32768) as u32 | ((deep * 10.0).ceil().clamp(0.0, 255.0) as u32) << 16 | (open as u32) << 24 | (wet as u32) << 25 | ((murk * 80.0).round().clamp(0.0, 63.0) as u32) << 26 }
 /// the second number of a cell. Bits 0-11 and 12-23: the current along x and z (4 mm/s); 24-31: by how much less than the whole rise a flood rises here (1/127 of it; under 0: by more)
 pub fn current(v: Vec2, less: f32) -> u32 { let g = |v: f32| (v * 250.0).round().clamp(-2047.0, 2047.0) as i32 as u32 & 0xfff; g(v.x) | g(v.y) << 12 | ((less * 127.0).round().clamp(-127.0, 127.0) as i32 as u32) << 24 }
-/// how a surface that slopes is told in the last number of a water. Bits 0-11: by how much it falls in all (cm); 12-15: how steep it is at the most, 8 * (k / 15)^2. 0: it is level
-pub fn slopes(fall: f32, steep: f32) -> u32 { ((fall * 100.0 - 1e-3).ceil().clamp(1.0, 4095.0) as u32) | (((steep.max(0.0) / 8.0).sqrt() * 15.0 - 1e-3).ceil().clamp(1.0, 15.0) as u32) << 12 }
 /// by how much less than the whole rise a flood rises in a cell
 pub fn less(v: u32) -> f32 { (v as i32 >> 24) as f32 / 127.0 }
 /// the water over one place: how high it stands, at the most that its waves make of it, and how fast it goes (m/s). None: nobody knows, which is not the same as at rest
@@ -164,7 +162,7 @@ impl Water {
     /// how far a flood still has to rise to its highest stand
     fn left(&self) -> f32 { self.hi.y - 0.02 - self.level - (self.mask[3] >> 16 & 0x1fff) as f32 * 0.001 }
     /// how high the surface stands at rest over a place, smooth from cell to cell: what `wetUp` in field.wgsl says, for the picture and all that feels the water must mean the same surface
-    pub fn top(&self, marks: &[u32], x: f32, z: f32) -> f32 { if !self.celled() || self.mask[3] & 0xffff == 0 { return self.level; } let (nx, nz) = (self.mask[1] as i32, self.mask[2] as i32); let p = (vec2(x, z) - vec2(self.lo.x, self.lo.z)) / WET - 0.5; let c = p.floor(); let f = p - c; let up = |i: i32, j: i32| { let k = (c.x as i32 + i).clamp(0, nx - 1) + nx * (c.y as i32 + j).clamp(0, nz - 1); self.up(marks, k as usize) }; let row = |j: i32| up(0, j) + (up(1, j) - up(0, j)) * f.x; self.level + row(0) + (row(1) - row(0)) * f.y }
+    fn top(&self, marks: &[u32], x: f32, z: f32) -> f32 { if !self.celled() || self.mask[3] & 0xffff == 0 { return self.level; } let (nx, nz) = (self.mask[1] as i32, self.mask[2] as i32); let p = (vec2(x, z) - vec2(self.lo.x, self.lo.z)) / WET - 0.5; let c = p.floor(); let f = p - c; let up = |i: i32, j: i32| { let k = (c.x as i32 + i).clamp(0, nx - 1) + nx * (c.y as i32 + j).clamp(0, nz - 1); self.up(marks, k as usize) }; let row = |j: i32| up(0, j) + (up(1, j) - up(0, j)) * f.x; self.level + row(0) + (row(1) - row(0)) * f.y }
     /// the water over or under a place: height of its surface at rest, height of its bottom (at least so deep), and whether one can see that surface there. `marks`: those of its plan
     pub fn over(&self, marks: &[u32], x: f32, z: f32) -> Option<(f32, f32, bool)> { self.column(marks, x, z).map(|c| (c.0, c.1.x, c.2)) }
     /// the same, with the bottom from the least to the most that its rounded depth allows (`wetFloor` in flow.wgsl)
@@ -234,15 +232,7 @@ pub const SIGHTS: usize = 2000;
     pub falls: Vec<crate::fall::Fall>, pub flowing: usize,
     /// the waters as they stand without a flood, once there has been one (surge)
     pub calm: Vec<Water>,
-    pub mist: Option<crate::mist::Mist>,
-    /// Optional world-space rock map, appended after the water and mist in idx.
-    pub geology: Vec<u32> }
-impl Plan {
-    pub fn geology_offset(&self, indices: usize) -> u32 {
-        if self.geology.is_empty() { return 0; }
-        (indices + self.marks.len() + self.mist.as_ref().map_or(0, |m| m.cells.len())) as u32
-    }
-}
+    pub mist: Option<crate::mist::Mist> }
 /// one grown body in its place, and the plain solids that stand there until it is made
 #[derive(Clone)] pub struct Set { pub r: crate::casts::Recipe, pub pos: Vec3, pub rot: Quat, pub scale: f32, pub mat: u32, pub until: Vec<Prim> }
 impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.pos) { return; } match crate::casts::get(self.r.key) { Some(b) => { let p = Prim::cast(self.r.key, self.pos, self.rot, self.scale, b.lo, b.hi).mat(self.mat).layer(6); /* after all digging: what is dug later would cut it */ if a.hits(p.lo, p.hi) { o.bodies.push(self.r.clone()); o.prims.push(p); } } None => o.prims.extend(self.until.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()) } } }
@@ -257,8 +247,21 @@ impl Plan {
     pub fn day(&self, a: &Aabb) -> bool { self.open_sea().is_some_and(|w| { let (c, e) = ((a.lo + a.hi) * 0.5, (a.hi - a.lo) * 0.5); w.off(&self.marks, c.x, c.z) < 70.0 + e.x.hypot(e.z) }) }
     pub fn open_sea(&self) -> Option<&Water> { self.waters.first().filter(|w| w.round() && w.flow > 1.0) }
     /// How much higher or lower than at rest that sea stands in one place: the very surface that the picture shows (swell in shade.wgsl; froth and small ripples there are only painted on). `shore`: how far the rock is from there at the height of the sea, and how that changes along x and z; None: far, or nobody knows
-    pub fn swell(&self, p: Vec3, t: f32, shore: Option<Vec3>) -> Option<f32> { let w = self.open_sea()?; let calm = Water::calmed(w.off(&self.marks, p.x, p.z)); if calm == 0.0 { return Some(0.0); } let gn = |x: f32, y: f32, z: f32| crate::sdf::gn(vec3(x, y, z)); let mut q = vec2(p.x + 2.5 * gn(p.x * 0.021, p.z * 0.021, 1.0), p.z + 2.5 * gn(p.x * 0.021, p.z * 0.021, 7.0)); let (mut a, mut k, mut h, mut sum) = (1.0f32, 0.21f32, 0.0, 0.0); for i in 0..12 { let i = i as f32; let ang = 0.35 + 0.95 * (i * 2.4 + 0.6).sin() * (i * 0.35).min(1.0); let d = vec2(ang.cos(), ang.sin()); let ph = q.dot(d) * k - t * (9.81 * k).sqrt() + i * 1.7; let e = (ph.sin() - 1.0).exp(); h += a * e; q += d * (e * ph.cos() * a * 0.45); sum += a; a *= 0.70; k *= 1.47; } let smooth = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
-        /* over a shoal and at a wall they fall off, and on sand that rises gently the last of them runs up and slides back */ let (d, steep) = shore.map_or((50.0, 0.0), |s| (s.x.clamp(-2.0, 50.0), vec2(s.y, s.z).length())); let mut y = (h / sum * 3.0 - 0.95) * smooth(-0.9, 1.4, d); if d < 1.5 && smooth(0.45, 0.85, steep) < 0.99 { let s = (1.627 + t / 7.3 + 0.55 * gn(p.x * 0.05, p.z * 0.05, 3.0) + 0.14 * gn(p.x * 0.19, p.z * 0.19, 5.0)).rem_euclid(1.0); y += (1.15 * smooth(0.0, 0.16, s) * (1.0 - smooth(0.16, 0.92, s)) - 0.22) * (1.0 - smooth(0.0, 0.9, d * 2.4)); } Some(y * w.amp() * calm) }
+    pub fn swell(&self, p: Vec3, t: f32, shore: Option<Vec3>) -> Option<f32> { let w = self.open_sea()?; let calm = Water::calmed(w.off(&self.marks, p.x, p.z)); if calm == 0.0 { return Some(0.0); } let gn = |x: f32, y: f32, z: f32| crate::sdf::gn(vec3(x, y, z));
+        // Same logarithmic bands and bound harmonic as longSea in shade.wgsl.
+        let (mut a, mut k, mut h) = (0.36_f32, 0.225_f32, 0.0);
+        for i in 0..8 {
+            let j = i as f32;
+            let angle = 0.37 + (0.28 + j * 0.31) * (2.4 * j + 0.6).sin();
+            let dir = vec2(angle.cos(), angle.sin());
+            let ph = vec2(p.x, p.z).dot(dir) * k - t * (9.81 * k).sqrt() + 1.7 * j;
+            let s = ph.sin();
+            h += a * (s + 0.075 * (2.0 * s * s - 1.0));
+            a *= 0.77;
+            k *= 1.53;
+        }
+        let smooth = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
+        /* over a shoal and at a wall they fall off, and on sand that rises gently the last of them runs up and slides back */ let (d, steep) = shore.map_or((50.0, 0.0), |s| (s.x.clamp(-2.0, 50.0), vec2(s.y, s.z).length())); let mut y = h * smooth(-0.9, 1.4, d); if d < 1.5 && smooth(0.45, 0.85, steep) < 0.99 { let s = (1.627 + t / 7.3 + 0.55 * gn(p.x * 0.05, p.z * 0.05, 3.0) + 0.14 * gn(p.x * 0.19, p.z * 0.19, 5.0)).rem_euclid(1.0); y += (1.15 * smooth(0.0, 0.16, s) * (1.0 - smooth(0.16, 0.92, s)) - 0.22) * (1.0 - smooth(0.0, 0.9, d * 2.4)); } Some(y * w.amp() * calm) }
     /// All water over and under a place as it stands at the moment `t`: the one answer to how high water is, for the eye, the body, the ear and the places to come back to. `shore` tells of the rock at a height (`swell`), `felt`: what the card found of the small waves there (flow::stands); the sea has its own, and what legs do to it is only painted on it
     pub fn stand<'a>(&'a self, x: f32, z: f32, t: f32, shore: &'a dyn Fn(f32) -> Option<Vec3>, felt: Option<(f32, f32)>) -> impl Iterator<Item = Stand> + 'a { let sea = self.open_sea().is_some(); let mut lift = None; self.waters.iter().enumerate().filter_map(move |(sheet, w)| { let (rest, bed, open) = w.over(&self.marks, x, z)?; let top = if w.flow <= 1.0 { crate::flow::stands(rest, felt) } else if sea { rest + *lift.get_or_insert_with(|| self.swell(vec3(x, rest, z), t, shore(rest)).unwrap_or(0.0)) } else { rest }; Some(Stand { sheet, rest, top, bed, open }) }) }
     /// so high the sea can stand here in its greatest waves (over `rest`): none of them adds up to more

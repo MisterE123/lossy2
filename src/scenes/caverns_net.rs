@@ -5,9 +5,9 @@
 // The cost is bounded: a grid of fixed size, a greatest number of sinks and rings, and nothing is asked of the neighbours but their land heights.
 const REG: f32 = 384.0; const RC: usize = 96; const CELL: f32 = REG / RC as f32; const STAGES: u32 = 4;
 /// how murky water in ice is (per m): on the glacier's bed it carries the dust of ground rock and is milk; higher up it touches nothing but ice
-fn milk(p: Vec3) -> f32 { if on_bed(p) { 0.7875 } else { 0.0125 } }
+fn milk(stage: u32) -> f32 { if stage == 0 { 0.7875 } else { 0.0125 } }
 /// the same for a way, if it is dug in ice there
-fn melt(seed: u32, p: Vec3, r: &Run) -> Option<f32> { (r.prov == Prov::Ice && Lands::near(seed, p, 60.0).at(p).a.rock() == Prov::Ice).then(|| milk(p)) }
+fn melt(seed: u32, p: Vec3, r: &Run) -> Option<f32> { (r.prov == Prov::Ice && Lands::near(seed, p, 60.0).at(p).a.rock() == Prov::Ice).then(|| milk(r.stage)) }
 #[derive(Clone, Copy, Debug)] struct Pt { p: Vec3, /// half width, height
     w: f32, h: f32, /// how many sinks feed it here
     q: f32, /// width of the water in it now, 0 where none runs
@@ -299,7 +299,7 @@ fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &
     for (a, (p, r, k)) in all.iter().enumerate() { if o.runs[*r].cave.is_some() && p.lake > 0.03 { o.stand[*r][*k] = Some(Tarn { level: p.p.y + p.lake, murk: 0.2, flow: 0.05, ice: false }); of[a] = a; } }
     for a in 0..n { if of[a] != usize::MAX || !deep(a) { continue; } let mut v = vec![a]; of[a] = a; let mut k = 0; while k < v.len() { for &b in &nb[v[k]] { if of[b] == usize::MAX && deep(b) && (s[b] - s[a]).abs() < 1e-3 { of[b] = a; v.push(b); } } k += 1; }
         let here = |b: usize| if b < runs { all[b].0.p } else { o.halls[b - runs].p }; let fed = v.iter().any(|b| *b < runs && all[*b].0.water > 0.0 || brook[*b]); let ks: Vec<Spot> = v.iter().map(|b| lands.at(here(*b))).collect(); let sea = ks.iter().any(|k| k.a.lay.sunk > 0.0); let ice = ks.iter().filter(|k| k.a.kind == Prov::Ice).count() * 2 > ks.len(); let glacier = ks.iter().filter(|k| k.a.rock() == Prov::Ice).count() * 2 > ks.len(); let wet = ks.iter().map(|k| k.wet()).sum::<f32>() / v.len() as f32; let age = if a < runs { o.runs[all[a].1].stage } else { o.halls[a - runs].stage } as f32; let stands = if fed || sea && age == 0.0 { s[a] - BANK } else { s[a] - BANK - (0.8 - wet).max(0.0) * 3.0 - age * 0.9 };
-        let flow = v.iter().filter(|b| **b < runs).map(|b| all[*b].0.q).fold(0.0, f32::max); let st = Tarn { level: stands, murk: if glacier { milk(here(a)) } else if sea || ice { 0.10 } else { (0.16 + 0.10 * flow.min(5.0)).min(0.6) }, flow: if flow > 2.0 { 0.2 } else { 0.05 }, ice };
+        let flow = v.iter().filter(|b| **b < runs).map(|b| all[*b].0.q).fold(0.0, f32::max); let st = Tarn { level: stands, murk: if glacier { milk(age as u32) } else if sea || ice { 0.10 } else { (0.16 + 0.10 * flow.min(5.0)).min(0.6) }, flow: if flow > 2.0 { 0.2 } else { 0.05 }, ice };
         for b in v { let d = stands - foot[b]; if b >= runs { if d > 0.02 { o.pond[b - runs] = Some(st); } continue; } let (_, r, k) = all[b]; let p = &mut o.runs[r].pts[k]; p.old = (s[a] - foot[b]).max(0.0); if d > 0.02 { p.lake = d; p.water = p.water.max(p.w * 2.0 * (0.55 + d).min(1.0)); o.stand[r][k] = Some(st); } } }
     // where a lower way lies open beside or under a stream, the water takes it: it ran on in the old bed as far as there was a floor, and was gone after that
     for _ in 0..6 { let mut more = false; for r in 0..o.runs.len() { if o.runs[r].cave.is_some() { continue; } let m = o.runs[r].pts.len(); if m < 3 { continue; } for end in [0, m - 1] { let e = o.runs[r].pts[end]; if e.water > 0.0 { continue; } let idx = |i: usize| if end == 0 { i } else { m - 1 - i }; if o.runs[r].pts[idx(1)].p.y > e.p.y - 0.05 { continue; }
@@ -309,10 +309,9 @@ fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &
     drifts(o, &all, runs, &par, &turn, &brook); lines(o, &all, runs, &s, &near, g); bowls(seed, o, &all, &near, g);
     // in flood every stream rises, and pools with it that a stream runs through. From there the water stands back into every way that drains to it
     o.surge = o.runs.iter().map(|r| vec![None; r.pts.len()]).collect(); o.swell = vec![None; o.halls.len()]; let mut top = vec![f32::NEG_INFINITY; n];
-    /* the same flood stands high where the bed is gentle and runs off thin and fast where it is steep: its depth goes with the slope to the power of -3/10 (Manning). As high everywhere as in a level bed, a slab of water lay on every slope and broke off at its foot */ let rises = |v: &[Pt], k: usize| -> f32 { let s = |i: usize| if i + 1 < v.len() { steep(v[i].p, v[i + 1].p).abs() } else { 0.0 }; let near = s(k).max(if k > 0 { s(k - 1) } else { 0.0 }); let next = s(k + 1).max(if k > 1 { s(k - 2) } else { 0.0 }); SURGE * (0.01 / near.max(0.5 * next).max(0.01)).powf(0.3) };
     for a in turn { let (own, ice) = if a < runs { let (_, r, k) = all[a]; let v = &o.runs[r]; let p = &v.pts[k]; let ice = v.prov == Prov::Ice || v.cave.is_some(); let falls = (k > 0 && steep(v.pts[k - 1].p, p.p).abs() > RAPID) || (k + 1 < v.pts.len() && steep(p.p, v.pts[k + 1].p).abs() > RAPID);
-            (match o.stand[r][k] { Some(t) => (all[a].0.water > 0.0).then_some(t.level), None => (!falls).then_some(o.line[r][k]).flatten() }.map(|l| l + if o.stand[r][k].is_some() { SURGE } else { rises(&v.pts, k) }), ice) } else { (None, false) };
-        if ice { continue; } let mut t = own.unwrap_or(f32::NEG_INFINITY); if par[a] != usize::MAX { t = t.max(top[par[a]]); } if t < foot[a] + 0.03 { continue; } top[a] = t; let st = Some(Tarn { level: t, murk: 0.6, flow: 0.25, ice: false }); if a >= runs { o.swell[a - runs] = st; } else { let (_, r, k) = all[a]; o.surge[r][k] = st; } }
+            (match o.stand[r][k] { Some(t) => (all[a].0.water > 0.0).then_some(t.level), None => (!falls).then_some(o.line[r][k]).flatten() }, ice) } else { (None, false) };
+        if ice { continue; } let mut t = own.map_or(f32::NEG_INFINITY, |l| l + SURGE); if par[a] != usize::MAX { t = t.max(top[par[a]]); } if t < foot[a] + 0.03 { continue; } top[a] = t; let st = Some(Tarn { level: t, murk: 0.6, flow: 0.25, ice: false }); if a >= runs { o.swell[a - runs] = st; } else { let (_, r, k) = all[a]; o.surge[r][k] = st; } }
 }
 /// the trial map as text, for tools/cave_map.py. R key stage country name name, then for each point x y z half-width height flow width-of-water dripstone stone depth-of-water kind-of-cave height-of-fallen-rock sharpness how-one-goes (walk stoop crawl sideways scramble shut) share-grown-over | H why stage country x y z radius height
 fn chart_net(seed: u32, half: f32) -> String {

@@ -1,7 +1,5 @@
 //! What is written on the glass: the list of places, the name of the place one enters, the volume, the credits. Drawn on the processor into one picture, only when it changes, and laid over the finished frame.
 use crate::gpu::Gpu;
-#[path="title.rs"] pub mod title;
-use title::{Deck,Screen};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 /// the places in their order: id, name, one line
 pub const PLACES: [(&str, &str, &str); 17] = [
@@ -9,8 +7,8 @@ pub const PLACES: [(&str, &str, &str); 17] = [
     ("aquarium", "The Night Aquarium", "After closing time; the jellyfish are awake"), ("pools", "The Poolrooms", "Warm water, tiled for nobody"), ("beach", "The Shore", "Surf on one side, jungle on the other"), ("rig", "The Rig", "Platforms joined by bridges, in fog"),
     ("lot", "The Lot", "The cars are parked neatly. Some upside down"), ("meadow", "The High Meadow", "Before the sun gets through"), ("forest", "More Forest Than Fits", "The same oak, again, but changed"), ("trailer", "The Trailer Park", "Blue hour. A kitchen light is on"),
     ("school", "The School", "Closed for years, and still too long"), ("playcastle", "The Play Castle", "It grew when you did"), ("library", "The Library", "Every book was read by someone"), ("castle", "The House of Stairs", "Walk up the curve of the floor")];
-const KEYS: [(&str, &str); 20] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
-#[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Begin, Resume(usize), Title, Tune, Apply, Place(usize), Louder(f32), Checkpoints, Spots, /// jump to one of the spots of this place
+const KEYS: [(&str, &str); 20] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "this list")];
+#[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Place(usize), Louder(f32), Checkpoints, Spots, /// jump to one of the spots of this place
     Spot(usize), Credits, Quit, Close }
 #[derive(PartialEq, Clone, Copy)] enum Page { Shut, List, Spots, Credits }
 struct Sheet { w: usize, h: usize, px: Vec<u8> }
@@ -22,8 +20,7 @@ impl Sheet {
 }
 fn width(f: &FontRef, s: &str, size: f32) -> f32 { let sf = f.as_scaled(PxScale::from(size)); s.chars().map(|c| sf.h_advance(f.glyph_id(c))).sum() }
 fn wrapped(f: &FontRef, s: &str, size: f32, w: f32) -> Vec<String> { let mut v = vec![String::new()]; for word in s.split_whitespace() { let l = v.last_mut().unwrap(); let t = if l.is_empty() { word.to_string() } else { format!("{l} {word}") }; if width(f, &t, size) > w && !l.is_empty() { v.push(word.into()); } else { *l = t; } } v }
-struct Glass { pipe: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, ub: wgpu::Buffer }
-pub struct Menu { pub deck: Deck, page: Page, scroll: f32, mouse: (f32, f32), rows: Vec<(f32, f32, f32, f32, usize)>, face: FontRef<'static>, slant: FontRef<'static>, glass: Option<Glass>, srgb: bool, tex: Option<(wgpu::Texture, wgpu::BindGroup, (u32, u32))>, drawn: String,
+pub struct Menu { page: Page, at: usize, scroll: f32, mouse: (f32, f32), rows: Vec<(f32, f32, f32, f32, usize)>, face: FontRef<'static>, slant: FontRef<'static>, pipe: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, ub: wgpu::Buffer, srgb: bool, tex: Option<(wgpu::Texture, wgpu::BindGroup, (u32, u32))>, drawn: String,
     /// seconds since the place was entered; what is said of the volume and for how long
     since: f32, said: f32, /// a few words about what is before him: large, small, how plainly
     word: Option<(String, String, f32)>, volume: f32, place: String, going: bool, veil: f32, /// the veil has begun to lift: it never comes back before the next journey
@@ -41,30 +38,11 @@ impl Menu {
         let layout = g.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None }, wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None }] });
         let pl = g.dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let pipe = g.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: Some("glass"), layout: Some(&pl), vertex: wgpu::VertexState { module: &m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] }, primitive: Default::default(), depth_stencil: None, multisample: Default::default(), fragment: Some(wgpu::FragmentState { module: &m, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }), multiview_mask: None, cache: g.cache() });
-        let glass=Glass { pipe, layout, ub:g.zeros(16,wgpu::BufferUsages::UNIFORM) };
-        Self::paper(Some(glass),format!("{format:?}").ends_with("Srgb"))
-    }
-    fn paper(glass:Option<Glass>,srgb:bool)->Self {
-        Menu { deck: Deck::new(), page: Page::Shut, scroll: 0.0, mouse: (0.0, 0.0), rows: vec![], face: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap(), slant: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed-Italic.ttf")).unwrap(), glass, srgb, tex: None, drawn: String::new(), since: 0.0, said: 0.0, word: None, volume: 1.0, place: String::new(), going: false, veil: 1.0, lifted: false, patience: 3.0, dark: 0.0, late: 0.0, wall: std::time::Instant::now(), spots: vec![], spot: 0, now: None, over: None, faint: 0.0, title: None, told: None, slip: None, slipped: String::new() }
+        Menu { page: Page::Shut, at: 0, scroll: 0.0, mouse: (0.0, 0.0), rows: vec![], face: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap(), slant: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed-Italic.ttf")).unwrap(), pipe, layout, ub: g.zeros(16, wgpu::BufferUsages::UNIFORM), srgb: format!("{format:?}").ends_with("Srgb"), tex: None, drawn: String::new(), since: 0.0, said: 0.0, word: None, volume: 1.0, place: String::new(), going: false, veil: 1.0, lifted: false, patience: 3.0, dark: 0.0, late: 0.0, wall: std::time::Instant::now(), spots: vec![], spot: 0, now: None, over: None, faint: 0.0, title: None, told: None, slip: None, slipped: String::new() }
     }
     pub fn is_open(&self) -> bool { self.page != Page::Shut }
-    pub fn open(&mut self) { self.root(Screen::Pause); }
-    pub fn root(&mut self,p:Screen) { self.deck.root(p); self.page=Page::List; self.dirty(); }
-    pub fn dirty(&mut self) { self.rows.clear(); self.drawn.clear(); }
-    pub fn editing(&self)->bool { self.page==Page::List && self.deck.editing }
-    pub fn input(&mut self,c:winit::keyboard::KeyCode,text:&str,ctrl:bool)->Pick {
-        use winit::keyboard::KeyCode::*;
-        self.dirty();
-        if self.page==Page::List { return self.deck.key(c,text,ctrl); }
-        match c {
-            Escape|Tab=>self.back(), ArrowUp|KeyW=>self.step(-1), ArrowDown|KeyS=>self.step(1),
-            ArrowLeft=>self.step(-20), ArrowRight=>self.step(20),
-            Enter|NumpadEnter|Space=>if self.page==Page::Credits { self.back(); } else if self.spot<self.spots.len() { return Pick::Spot(self.spot); },
-            _=>{}
-        }
-        Pick::None
-    }
-    pub fn open_spots(&mut self) { if self.page==Page::Shut { self.deck.root(Screen::Pause); } self.dirty(); self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
+    pub fn open(&mut self) { self.page = Page::List; self.at = PLACES.iter().position(|p| p.0 == self.place).unwrap_or(0); }
+    pub fn open_spots(&mut self) { self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
     /// What stands in the list, which of it is where he jumped last, and what is said over it. fresh: another list than before; else the same one has grown, and the hand stays on what it was on
     pub fn list(&mut self, v: Vec<String>, now: Option<usize>, over: Option<String>, fresh: bool) { self.now = now; self.over = over; if fresh { self.spots = v; self.spot = now.unwrap_or(0); self.drawn.clear(); } else if v != self.spots { let word = |s: &String| s.split("   ").next().unwrap_or("").to_string(); if let Some(k) = self.spots.get(self.spot).map(word) { self.spot = v.iter().position(|q| word(q) == k).unwrap_or(0); } self.spots = v; self.drawn.clear(); } }
     /// a word in the corner for a moment
@@ -80,42 +58,23 @@ impl Menu {
     pub fn shut(&mut self) { self.page = Page::Shut; }
     /// escape: from the credits back to the list, from the list back into the place
     pub fn back(&mut self) { self.page = if self.page == Page::Credits || self.page == Page::Spots { Page::List } else { Page::Shut }; }
-    pub fn credits(&mut self) { self.dirty(); self.page = Page::Credits; self.scroll = 0.0; }
+    pub fn credits(&mut self) { self.page = Page::Credits; self.scroll = 0.0; }
     pub fn go(&mut self, id: &str) { self.place = id.into(); self.title = None; self.spots.clear(); self.now = None; self.going = true; self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; }
     pub fn there(&mut self) { self.going = false; self.since = 0.0; }
     pub fn whisper(&mut self, w: Option<(String, String, f32)>) { self.word = w; }
     pub fn volume(&mut self, v: f32) { self.volume = v; self.told = None; self.said = 1.8; }
     pub fn wheel(&mut self, d: f32) { if self.page == Page::Credits { self.scroll = (self.scroll - d * 60.0).max(0.0); } else if self.is_open() { self.step(if d > 0.0 { -1 } else { 1 }); } }
-    pub fn step(&mut self,d:i32) {
-        match self.page {
-            Page::Credits=>self.scroll=(self.scroll+d as f32*60.0).max(0.0),
-            Page::Spots=>self.spot=(self.spot as i32+d).rem_euclid(self.spots.len().max(1) as i32) as usize,
-            Page::List=>self.deck.step(d), _=>{}
-        }
-    }
-    fn hit(&self)->Option<(usize,i32)> {
-        let (x,y)=self.mouse;
-        self.rows.iter().find(|r|x>r.0 && x<r.2 && y>r.1 && y<r.3).map(|r|(r.4,if x<self.deck.split(r.0,r.2) {-1} else {1}))
-    }
-    pub fn moved(&mut self,x:f32,y:f32) {
-        self.mouse=(x,y);
-        if let Some((k,_))=self.hit() {
-            if self.page==Page::Spots { self.spot=k; } else if !self.editing() { self.deck.at=k; }
-        }
-    }
-    pub fn click(&mut self)->Pick {
-        let hit=self.hit(); self.dirty();
-        if self.page==Page::Credits { self.back(); }
-        else if self.page==Page::Spots { if let Some((k,_))=hit { return Pick::Spot(k); } self.back(); }
-        else if let Some((k,d))=hit { self.deck.at=k; return self.deck.take(d,false); }
-        else { self.deck.editing=false; }
-        Pick::None
-    }
+    pub fn step(&mut self, d: i32) { if self.page == Page::Credits { self.scroll = (self.scroll + d as f32 * 60.0).max(0.0); } else if self.page == Page::Spots { self.spot = (self.spot as i32 + d).rem_euclid(self.spots.len().max(1) as i32) as usize; } else { self.at = (self.at as i32 + d).rem_euclid(PLACES.len() as i32 + 5) as usize; } }
+    pub fn side(&mut self, d: f32) -> Pick { if self.page == Page::Spots { self.step(d as i32 * 20); Pick::None } else if self.at == PLACES.len() + 2 { Pick::Louder(d) } else { Pick::None } }
+    pub fn moved(&mut self, x: f32, y: f32) { self.mouse = (x, y); if let Some(r) = self.rows.iter().find(|r| x > r.0 && x < r.2 && y > r.1 && y < r.3) { if self.page == Page::List { self.at = r.4; } else if self.page == Page::Spots { self.spot = r.4; } } }
+    pub fn click(&mut self) -> Pick { if self.page == Page::Credits { self.back(); return Pick::None; } let (x, y) = self.mouse; match self.rows.iter().find(|r| x > r.0 && x < r.2 && y > r.1 && y < r.3) { Some(r) if self.page == Page::Spots => Pick::Spot(r.4), Some(r) => { self.at = r.4; if r.4 == PLACES.len() + 2 { return Pick::Louder(if x > (r.0 + r.2) * 0.5 { 1.0 } else { -1.0 }); } self.take() } None => Pick::Close } }
+    pub fn take(&mut self) -> Pick { if self.page == Page::Credits { self.back(); return Pick::None; } if self.page == Page::Spots { return if self.spot < self.spots.len() { Pick::Spot(self.spot) } else { Pick::None }; } let n = PLACES.len(); if self.at < n { Pick::Place(self.at) } else if self.at == n { Pick::Checkpoints } else if self.at == n + 1 { Pick::Spots } else if self.at == n + 2 { Pick::Louder(1.0) } else if self.at == n + 3 { Pick::Credits } else { Pick::Quit } }
+    /// notes in the upper left corner, on a slip of dark paper, so that any single picture of a recording tells where it was
     pub fn note(&mut self, g: &Gpu, view: &wgpu::TextureView, size: (u32, u32), text: &str) {
         let u = (size.1 as f32 / 900.0).max(0.8); let z = 17.0 * u; let f = self.face.clone(); let n = text.lines().count(); let w = ((text.lines().map(|l| width(&f, l, z)).fold(0.0, f32::max) / 64.0).ceil() * 64.0 + 24.0).min(size.0 as f32) as u32; let h = ((n as f32 * z * 1.4 + 14.0) as u32).min(size.1); if w == 0 || h == 0 { return; }
-        let new = self.slip.as_ref().map(|t| t.3 != (w, h)).unwrap_or(true); if new { let t = g.dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: if self.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, texture_binding_view_dimension: None, view_formats: &[] }); let ub = g.buf(&[1.0f32, 0.0, 0.0, 0.0], wgpu::BufferUsages::UNIFORM); let b = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.glass.as_ref().unwrap().layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.create_view(&Default::default())) }, wgpu::BindGroupEntry { binding: 1, resource: ub.as_entire_binding() }] }); self.slip = Some((t, b, ub, (w, h))); }
+        let new = self.slip.as_ref().map(|t| t.3 != (w, h)).unwrap_or(true); if new { let t = g.dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: if self.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, texture_binding_view_dimension: None, view_formats: &[] }); let ub = g.buf(&[1.0f32, 0.0, 0.0, 0.0], wgpu::BufferUsages::UNIFORM); let b = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.create_view(&Default::default())) }, wgpu::BindGroupEntry { binding: 1, resource: ub.as_entire_binding() }] }); self.slip = Some((t, b, ub, (w, h))); }
         if new || self.slipped != text { self.slipped = text.into(); let mut s = Sheet { w: w as usize, h: h as usize, px: vec![0; (w * h * 4) as usize] }; s.wash(0.0, 0.0, w as f32, h as f32, [0.0; 3], |_| 0.72); for (i, l) in text.lines().enumerate() { s.text(&f, l, 10.0, 6.0 + z * (1.0 + 1.4 * i as f32), z, INK, 1.0); } g.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &self.slip.as_ref().unwrap().0, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, &s.px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }); }
-        let mut e = g.dev.create_command_encoder(&Default::default()); { let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None }); p.set_scissor_rect(0, 0, w, h); p.set_pipeline(&self.glass.as_ref().unwrap().pipe); p.set_bind_group(0, &self.slip.as_ref().unwrap().1, &[]); p.draw(0..3, 0..1); } crate::timeline::send(g, e, "menu");
+        let mut e = g.dev.create_command_encoder(&Default::default()); { let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None }); p.set_scissor_rect(0, 0, w, h); p.set_pipeline(&self.pipe); p.set_bind_group(0, &self.slip.as_ref().unwrap().1, &[]); p.draw(0..3, 0..1); } crate::timeline::send(g, e, "menu");
     }
     fn sheet(&mut self, w: usize, h: usize) -> Sheet {
         let mut s = Sheet { w, h, px: vec![0; w * h * 4] }; let u = (h as f32 / 900.0).min(w as f32 / 1300.0); let (f, i) = (self.face.clone(), self.slant.clone()); self.rows.clear();
@@ -125,10 +84,15 @@ impl Menu {
         }
         if self.page == Page::Spots {
             s.wash(0.0, 0.0, w as f32, h as f32, [0.010; 3], |x| 0.88 - 0.30 * x); let x = 90.0 * u; let name = PLACES.iter().find(|p| p.0 == self.place).map(|p| p.1).unwrap_or(""); s.text(&f, name, x, 96.0 * u, 40.0 * u, INK, 1.0); s.text(&i, if let Some(o) = &self.over { o.as_str() } else if self.spots.is_empty() { "Still looking for spots worth a visit. A few seconds." } else { "Jump to a spot. While walking, [ and ] take you to the previous and the next one." }, x, 130.0 * u, 20.0 * u, DIM, 1.0);
-            let (per, wide) = (20usize, 350.0 * u); let first = (self.spot / per).saturating_sub(3) * per; for (k, t) in self.spots.iter().enumerate().skip(first).take(per * 4) { let (c, l) = ((k - first) / per, k % per); let (px, y) = (x + c as f32 * wide, 185.0 * u + l as f32 * 32.0 * u); let on = k == self.spot; self.rows.push((px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, k)); if on { s.wash(px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, WARM, |t| 0.16 * (1.0 - t)); } let mut z = 20.0 * u; while width(&f, t, z) > wide - 44.0 * u && z > 11.0 * u { z -= 1.0; } s.text(&f, &title::fit(&f,t,z,wide-44.0*u,false), px, y, z, if on || self.now == Some(k) { WARM } else { INK }, 1.0); }
+            let (per, wide) = (20usize, 350.0 * u); let first = (self.spot / per).saturating_sub(3) * per; for (k, t) in self.spots.iter().enumerate().skip(first).take(per * 4) { let (c, l) = ((k - first) / per, k % per); let (px, y) = (x + c as f32 * wide, 185.0 * u + l as f32 * 32.0 * u); let on = k == self.spot; self.rows.push((px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, k)); if on { s.wash(px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, WARM, |t| 0.16 * (1.0 - t)); } let mut z = 20.0 * u; while width(&f, t, z) > wide - 44.0 * u && z > 11.0 * u { z -= 1.0; } s.text(&f, t, px, y, z, if on || self.now == Some(k) { WARM } else { INK }, 1.0); }
             if self.spots.len() > per * 4 { s.text(&i, "Arrow keys or wheel for more", x, h as f32 - 30.0 * u, 17.0 * u, DIM, 1.0); } return s;
         }
-        if self.page == Page::List { self.deck.paint(&mut s,&f,&i,u,self.volume,&mut self.rows); return s; }
+        if self.page == Page::List {
+            s.wash(0.0, 0.0, w as f32, h as f32, [0.010; 3], |x| 0.90 - 0.52 * (x * 1.15).clamp(0.0, 1.0)); let x = 90.0 * u; s.text(&f, "Lossy 2", x, 96.0 * u, 46.0 * u, INK, 1.0); s.text(&i, "Where would you like to go?", x, 130.0 * u, 20.0 * u, DIM, 1.0);
+            let n = PLACES.len(); let mut y = 180.0 * u; for k in 0..n + 5 { if k == n { y += 14.0 * u; } let on = k == self.at; let (name, line) = if k < n { (PLACES[k].1.to_string(), PLACES[k].2) } else if k == n { ("Checkpoints".into(), "Stuck? Go back to one of yours, or to one set by itself") } else if k == n + 1 { ("Spots in this place".into(), "Every kind of surroundings here, to jump to") } else if k == n + 2 { (format!("Sound  {}", if self.volume <= 0.0 { "off".into() } else { format!("{:.0} %", self.volume * 100.0) }), "Left and right arrows, or click either half") } else if k == n + 3 { ("Credits".into(), "") } else { ("Quit".into(), "") };
+                self.rows.push((x - 14.0 * u, y - 23.0 * u, x + 760.0 * u, y + 9.0 * u, k)); if on { s.wash(x - 14.0 * u, y - 23.0 * u, x + 760.0 * u, y + 9.0 * u, WARM, |t| 0.16 * (1.0 - t)); } let here = k < n && PLACES[k].0 == self.place; s.text(&f, &name, x, y, 22.0 * u, if on { WARM } else { INK }, 1.0); if here { s.text(&i, "you are here", x + 270.0 * u, y, 17.0 * u, WARM, 0.8); } else { s.text(&i, line, x + 270.0 * u, y, 17.0 * u, DIM, if on { 1.0 } else { 0.75 }); } y += 31.5 * u; }
+            let kx = (x + 830.0 * u).min(w as f32 - 400.0 * u); let mut y = 180.0 * u; for (k, t) in KEYS { s.text(&f, k, kx, y, 17.0 * u, INK, 0.95); s.text(&i, t, kx + 185.0 * u, y, 17.0 * u, DIM, 1.0); y += 29.0 * u; } return s;
+        }
         let p = PLACES.iter().find(|p| p.0 == self.place); if self.going || self.since < 7.0 { if let Some(p) = p { let z = 44.0 * u; s.text(&f, p.1, (w as f32 - width(&f, p.1, z)) * 0.5, h as f32 * 0.44, z, INK, 1.0); let spot = self.title.as_ref(); let t = if self.going { "gathering what is left of it" } else if let Some(t) = spot { t.as_str() } else { p.2 }; s.text(&i, t, (w as f32 - width(&i, t, 21.0 * u)) * 0.5, h as f32 * 0.44 + 44.0 * u, 21.0 * u, DIM, 1.0); let t = if spot.is_some() { "[ and ]: previous and next spot     T: all spots here     Esc: all places and keys" } else { "Esc: all places and keys     Page Down: next place     T: spots in this place     F: torch" }; s.text(&f, t, (w as f32 - width(&f, t, 17.0 * u)) * 0.5, h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); } }
         if let Some((a, b, _)) = &self.word { if self.since >= 7.0 || self.lifted && self.since > 3.0 && !self.going { let y = h as f32 * 0.80; let mut mid = |s: &mut Sheet, f: &FontRef, t: &str, y: f32, z: f32, c: [f32; 3], a: f32| { let mut z = z; while width(f, t, z) > w as f32 * 0.8 && z > 8.0 { z *= 0.95; } let x = (w as f32 - width(f, t, z)) * 0.5; s.text(f, t, x + 1.2 * u, y + 1.2 * u, z, [0.0; 3], 0.75 * a); s.text(f, t, x, y, z, c, a); }; if a.is_empty() { mid(&mut s, &i, b, h as f32 - 22.0 * u, 17.0 * u, INK, 0.9); } else { mid(&mut s, &i, a, y, 25.0 * u, INK, 0.92); mid(&mut s, &f, b, y + 27.0 * u, 16.0 * u, DIM, 1.0); mid(&mut s, &i, "E: take it", y + 56.0 * u, 15.0 * u, DIM, 0.85); } } }
         if self.said > 0.0 { let t = if let Some(t) = &self.told { t.clone() } else if self.volume <= 0.0 { "Sound off".to_string() } else { format!("Sound {:.0} %", self.volume * 100.0) }; s.text(&f, &t, w as f32 - width(&f, &t, 20.0 * u) - 40.0 * u, 50.0 * u, 20.0 * u, INK, 0.9); } s
@@ -137,41 +101,14 @@ impl Menu {
     pub fn draw(&mut self, g: &Gpu, view: &wgpu::TextureView, size: (u32, u32), dt: f32, waiting: usize, clear: bool) {
         self.since += dt; let real = self.wall.elapsed().as_secs_f32().min(3.0); self.wall = std::time::Instant::now(); self.dark = if self.lifted || self.going { self.late = 0.0; 0.0 } else { self.late += real; self.dark + real }; self.said = (self.said - dt).max(0.0); if !self.going && !self.lifted && self.since > 0.6 && (waiting <= 12 || self.dark > self.patience) { self.lifted = true; self.since = 1.0; if std::env::var("PROF").is_ok() { println!("PROF title: dark for {:.1} s, {waiting} still waiting", self.late); } } let held = !self.lifted; if held { /* the name stays until there is something to see */ self.since = self.since.min(2.5); self.veil = 1.0; } else { self.veil = (self.veil - dt / 1.2).max(0.0); }
         let show = if self.is_open() || self.said > 0.0 || held { 1.0 } else { (1.0 - (self.since - 4.5) / 1.8).clamp(0.0, 1.0).max(self.word.as_ref().map(|w| w.2).unwrap_or(0.0)) }; if show <= 0.0 && self.veil <= 0.0 && self.faint <= 0.0 && !clear { return; }
-        let key = format!("{:?} {} {:?} {:?} {} {} {} {} {} {} {}", self.over, self.spot, self.now, size, self.page as u8, self.deck.at, self.scroll, self.place, self.going, self.said > 0.0, (self.volume * 100.0).round()) + if self.since < 3.0 { "a" } else if self.since < 7.0 { "c" } else { "b" } + &self.word.as_ref().map(|w| format!("{}|{}", w.0, w.1)).unwrap_or_default(); if key != self.drawn || self.tex.is_none() { self.drawn = key; let s = self.sheet(size.0 as usize, size.1 as usize); if self.tex.as_ref().map(|t| t.2 != size).unwrap_or(true) { let t = g.dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: if self.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, texture_binding_view_dimension: None, view_formats: &[] }); let b = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.glass.as_ref().unwrap().layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.create_view(&Default::default())) }, wgpu::BindGroupEntry { binding: 1, resource: self.glass.as_ref().unwrap().ub.as_entire_binding() }] }); self.tex = Some((t, b, size)); }
+        let key = format!("{:?} {} {:?} {:?} {} {} {} {} {} {} {}", self.over, self.spot, self.now, size, self.page as u8, self.at, self.scroll, self.place, self.going, self.said > 0.0, (self.volume * 100.0).round()) + if self.since < 3.0 { "a" } else if self.since < 7.0 { "c" } else { "b" } + &self.word.as_ref().map(|w| format!("{}|{}", w.0, w.1)).unwrap_or_default(); if key != self.drawn || self.tex.is_none() { self.drawn = key; let s = self.sheet(size.0 as usize, size.1 as usize); if self.tex.as_ref().map(|t| t.2 != size).unwrap_or(true) { let t = g.dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: if self.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, texture_binding_view_dimension: None, view_formats: &[] }); let b = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.create_view(&Default::default())) }, wgpu::BindGroupEntry { binding: 1, resource: self.ub.as_entire_binding() }] }); self.tex = Some((t, b, size)); }
             g.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &self.tex.as_ref().unwrap().0, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, &s.px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: None }, wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }); }
-        g.queue.write_buffer(&self.glass.as_ref().unwrap().ub, 0, bytemuck::cast_slice(&[show, self.veil, self.faint, 0.0])); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None }); p.set_pipeline(&self.glass.as_ref().unwrap().pipe); p.set_bind_group(0, &self.tex.as_ref().unwrap().1, &[]); p.draw(0..3, 0..1); } crate::timeline::send(g, e, "menu");
+        g.queue.write_buffer(&self.ub, 0, bytemuck::cast_slice(&[show, self.veil, self.faint, 0.0])); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None }); p.set_pipeline(&self.pipe); p.set_bind_group(0, &self.tex.as_ref().unwrap().1, &[]); p.draw(0..3, 0..1); } crate::timeline::send(g, e, "menu");
     }
 }
 #[cfg(test)] mod tests { use super::*;
     /// every place of the game stands in the list and the other way round
     #[test] fn lifts_once() { let step = |lifted: &mut bool, since: &mut f32, waiting: usize| { *since += 0.02; if !*lifted && *since > 0.6 && (waiting <= 12 || *since > 3.0) { *lifted = true; } *lifted }; let (mut l, mut s) = (false, 0.0); let mut seen = false; for i in 0..2000 { let w = if (i / 40) % 2 == 0 { 200 } else { 0 }; let up = step(&mut l, &mut s, w); assert!(!seen || up); seen |= up; } assert!(seen); }
     #[test] fn all_places() { let a: Vec<_> = crate::scenes::all().iter().map(|s| s.id()).filter(|i| !crate::scenes::BENCHES.contains(i)).collect(); let b: Vec<_> = PLACES.iter().map(|p| p.0).collect(); assert_eq!(a, b); }
-    #[test] fn pictures() {
-        use Screen::*;
-        std::fs::create_dir_all("target/pages").unwrap();
-        let mut m=Menu::paper(None,true); m.place="library".into();
-        m.spots=(0..47).map(|i| format!("Joint maze, dry and tight {i}")).collect(); m.now=Some(3); m.spot=25;
-        m.deck.input="The long way home".into(); m.deck.seed=m.deck.chosen(); m.deck.word=m.deck.input.clone();
-        for (w,h) in [(1280,720),(3840,2160)] {
-            let save=|label:&str,s:Sheet| {
-                let rgb:Vec<_>=s.px.chunks_exact(4).flat_map(|p|[p[0],p[1],p[2]]).collect();
-                crate::trace::save(&format!("target/pages/{label}-{h}.png"),w as u32,h as u32,&rgb);
-            };
-            for (label,page) in [("Spots",Page::Spots),("Credits",Page::Credits),("Shut",Page::Shut)] {
-                m.page=page; save(label,m.sheet(w,h));
-            }
-            m.deck.worlds.clear();
-            m.root(Title); m.deck.caving=Some(title::Caving::First); save("Caving",m.sheet(w,h));
-            for (label,p) in [("First",Title),("Pause",Pause),("New",New),("Places",Places),("Keys",Keys),("Worlds",Worlds),("Title",Title),("Picture",Picture)] {
-                if p==Worlds {
-                    for (k,id) in ["caverns","caves","forest","library"].into_iter().enumerate() {
-                        let stand=crate::stay::Stand::eye(glam::Vec3::ZERO,0.0,0.0);
-                        m.deck.worlds.push(crate::saves::Point { auto:false, mode:crate::mode::Mode::Creative, word:String::new(), id:id.into(), seed:1073741823-k as u32,
-                            stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true });
-                    }
-                }
-                m.root(p); save(label,m.sheet(w,h));
-            }
-        }
-    }
+    #[test] fn pictures() { let inst = wgpu::Instance::default(); let (g, _) = Gpu::new(&inst, None); let mut m = Menu::new(&g, wgpu::TextureFormat::Bgra8UnormSrgb); m.place = "library".into(); m.spots = (0..47).map(|i| format!("Joint maze, dry and tight {i}")).collect(); m.now = Some(3); m.spot = 25; for (n, p) in [("spots", Page::Spots), ("list", Page::List), ("credits", Page::Credits), ("shut", Page::Shut)] { m.page = p; let s = m.sheet(1600, 900); let mut px = s.px.clone(); for q in px.chunks_mut(4) { let a = q[3] as f32 / 255.0; for k in 0..3 { q[k] = (q[k] as f32 + 90.0 * (1.0 - a)) as u8; } } let px: Vec<u8> = px.chunks(4).flat_map(|q| [q[0], q[1], q[2]]).collect(); crate::trace::save(&format!("/tmp/menu-{n}.png"), 1600, 900, &px); } }
 }

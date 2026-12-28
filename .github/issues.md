@@ -1,4 +1,4 @@
-# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. A heading `## #48` adds what stands below it to issue 48, once. A heading `## done: TITLE` closes the issue of that title. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
+# Issues to open. The workflow `issues.yml` opens each heading below that has no issue of that title yet, open or closed. The issues at GitHub are the list that counts; this file is only the way in. A heading `## #48` adds what stands below it to issue 48, once. Places are "eye yaw pitch", scene caves, seed 7: `--pos x,y,z --yaw --pitch`.
 
 ## Holes to the open air are not photoreal [caves, realism, look first]
 Seen in BB at 116.42,28.31,56.91 5.858 -0.062 (the bottom of a shaft with daylight).
@@ -26,8 +26,8 @@ Ripples run at the speed of a long wave whatever their length. Short ones should
 ## Water run up on rocks laps back too fast [water]
 After somebody has thrown water on a bank or on stones, it runs and laps quicker than real water does.
 
-## Seed 18: water ends in the air at some falls when it floods [water]
-The test `edges_18` fails since steep water is a film: 652 of 504027 cells at a rise of 0.75 m and 606 of 524584 at 1 m, the limit is one in a thousand (before: 353 and 543). No single cause: runs of 5 to 40 cells, most of them within 2 to 4 m of a fall, for example at -157.62,17.51,-167.12 and -175.12,9.88,-132.12. Seeds 3 and 7 pass.
+## Steep, fast running water shows holes and shards [water]
+On steep sheets the search for the surface finds it too late or not at all for about a quarter of the lines of sight. The cure is written, not finished (branch `springs3`).
 
 ## Springs that fall from a wall look broken [water, realism]
 A spring that comes out of a wall should be a sheet, a rill or drops, with the wet wall, the lime it left and a pool below. Slivers of water hang beside it.
@@ -62,12 +62,6 @@ One can go out on the water, but cliffs with sea caves stand all round it. Swell
 Breakers and swell of the scene The Shore are drawn by other rules than cave water. One water for all scenes.
 
 ## Waterfalls and rimstone dams are hardly ever built [caves, feature]
-
-## Thin slivers of rock stand between the hollows dug at a spring [caves, water]
-Where the diggings of a spring or a sink nearly meet, a sheet of mud or rock a few centimetres thick stays between them. A pool should be one hollow. Places (x, y, z): seed 18: -677.62,8.85,438.38; -680.38,8.76,449.62; 29.62,24.83,-531.62; seed 7: 8.12,36.22,-478.12; 45.88,18.89,-463.62; -10.38,26.34,-505.12; -690.88,25.03,451.62; -674.78,1.17,524.72. Test: `nothing_thin_is_left`.
-
-## Rimstone dams are written and switched off [caves, water, realism]
-Low dams of flowstone along the edges of pools (caverns_dams.rs, `DAMS`). The one picture taken so far, at 59.28,4.00,-75.59 1.571 -0.714, shows white lobes with hard dark lines and no water behind them. They stay off until pictures speak for them; otherwise take them out.
 
 ## Ice is never clear as glass [ice, realism]
 Some cave ice is transparent. Here it is white and blue everywhere, with dark lines along cracks, square hollows and corners that are too clean.
@@ -237,14 +231,12 @@ A floor at exactly y = 0 with relief: where the relief dips below the border the
 
 ## Airlocks between the levels [engine, feature]
 A room with features of both places: open, enter, close, wait while something mechanical or natural happens and the next level loads. It joins the same two places for good.
-Nine ways between caves, beach, rig, aquarium, pools and The Complex are planned in docs/WAYS.md; the mine between caves and Complex comes first.
 
 ## Holes to the sky and sea caves as ways between levels [engine, caves, sea, feature]
 An idea to think through, not decided. Some openings may be climbed after all: a long, hard climb that comes out in another level, never in an outside that is an end. No way out stays true: every way leads into another endless place.
 - Each opening belongs to one level and one spot in it, for good: a sinkhole in the forest, in the high meadow, in the jungle behind the shore, a hole broken through the asphalt of the car park, a dug shaft in the desert over The Complex. From up there the same hole is a black mouth in the ground, and climbing down leads back.
 - What hangs, falls and grows in the shaft tells where it goes: jungle roots and warm mist, pine needles and cold air, sand trickling, lumps of asphalt.
 - Sea caves join the open sea of the caves to the jungle shore: one swims or wades in on one side and comes out in a sea cave on the other beach.
-- By boat (an idea of the player): board a rowboat and row out to sea; the fog closes behind it, no shore is in sight while the next place loads, and another coast comes out of the fog: sea caves, The Shore, the jungle beach, The Rig. The same boat at the same mooring leads back.
 - The climb is the time to load. Somewhere on it both worlds must be out of sight: a bend, a ledge under an overhang, a thick layer of mist, an old grating or a hatch in a well ring that has to be opened. That keeps to the rule of the airlocks: something made by people, a wait with something going on in it, and the same two places for good.
 - Most openings stay out of reach. Those that can be climbed show it by what somebody left: a rusted ladder that begins too high, a rope, cut steps, iron pins.
 - Needs first: climbing by true holds and strength, trees and true plants, two levels loaded at once.
@@ -280,23 +272,6 @@ The test `scenes::bunker::tests::walkable` fails: 4 of 92 ways. Seed 7: -25.9,-2
 ## One water for the whole game, proved in every use [water, sea, the night aquarium, tidy]
 Caves, sea, tanks and flooded works share one system. Where it does not suffice it is widened, not doubled, and a change is done only when all uses hold: brook, steep sheet, pool, flood, drowned passage, ice water, sea, later tank and flooded room. Wanted: one short list of checks and pictures, a place by lot for each use, run before every version that touches water.
 
-## The sea after the prototype [sea, caves, realism, feature]
-The player, after a long walk through it: "Much better ocean waves. Sea life and deco. much better terrain. much better sea cave formation and formations. A review of water physics as cave and sea water meet. Some consideration of transfer to other levels even though that isnt implemented yet." Design: docs/SEA.md.
-- Waves: a true spectrum from all sides of the wind, fine ripples that stay sharp, foam and wash where water strikes rock.
-- Terrain: stacks and cliffs out of one frame of joints and beds, blocks fallen at the foot, ledges, notches.
-- Sea caves: dug by the sea along cracks, boulder beaches, blowholes, old tubes cut open; what grows in them and what salt does to it.
-- Life and what lies about: zones of growth from the cliff top to the deep and from the mouth into the dark, driftwood, wrack, shells, birds, fish.
-- Where the river of a cave meets the sea: fresh water over salt, the shimmer between, plume, tide.
-- Places kept free where a way to another level can come later (the jungle shore first).
-- Life and water are made for all their users at once: aquariums, beach, rig, ocean, sea caves.
-
-## The first start of a new version takes minutes [engine, speed]
-All shaders are prepared once per version and then kept in `coverings` (`wgpu_pipeline_cache_*.shaders`). Measured 28 Dec 2026 with a busy processor: 325 s of black screen with a title before the first picture, 17 s when they are kept. Longest: `main` 292 s, `bricks` 219 s, `airmap` 161 s, `dress` 112 s, `voxels` 110 s, `bake` 106 s (they run side by side). Not yet measured on a quiet computer.
-Wanted: say on the screen what is being done and how far it is; prepare the caves first and let the walker in as soon as the needed ones are there; find out why `main` and `bricks` take so long (loops unrolled by the driver); keep what did not change between versions.
-
-## A sea cave that halves the frame rate [sea, caves, speed]
-In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 52 ms a picture, 25 everywhere else round this sea: 14 to 20 pictures a second.
-
 ## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
 Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
 
@@ -305,31 +280,3 @@ Two functions are named `coat`. Last checked on 25 December.
 
 ## #48
 Cause found of a second fault that belongs here: at 117.00,21.04,40.64 4.347 -0.261, sixteen metres from the shaft, bedded and stained rock ends along a ruled diagonal, beyond it is a blurred grey without beds. Around every opening the true rock is swapped for a plain one inside an egg-shaped zone (`MOSS` in `caverns_new.rs`). The green fades out towards the border of the zone, the plain rock does not. The zone has to go; light and wet should work on the rock that is there.
-
-## Dying again soon wakes one at the checkpoint before, and a rescue key with a price [all levels, feature]
-Dying wakes one at the newest checkpoint. Dying again within about two minutes leads to the one before it, and so on backwards, so that nobody is caught in a place that kills.
-- Today drowning already leads to the newest safe checkpoint, but always to the same one.
-- The rescue key: R held for a second sets one back to the last edge, as now, at no cost. Held on, it offers the last few checkpoints, at a price: one wakes cold and tired, with less in the lamp.
-- Dying has the same price, so that nobody drowns on purpose to be rescued.
-- Survival only. In creative all checkpoints stay free.
-
-## done: Rings from a splash spread too fast
-In BC rings run as fast as they do in water of that depth.
-
-## done: Seed 18: water ends in the air at some falls when it floods
-In BC the test `edges_18` passes: a film of water goes on over its ledge and bends down into the water below.
-
-## done: Sinks and springs in ice caves are cut in brown limestone
-In BC every spring and every sink is dug in the rock of its place; in a glacier a sink is melted into the ice.
-
-## done: A spring gives much less water than its stream carries off
-In BC the test `mouths_give_what_the_map_carries` holds all 189 springs, sinks and falls of its regions against the map: none gives something else. Water of a strand that rock blocks goes over with the others.
-
-## done: Rock plates on the walls of glacier caves
-In BC walls and bed ask one map of the rock: a glacier is ice down to its bed.
-
-## done: A main menu, and a way to choose the seed
-In BC, with settings for the picture.
-
-## done: The open sea, ringed by sea caves
-A first version is in BC. What it still lacks stands in "The sea after the prototype".
