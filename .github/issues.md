@@ -284,6 +284,10 @@ The player, after a long walk through it: "Much better ocean waves. Sea life and
 - Places kept free where a way to another level can come later (the jungle shore first).
 - Life and water are made for all their users at once: aquariums, beach, rig, ocean, sea caves.
 
+## The first start of a new version takes minutes [engine, speed]
+All shaders are prepared once per version and then kept in `coverings` (`wgpu_pipeline_cache_*.shaders`). Measured 28 Dec 2026 with a busy processor: 325 s of black screen with a title before the first picture, 17 s when they are kept. Longest: `main` 292 s, `bricks` 219 s, `airmap` 161 s, `dress` 112 s, `voxels` 110 s, `bake` 106 s (they run side by side). Not yet measured on a quiet computer.
+Wanted: say on the screen what is being done and how far it is; prepare the caves first and let the walker in as soon as the needed ones are there; find out why `main` and `bricks` take so long (loops unrolled by the driver); keep what did not change between versions.
+
 ## A sea cave that halves the frame rate [sea, caves, speed]
 In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 52 ms a picture, 25 everywhere else round this sea: 14 to 20 pictures a second.
 
