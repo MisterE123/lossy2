@@ -185,7 +185,7 @@ fn ahead(seed: u32, fs: &[Arc<Feat>], a: &Aabb) {
 fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], waters: &[(i32, i32)]) {
     let _plan = Planning::begin();
     #[derive(Clone, Copy, Hash, PartialEq, Eq)]
-    enum Job { Keep(usize), Wet(usize), Lay(usize), Dress(usize), Raw(i32, i32, bool), Course(i32, i32, bool), Pond(i32, i32) }
+    enum Job { Keep(usize), Wet(usize), Lay(usize), Dress(usize), Raw(i32, i32, bool), Course(i32, i32, bool), Sea(i32, i32), Pond(i32, i32) }
     use Job::*;
     struct Work { seed: u32, rain: bool, fs: Vec<Arc<Feat>>, ids: HashMap<(u32, u32, u32), usize>, jobs: Vec<Job>, by: HashMap<Job, usize>, after: Vec<Vec<usize>>, need: Vec<usize>, cost: Vec<usize> }
     impl Work {
@@ -193,6 +193,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
         fn wet(&mut self, i: usize, before: &mut Vec<usize>) {
             if gets_wet(&self.fs[i]) { before.push(self.add(Wet(i))); }
         }
+        fn sea(&mut self, lo: Vec3, hi: Vec3, before: &mut Vec<usize>) { let (a, b) = (home(lo), home(hi - 0.01)); for z in a.1..=b.1 { for x in a.0..=b.0 { if !sea_comes(self.seed, x, z).is_empty() { before.push(self.add(Sea(x, z))); } } } }
         fn add(&mut self, job: Job) -> usize {
             if let Some(&i) = self.by.get(&job) { return i; }
             let seed = self.seed; let mut before = vec![];
@@ -218,7 +219,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
                     let input = course_points(seed, x, z, high);
                     let (d, l, h) = &*input;
                     if !d.is_empty() {
-                        let (lo, hi, _) = course_area(*l, *h); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); self.wet(i, &mut before); }
+                        let (lo, hi, _) = course_area(*l, *h); self.sea(lo, hi, &mut before); for q in feats(seed, &Aabb { lo, hi }) { let i = self.feature(q); before.push(self.add(Lay(i))); self.wet(i, &mut before); }
                         // The everyday water has built its dams before a flood comes.
                         if high && dammed() { for (u, v) in squares_in(seed, lo - 1.0, hi + 1.0, false) { before.push(self.add(Raw(u, v, false))); } }
                     }
@@ -239,10 +240,12 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
                     }
                     d.len()
                 }
+                // the sea in one tile finds its way through the rock as it stands there
+                Sea(x, z) => { for (q, _) in sea_comes(seed, x, z) { for f in feats(seed, &sea_rock(q.y, x, z)) { let j = self.feature(f); before.push(self.add(Lay(j))); self.wet(j, &mut before); } } 1 }
                 Pond(x, z) => {
                     let lo = vec3(x as f32 * WT, 0.0, z as f32 * WT); let hi = lo + vec3(WT, 0.0, WT);
                     for high in [false, true] { if high && !self.rain { break; } for (u, v) in squares_in(seed, lo - WS, hi + WS, high) { before.push(self.add(Course(u, v, high))); } }
-                    for (q, _) in sea_caves(seed, lo, hi) { for f in feats(seed, &sea_rock(q.y, x, z)) { let j = self.feature(f); before.push(self.add(Lay(j))); self.wet(j, &mut before); } }
+                    self.sea(lo, hi, &mut before);
                     1
                 }
             };
@@ -259,7 +262,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
     for i in (0..n).rev() { w.cost[i] += w.after[i].iter().map(|&j| w.cost[j]).max().unwrap_or(0); }
     let rank = |i: usize| (w.cost[i] * (8 + w.after[i].len().min(32)), i);
     let ready: std::collections::BinaryHeap<_> = (0..n).filter(|&i| w.need[i] == 0).map(rank).collect();
-    let prof = std::env::var("PROF").is_ok(); let slow = Mutex::new((0.0f32, 0usize)); let sums = Mutex::new([(0usize, 0.0f32); 7]); let began = std::time::Instant::now();
+    let prof = std::env::var("PROF").is_ok(); let slow = Mutex::new((0.0f32, 0usize)); let sums = Mutex::new([(0usize, 0.0f32); 8]); let began = std::time::Instant::now();
     let queue = Mutex::new((ready, w.need, false)); let wake = std::sync::Condvar::new();
     // Every input was put in the list before its user. Thus the first unfinished job is running or ready, even with just one worker.
     // Nobody holds the queue while making anything. A lookup missed here makes its own inputs in the same order, never waiting for a queued job.
@@ -277,9 +280,9 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
         let start = std::time::Instant::now();
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match w.jobs[i] {
             Keep(k) => { kept(seed, &w.fs[k]); } Wet(k) => { wets(seed, &w.fs[k]); } Lay(k) => { laid(seed, &w.fs[k]); } Dress(k) => { dressed(seed, &w.fs[k]); }
-            Raw(x, z, high) => { raw(seed, x, z, high); } Course(x, z, high) => { course(seed, x, z, high); } Pond(x, z) => { ponds_in(seed, x, z, w.rain); }
+            Raw(x, z, high) => { raw(seed, x, z, high); } Course(x, z, high) => { course(seed, x, z, high); } Sea(x, z) => { sea_ponds(seed, x, z); } Pond(x, z) => { ponds_in(seed, x, z, w.rain); }
         }));
-        if prof { let s = match w.jobs[i] { Keep(_) => 0, Wet(_) => 1, Lay(_) => 2, Dress(_) => 3, Raw(..) => 4, Course(..) => 5, Pond(..) => 6 }; let mut c = sums.lock().unwrap(); c[s].0 += 1; c[s].1 += start.elapsed().as_secs_f32(); }
+        if prof { let s = match w.jobs[i] { Keep(_) => 0, Wet(_) => 1, Lay(_) => 2, Dress(_) => 3, Raw(..) => 4, Course(..) => 5, Pond(..) => 6, Sea(..) => 7 }; let mut c = sums.lock().unwrap(); c[s].0 += 1; c[s].1 += start.elapsed().as_secs_f32(); }
         if prof { if let Wet(k) | Lay(k) | Dress(k) = w.jobs[i] {
             let t = start.elapsed().as_secs_f32(); let f = &w.fs[k];
             let what = match w.jobs[i] { Wet(_) => "wet", Lay(_) => "laid", _ => { let mut s = slow.lock().unwrap(); if t > s.0 { *s = (t, k); } "dressed" } };
@@ -289,7 +292,7 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
         if let Err(e) = done { q.2 = true; drop(q); wake.notify_all(); std::panic::resume_unwind(e); }
         for &j in &w.after[i] { q.1[j] -= 1; if q.1[j] == 0 { q.0.push(rank(j)); wake.notify_one(); } }
     });
-    if prof { let c = sums.into_inner().unwrap(); eprintln!("PROF ahead {:.2} s for {} asked: {}", began.elapsed().as_secs_f32(), fs.len(), ["kept", "wet", "laid", "dressed", "raw", "course", "pond"].iter().zip(c).map(|(n, (k, t))| format!("{n} {k} in {t:.1} s")).collect::<Vec<_>>().join(", ")); }
+    if prof { let c = sums.into_inner().unwrap(); eprintln!("PROF ahead {:.2} s for {} asked: {}", began.elapsed().as_secs_f32(), fs.len(), ["kept", "wet", "laid", "dressed", "raw", "course", "pond", "sea"].iter().zip(c).map(|(n, (k, t))| format!("{n} {k} in {t:.1} s")).collect::<Vec<_>>().join(", ")); }
     if prof { let (t, i) = slow.into_inner().unwrap(); if t > 0.0 { let f = &w.fs[i]; eprintln!("PROF slowest {t:.2} s: {} to {}", f.lo, f.hi); } }
 }
 /// how many cores the planning keeps busy just now

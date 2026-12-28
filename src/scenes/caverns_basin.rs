@@ -92,12 +92,20 @@ const LAPS: usize = 3;
 const TURNS: usize = 32;
 /// the rock one has to know to say where the sea stands in a tile of its caves. The order of the jobs (caverns.rs, ahead) must know it too
 fn sea_rock(y: f32, i: i32, j: i32) -> Aabb { let m = (TURNS + LAPS + 2) as f32 * WS; let lo = vec3(i as f32 * WT, y, j as f32 * WT); Aabb { lo: lo - vec3(m, MIDST + 2.0, m), hi: lo + vec3(WT + m, 2.0, WT + m) } }
+/// the sea in one tile: the sheet that is drawn, over each cell how deep down it goes, if it stands there, and its height
+type SeaCells = (Option<Pond>, Vec<Option<f32>>, f32);
+fn sea_ponds(seed: u32, i: i32, j: i32) -> Arc<Vec<SeaCells>> { static C: Kept<(u32, i32, i32), Arc<Vec<SeaCells>>> = OnceLock::new(); once(&C, (seed, i, j), 900, || Arc::new(sea_poured(seed, i, j))) }
+/// does the sea come into a tile with cells of its caves? Then it asks for the rock round there
+fn sea_comes(seed: u32, i: i32, j: i32) -> Vec<(Arc<Sea>, Vec<usize>)> { let lo = vec3(i as f32 * WT, 0.0, j as f32 * WT); let m = (TURNS + LAPS + 1) as f32 * WS; sea_caves(seed, lo - m, lo + WT + m) }
+/// The sea as the courses of the rivers know it, over a stretch of ground: asked with the middle of a cell and with the bottom and the top of the air there, the height of the sea if it stands in that air. To all other water that height is given, and it is where that water ends, on dry days and in a flood
+fn sea_in(seed: u32, lo: Vec3, hi: Vec3) -> impl Fn(Vec3, f32, f32) -> Option<f32> { let (a, b) = (home(lo), home(hi)); let by: HashMap<(i32, i32), Arc<Vec<SeaCells>>> = (a.1..=b.1).flat_map(|j| (a.0..=b.0).map(move |i| (i, j))).map(|t| (t, sea_ponds(seed, t.0, t.1))).filter(|t| !t.1.is_empty()).collect(); let e = (WT / WS) as usize + 2;
+    move |p, b, r| { if by.is_empty() { return None; } let t = home(p); let c = |v: f32, i: i32| ((v - i as f32 * WT) / WS) as usize + 1; by.get(&t)?.iter().find_map(|(_, bed, y)| bed[c(p.x, t.0) + e * c(p.z, t.1)].filter(|d| b < *y && r > *d).map(|_| *y)) } }
 /// The water in the caves of the sea, in one tile: the sea itself at its own height, as cells, for a cave has no round shore. It begins where the open water ends (plan::RIM), and is one surface with it: the same height, the same waves (sea.wgsl, calmed).
 /// The sea stands where it can come to. A cave of the sea falls towards its mouth all along, so on its line, where that lies under the sea, there is sea water; from there it goes on from column to column through the open air, never through rock. The way it may go is bounded, so every tile finds the same without knowing the whole cave.
 /// With it goes how far down it goes in every cell, and its height: there no other water stands (`pour`). The rim of the open water counts among them, for it lies in tiles too that no cave comes to
-fn sea_ponds(seed: u32, i: i32, j: i32) -> Vec<(Option<Pond>, Vec<Option<f32>>, f32)> {
+fn sea_poured(seed: u32, i: i32, j: i32) -> Vec<SeaCells> {
     let lo = vec3(i as f32 * WT, 0.0, j as f32 * WT); let mut out = vec![]; let e = (WT / WS) as usize + 2; let m = TURNS + LAPS; let n = e + 2 * m;
-    for (q, caves) in sea_caves(seed, lo - (m + 1) as f32 * WS, lo + WT + (m + 1) as f32 * WS) { let y = q.y; let at = |k: usize| lo + vec3(((k % n) as f32 - m as f32 - 0.5) * WS, y, ((k / n) as f32 - m as f32 - 0.5) * WS);
+    for (q, caves) in sea_comes(seed, i, j) { let y = q.y; let at = |k: usize| lo + vec3(((k % n) as f32 - m as f32 - 0.5) * WS, y, ((k / n) as f32 - m as f32 - 0.5) * WS);
         // on the line of a cave, but for the last metres to its walls
         let mut from: Vec<usize> = vec![]; for c in caves { for s in q.caves[c].pts.windows(2) { let (a, d) = (flat(s[0].p), flat(s[1].p - s[0].p)); let w = s[0].w.min(s[1].w); let w = (0.6 * w).max(w - 4.0).max(WS * 0.8); let g = |v: f32, o: f32| (((v - o) / WS + m as f32 + 1.0).max(0.0) as usize).min(n); for z in g(a.z.min(a.z + d.z) - w, lo.z)..g(a.z.max(a.z + d.z) + w, lo.z) { for x in g(a.x.min(a.x + d.x) - w, lo.x)..g(a.x.max(a.x + d.x) + w, lo.x) { let k = x + n * z; let p = flat(at(k)); let u = ((p - a).dot(d) / d.length_squared().max(1e-4)).clamp(0.0, 1.0); if (p - a - d * u).length() < w && s[0].p.y + (s[1].p.y - s[0].p.y) * u < y - 0.05 { from.push(k); } } } } }
         if from.is_empty() { continue; } from.sort(); from.dedup(); let a = sea_rock(y, i, j); let fl = rock_at(seed, a.lo, a.hi);
