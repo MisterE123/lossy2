@@ -81,6 +81,11 @@ Thin leftovers of a sheet with nothing behind them.
 ## Dark specks on far rock, ragged rims at streams [caves, picture]
 Specks of missing surface under ledges and at the rim of a stream; the floor smears for a moment while one walks.
 
+## White water on steep streams looks fake [water, realism, look first]
+Seen in BB at 732.56,28.55,-363.02 0.867 -0.907. Flat white flakes on an even slope. It should be steps and pools: smooth dark tongues, a churning mound of bubbles where the water strikes, streaks that clear within a few decimetres. Air becomes something the water carries, the same for brooks, springs, floods and breakers.
+
+At the same place the brown rock of the stream's trench lies on the marble in patches, some with edges in square steps: a solid seems to be known in one block and not in the next.
+
 ## Flowstone in marble looks sprayed on [caves, realism, look first]
 Seen in BB at 546.82,50.87,-104.11 1.860 0.311. One orange arch covers wall and roof and ends along a smooth curve; shaft, cone and stalactites beside each other have colours that do not belong together; the bands of the marble are too even. A sheet of calcite is painted as an ellipsoid round a group of dripstone (caverns_dress.rs `skin`, `coat`). It must lie where water ran, below its source, and take its colour from that water. Being worked on (branch `film`).
 
