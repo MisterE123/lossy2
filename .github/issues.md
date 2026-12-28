@@ -216,6 +216,8 @@ True kinds only, each where its food, damp and dark allow it, few and easily mis
 - What feeds them: leaves and twigs brought by floods, droppings, crickets, mould on old wood.
 - Which kinds live together follows the region a cave is like: the Virginias, Kentucky, the Dinaric karst with its olm, Mexico. Ice caves, lava tubes and sea caves have their own few.
 - Bats asleep in winter should be left alone: light and noise wake them, and that costs them. Understated, no lecture.
+- The dead belong to it: a bat under its roost with white mould, a cricket shell, a deer or raccoon that fell down a shaft, whole at the foot of it and scattered by water and gnawers further in. Fresh ones feed beetles and flies.
+- Old bones: heaps on the cone below a pit where animals fell in for thousands of years, bones brown and half in the clay, some washed together at a bend, some under flowstone or grown fast in it. Rarely an animal that no longer lives: a cave bear's hollow where it slept through winters, claw marks on the wall, a peccary skull. In deep caves without openings: none.
 - One generator for everything alive, shared with the Night Aquarium.
 
 ## True trees [open levels, realism, feature]
@@ -226,6 +228,9 @@ Layers country, institutions, rooms, ways, state, furnishings, each worked out f
 
 ## The Complex: ways blocked at chest height [the complex]
 The test `scenes::bunker::tests::walkable` fails: 4 of 92 ways. Seed 7: -25.9,-2.7,-246.1; -19.6,-2.7,-244.7; -82.0,2.2,-109.5. Seed 21: -10.1,2.3,123.0. Goes away with the new map.
+
+## One water for the whole game, proved in every use [water, sea, the night aquarium, tidy]
+Caves, sea, tanks and flooded works share one system. Where it does not suffice it is widened, not doubled, and a change is done only when all uses hold: brook, steep sheet, pool, flood, drowned passage, ice water, sea, later tank and flooded room. Wanted: one short list of checks and pictures, a place by lot for each use, run before every version that touches water.
 
 ## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
 Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
