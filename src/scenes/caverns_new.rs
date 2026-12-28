@@ -118,37 +118,8 @@ fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
         if !wet.is_empty() { for p in body.prims.iter_mut().filter(|p| p.kind == 1 && p.par.z < 0.0) { let to = dodge(p.pos, p.size.x.max(p.size.z), h, &wet); if to != p.pos { p.pos = to; *p = p.fit(); } } for q in &mut heaps { q.c = dodge(q.c, q.w, h, &wet); } } for b in &bowl { body_bowl(b, c.bed, &mut body.prims); } cleared(&mut body); put(key, What::C(c), body, heaps); }
     Arc::new(out) })
 }
-/// Regions used by the inclusive rectangle of feature tiles, in map order.
-fn tile_regions(lo: Vec3, hi: Vec3) -> impl Iterator<Item = (i32, i32)> {
-    let f = |v: f32| (v / REG).floor() as i32;
-    let m = 135.0;
-    (f(lo.z - m)..=f(hi.z + m)).flat_map(move |z| (f(lo.x - m)..=f(hi.x + m)).map(move |x| (x, z)))
-}
-/// The very first feats lookup reads whole tiles. Make their maps together, including
-/// those that only the far edge of a tile needs.
-fn first_regions(seed: u32, a: &Aabb) -> Vec<(i32, i32)> {
-    let b = a.grow(4.0);
-    let corner = |p: Vec3| (p / TILE).floor() * TILE;
-    let v: Vec<_> = tile_regions(corner(b.lo), corner(b.hi) + TILE).collect();
-    many(v.len(), &|i| {
-        let t = std::time::Instant::now();
-        net_feats(seed, v[i].0, v[i].1);
-        if std::env::var("PROF").is_ok() { eprintln!("PROF region {:?} {:.2?}", v[i], t.elapsed()); }
-    });
-    v
-}
 /// one tile of the new map: what of the regions round it reaches in
-fn net_tile(seed: u32, i: i32, j: i32) -> Tile {
-    let lo = vec3(i as f32 * TILE, 0.0, j as f32 * TILE);
-    let hi = lo + vec3(TILE, 0.0, TILE);
-    let mut o = vec![];
-    for (x, z) in tile_regions(lo, hi) {
-        for q in net_feats(seed, x, z).iter() {
-            if q.lo.x <= hi.x && q.hi.x >= lo.x && q.lo.z <= hi.z && q.hi.z >= lo.z { o.push(q.clone()); }
-        }
-    }
-    o
-}
+fn net_tile(seed: u32, i: i32, j: i32) -> Tile { let lo = vec3(i as f32 * TILE, 0.0, j as f32 * TILE); let hi = lo + vec3(TILE, 0.0, TILE); let f = |v: f32| (v / REG).floor() as i32; let m = 135.0; let mut o = vec![]; for z in f(lo.z - m)..=f(hi.z + m) { for x in f(lo.x - m)..=f(hi.x + m) { for q in net_feats(seed, x, z).iter() { if q.lo.x <= hi.x && q.hi.x >= lo.x && q.lo.z <= hi.z && q.hi.z >= lo.z { o.push(q.clone()); } } } } o }
 
 /// half the width of the piece of roof that a hanging body brings with it (forms/src: bells, fingers), at scale 1. `age` as in the causes
 fn broad(name: &str, age: f32) -> f32 { match name { "Hells Bells" => (0.055 * (age / 25.0).powf(0.62) * 1.9).clamp(0.16, 0.95) * 0.38 * 1.42 + 0.105, "Pool fingers" => 0.20, "Gypsum chandelier" | "Hoarfrost plates" => 0.15, _ => 0.06 } }
@@ -243,7 +214,7 @@ impl Dress {
     }
     fn lava_piece(&mut self, e: &Piece) { let len = e.len(); for _ in 0..(len / 2.5) as i32 { let (q, d) = e.at(self.r.f()); let o = q.p + d.cross(Vec3::Y) * q.w * self.r.range(-0.7, 0.7) + Vec3::Y * (q.pile + (q.h - q.pile) * 0.5); for _ in 0..self.r.int(6, 16) { let p = o + self.r.dir2() * self.r.range(0.05, 0.7); let d0 = self.f.d(p); if d0 < 0.12 { continue; } let Some(c) = self.f.roof_from(p, d0) else { continue }; if self.full(c) { break; } let l = self.r.range(0.03, 0.13); let s = self.r.u(); self.add(Prim::rod(c + Vec3::Y * 0.05, c - Vec3::Y * l, 0.020 + l * 0.12, 0.006).mat(LAVA).seed(s).tag(1.0, 0.0).layer(L_GROWN).blend(0.05)); } } for _ in 0..(len / 9.0) as i32 + 1 { let (q, _) = e.at(self.r.f()); let n = self.r.int(3, 8) + (q.pile * 8.0) as i32; let c = q.p + self.r.dir2() * q.w * 0.6 + Vec3::Y * q.pile; self.fallen(c, 0.9 + q.pile, n, 0.4 + 0.3 * q.pile.min(1.5), 0.05, 0.4); } }
     fn chamber(&mut self, n: &Chamber) {
-        let h = &n.h; let k = n.cover; let a = h.r * h.long.max(1.0); let (ax, az) = (yawq(n.yaw) * Vec3::X, yawq(n.yaw) * Vec3::Z); if matches!(h.why, Why::Shaft | Why::Sink) { self.stones(h.p, h.r * 0.8, 16); if h.mouth > NO_BODY { self.green(h.p, h.mouth, h.h); self.fallen(h.p, h.r * 0.8, 10, 0.6, 0.08, 0.5); } return; }
+        let h = &n.h; let k = n.cover; let a = h.r * h.long.max(1.0); let (ax, az) = (yawq(n.yaw) * Vec3::X, yawq(n.yaw) * Vec3::Z); if matches!(h.why, Why::Shaft | Why::Sink) { if n.live && h.mouth <= NO_BODY && self.r.chance(0.6) { if let Some(t) = self.f.roof(h.p + Vec3::Y * 2.0) { self.waterfall(t + Vec3::Y * 0.1); } } self.stones(h.p, h.r * 0.8, 16); if h.mouth > NO_BODY { self.green(h.p, h.mouth, h.h); self.fallen(h.p, h.r * 0.8, 10, 0.6, 0.08, 0.5); } return; }
         if h.mouth > NO_BODY { self.green(h.p, h.mouth, h.h); }
         let lava = self.stone_is_lava(n); let fell = matches!(h.why, Why::Fell | Why::Giant | Why::Sky | Why::Through); let m = if fell { (2.0 + h.r * 0.5) as i32 } else { 1 }; for i in 0..m.min(11) { let d = self.r.dir2(); let c = h.p + (ax * d.x * a + az * d.z * h.r) * self.r.range(0.2, 0.8); let (q, b) = (self.r.int(7, 15), if i < 3 && fell { self.r.range(0.25, 0.42) * h.r.min(9.0) * 0.8 } else { self.r.range(0.4, 0.9) }); self.fallen(c, (h.r * 0.35).min(6.0), q, b.min(3.2), 0.10, 0.65); }
         if lava || k <= 0.03 { return; }
@@ -278,7 +249,7 @@ impl Scene for Caves {
     fn near(&self) -> f32 { 30.0 }
     fn ground(&self, m: u32, p: Vec3) -> Ground { Caverns.ground(m, p) } fn id(&self) -> &'static str { "caves" } fn bodies(&self) -> bool { std::env::var("NOBODY").is_err() } fn title(&self) -> &'static str { "The Caves" } fn shader(&self) -> &'static str { "caverns.wgsl" } fn env(&self) -> Env { Caverns.env() }
     fn spawn(&self, seed: u32) -> (Vec3, f32) { new_start(seed | GAME) } fn called(&self, m: u32) -> String { Caverns.called(m) } fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { new_spots(seed | GAME) }
-    fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { Caverns.plan(seed | GAME, a, out) } fn soon(&self, seed: u32, a: &Aabb) { Caverns.soon(seed | GAME, a) }
+    fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { Caverns.plan(seed | GAME, a, out) }
     fn pull(&self, seed: u32, eye: Vec3) -> Option<(Vec3, bool)> { pull(seed | GAME, eye) }
     fn goals(&self) -> Vec<(String, String)> { goals().iter().map(|g| (g.0.to_string(), g.1.clone())).collect() }
     fn seeker(&self, seed: u32, k: usize) -> Option<super::Seek> { let mut s = Seeker::new(seed | GAME, goals().get(k)?.2); Some(Box::new(move |go| s.next(go))) }

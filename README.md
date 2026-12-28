@@ -7,7 +7,7 @@ A first-person walk through endless places that a half-forgotten memory kept. It
 | | |
 |---|---|
 | ![The Library](pictures/library.jpg) | ![The House of Stairs](pictures/house-of-stairs.jpg) |
-| ![The Undercity](pictures/undercity.jpg) | ![The Complex](pictures/bunker.jpg) |
+| ![The Undercity](pictures/undercity.jpg) | ![The Bunker](pictures/bunker.jpg) |
 | ![The Rig](pictures/rig.jpg) | ![The Night Aquarium](pictures/aquarium.jpg) |
 
 **No captured splats, photographs, 3D models or recordings are in this program** (the only pictures are public-domain paintings on the walls of one house). Every place is described by rules in the source. The program turns those rules into solid shapes and then into splats, on your graphics card, while you walk. That is why the places do not end.
@@ -16,7 +16,7 @@ This is work in progress. Expect rough edges.
 
 ## The places
 
-The Caverns, The Complex, The Undercity, Rooms of Darkness, The Night Aquarium, The Poolrooms, The Shore, The Rig, The Lot, The High Meadow, More Forest Than Fits, The Trailer Park, The School, The Play Castle, The Library, The House of Stairs.
+The Caverns, The Bunker, The Undercity, Rooms of Darkness, The Night Aquarium, The Poolrooms, The Shore, The Rig, The Lot, The High Meadow, More Forest Than Fits, The Trailer Park, The School, The Play Castle, The Library, The House of Stairs.
 
 ## Building it
 
