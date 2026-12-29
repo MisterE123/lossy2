@@ -219,33 +219,33 @@ fn pressure(k: u32, midStep: bool) -> vec2f {
 // until the limit above held them, and a tank shook for ever. So the share
 // belongs to a cell and is used twice, going in and coming out, and the
 // reach belongs to a face. Then the whole is symmetric and cannot gain.
-fn pole(h: f32) -> vec2f { let r = WD / max(h, WD); return vec2f(1.54 * r, 4.5 * r + 0.108); }
-fn share(a: Pot) -> vec2f {
+fn wavePole(h: f32) -> vec2f { let r = WD / max(h, WD); return vec2f(1.54 * r, 4.5 * r + 0.108); }
+fn waveShare(a: Pot) -> vec2f {
   let w = max(1.0 - 0.55 * WD / max(column(a), FILM), 0.0);
   return sqrt(vec2f(min(w, 0.82), max(w - 0.82, 0.0)));
 }
 fn waveAcross(c: vec2i, a: Pot, b: Pot, p: vec2f, midStep: bool) -> vec2f {
   let h = sharedDepth(a, b);
   if (!b.ok || h <= FILM) { return vec2f(0.0); }
-  let f = pole(h);
+  let f = wavePole(h);
   return (pressure(wvAt(c), midStep) - p) / (f * f);
 }
 fn advancePressure(a: Pot, p: vec2f, old: vec2f, lap: vec2f, change: f32) -> vec2f {
   let h = column(a);
   if (h <= FILM) { return vec2f(0.0); }
-  let freq = pole(h);
+  let freq = wavePole(h);
   let z = freq * freq;
   let spring = min(vec2f(0.35), 3.0 / (8.0 + z)) * z;
   let damp = min(0.3 * sqrt(spring), vec2f(0.1));
-  let part = share(a);
+  let part = waveShare(a);
   return p + (1.0 - damp) * (p - old) + spring * (part * (signal(a, a.s - a.r) + 0.5 * change) - p + lap)
            + damp * part * change;
 }
 // what the pressure of the short waves takes off the height of a cell
-fn relief(a: Pot, p: vec2f) -> f32 { let part = share(a); return dot(part, p - part * signal(a, a.s - a.r)); }
+fn waveRelief(a: Pot, p: vec2f) -> f32 { let part = waveShare(a); return dot(part, p - part * signal(a, a.s - a.r)); }
 fn waveHead(a: Pot, b: Pot, pa: vec2f, pb: vec2f) -> f32 {
   var head = max(b.s, b.b) - max(a.s, a.b);
-  if (sharedDepth(a, b) > FILM) { head += relief(b, pb) - relief(a, pa); }
+  if (sharedDepth(a, b) > FILM) { head += waveRelief(b, pb) - waveRelief(a, pa); }
   return clamp(head, -flowHeld(a, b), flowHeld(a, b));
 }
 // PRESS.zw are stored normal impulse and turbulent energy divided by

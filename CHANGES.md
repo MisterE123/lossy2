@@ -1,8 +1,13 @@
 # What is new
 
-## BN
+## BO
 
-Water comes to rest.
+Water comes to rest, and runs on every storey.
+
+- **Every stretch of water near you moves now, on every storey.** Until now the moving water was one square of 20 m around you, on one height. It lies in pieces on the real ground, and pieces where nothing happens rest.
+- **What is behind closed walls, floors and shut doors is not drawn**, in every level and not only in the caves.
+- **Jumps in the caves** are planned in half the time (7 s instead of 14 at the place measured).
+- **While you move**, more of the last picture is used again.
 
 - **The jiggling water in tanks and pools is repaired at its cause.** Where the bottom rose steeply (a post, a ladder, a stone just under the surface) the waves fed themselves without end. Now they cannot gain anything, and small ripples die away within seconds, as real ones do.
 - **The current of a tank is smooth.** It was given in blocks of 25 cm, with a jump at every seam.
