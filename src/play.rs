@@ -213,8 +213,10 @@ impl Trail {
         /* a find that he waits for comes; but not if he looks at the tour, or has gone elsewhere since */ let mut q = Quest::new(vec![]); q.eager = true; l.quest = Some(q); l.hunting = true; assert!(!l.come()); l.quest.as_mut().unwrap().found.push(spot("d")); assert!(l.come() && matches!(l.chosen(0), Choice::Find(0))); l.hunting = false; assert!(!l.come()); l.hunting = true; l.calm(); assert!(!l.come()); }
 }
 /// on the way into another world: which, where in it, where else if one cannot be there, and how many pictures of its name have been shown. One thing, so that whoever changes his mind changes all of it
+/// A place being made beside the pictures: the fall goes on meanwhile
+struct Making { rx: std::sync::mpsc::Receiver<Result<Engine,String>>, rebuild: bool, clock: f64, reduced: bool }
 struct Journey { rebuild:bool, id: String, seed: u32, goal: Goal, then: Vec<Goal>, shown: u32 }
-struct App { seen:bool, /// what he chose on the title before he had read what is to be read first
+struct App { making: Option<Making>, seen:bool, /// what he chose on the title before he had read what is to be read first
     after:Option<Pick>, shown:Option<Instant>, direct:bool, ctrl:bool, ime:bool, mode: crate::mode::Mode, /// what the body has gathered here (stay.rs). Only `put` and `change` make a new one
     stay: Stay, /// the places he has named
     named: crate::saves::Saves, saves: crate::saves::Saves, /// some of the old checkpoints could not be read, and he has not been told yet
@@ -305,7 +307,7 @@ impl App {
     fn travel(&mut self, id: &str, seed: u32, goal: Goal, then: Vec<Goal>) { if let Some(m) = &mut self.menu { m.go(id, self.e.is_none() || id != self.id || seed != self.seed); m.deck.seed=seed; } self.going = Some(Journey { rebuild:false, id: id.into(), seed, goal, then, shown: 0 }); }
     /// a menu is open, or he looks at another window: the world goes on, the body and its breath wait. Without hands (LOSSY_KEYS, ROUTE) the window never has the focus
     fn paused(&self) -> bool { self.menu.as_ref().is_some_and(|m| m.is_open()) || !self.awake && self.script.is_none() && route().is_none() }
-    fn title(&mut self) {
+    fn title(&mut self) { self.making=None;
         self.hold(false); self.going=None; self.e=None; self.seek=None; self.lists=Lists::default(); self.ears.here(false);
         self.way=(None,None); self.notes=false; self.stay=Stay::default();
         let m=self.menu.as_mut().unwrap(); m.faint=0.0; m.there(); m.root(crate::menu::title::Screen::Title);
@@ -426,35 +428,55 @@ impl App {
         self.e = None;
         let rebuild=to.rebuild;
         if !rebuild { self.lists = Lists::default(); self.relist(true); /* a development tool: START=x,y,z,yaw,pitch */ let at: Vec<f32> = std::env::var("START").ok().map(|v| v.split(',').filter_map(|q| q.parse().ok()).collect()).or_else(|| /* a way that is gone again begins where it began: thrown there when the dark lifted he stood in nothing for seconds */ route().map(|q| vec![q[0][1], q[0][2] + STAND, q[0][3], q[0][4], q[0][5]])).unwrap_or_default(); let mut goal = to.goal; if at.len() == 5 && goal.stand.is_none() { goal.stand = Some(Stand::eye(vec3(at[0], at[1], at[2]), at[3], at[4])); } self.put(goal, to.then); { let (tx, rx) = std::sync::mpsc::channel(); let (id, seed) = (id.to_string(), self.seed); std::thread::spawn(move || { if let Some(s) = scenes::get(&id) { let _ = tx.send(s.spots(seed)); } }); self.seek = Some(rx); } self.ears.enter(s.id()); self.prints.enter(s.id(), self.seed); }
-        self.menu.as_mut().unwrap().deck.bodies=s.bodies(); crate::timeline::mark("log"); self.win.as_ref().unwrap().set_title(&format!("Lossy 2: Memories — falling. The first time takes a while.")); let g=self.g.as_ref().unwrap().clone();
-        let scene:Arc<dyn crate::scenes::Scene>=s.into();
-        let mut reduced=false;
-        loop {
-            let q=self.menu.as_ref().unwrap().deck.picture.q;
+        self.menu.as_mut().unwrap().deck.bodies=s.bodies(); crate::timeline::mark("log"); self.win.as_ref().unwrap().set_title(&format!("Lossy 2: Memories — falling. The first time takes a while.")); self.make(rebuild,clock,false);
+    }
+    /// The programs of a place take the driver seconds, the first time a minute: that runs aside, and whoever falls goes on falling
+    fn make(&mut self, rebuild: bool, clock: f64, reduced: bool) {
+        let Some(s)=scenes::get(&self.id) else { return };
+        let scene:Arc<dyn crate::scenes::Scene>=s.into(); let g=self.g.as_ref().unwrap().clone();
+        let (q,seed,out)=(self.menu.as_ref().unwrap().deck.picture.q,self.seed,self.surf.as_ref().unwrap().1.format);
+        let (tx,rx)=std::sync::mpsc::channel();
+        std::thread::spawn(move || {
             let l=g.dev.limits(); let bytes=q.pool as u64*32;
             let result=if bytes>l.max_buffer_size || bytes>l.max_storage_buffer_binding_size as u64 || q.shadow>l.max_texture_dimension_2d {
                 Err("Buffer limit".into())
             } else {
                 let scope=g.dev.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-                let made=Engine::new(g.clone(),scene.clone(),self.seed,q,self.surf.as_ref().unwrap().1.format);
+                let made=Engine::new(g.clone(),scene,seed,q,out);
                 if pollster::block_on(scope.pop()).is_some() { Err("Out of graphics memory".into()) } else { made }
             };
-            match result { Ok(e) => { self.log.push(format!("{id}: {} prepared in: {}\n", self.g.as_ref().unwrap().name, e.note)); let all = self.log.concat(); aside(move || { let _ = std::fs::write(std::env::current_exe().unwrap().with_file_name("Lossy 2 log.txt"), all); }); let mut e = e; if rebuild { e.set_clock(clock); } e.steer = true; self.e = Some(e); self.tune();
+            let _=tx.send(result);
+        });
+        self.making=Some(Making{rx,rebuild,clock,reduced});
+    }
+    /// Is the place made? Then it is his
+    fn made(&mut self) {
+        let result=match self.making.as_ref().map(|m|m.rx.try_recv()) {
+            Some(Ok(r))=>r,
+            // the thread broke off without a word
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected))=>Err("The place could not be made".into()),
+            _=>return,
+        };
+        let Making{rebuild,clock,reduced,..}=self.making.take().unwrap();
+        match result {
+            Ok(mut e)=>{
+                self.log.push(format!("{}: {} prepared in: {}\n",self.id,self.g.as_ref().unwrap().name,e.note)); let all=self.log.concat();
+                aside(move || { let _=std::fs::write(std::env::current_exe().unwrap().with_file_name("Lossy 2 log.txt"),all); });
+                if rebuild { e.set_clock(clock); } e.steer=true; self.e=Some(e); self.tune();
                 if rebuild { self.relist(true); self.menu.as_mut().unwrap().open(); }
                 if reduced {
                     let m=self.menu.as_mut().unwrap(); let t=format!("Graphics memory limited. Using {}.",m.deck.picture.value(0,m.deck.bodies));
                     m.say(&t); m.deck.notice=t; self.keep();
                 }
-                break;
+                self.menu.as_mut().unwrap().there();
             }
             Err(x)=>{
                 self.log.push(format!("{x}\n")); eprintln!("{x}");
-                if !self.menu.as_mut().unwrap().deck.picture.lower() {
-                    self.title(); self.menu.as_mut().unwrap().deck.notice="Cannot prepare this place. Try a smaller window or free graphics memory.".into(); break;
-                }
-                reduced=true;
-            } }
+                if self.menu.as_mut().unwrap().deck.picture.lower() { self.make(rebuild,clock,true); }
+                else { self.title(); self.menu.as_mut().unwrap().deck.notice="Cannot prepare this place. Try a smaller window or free graphics memory.".into(); }
+            }
         }
+        self.last=Instant::now();
     }
     fn hold(&mut self, on: bool) { if self.script.is_some() { self.held = on; return; } if let Some(w) = &self.win { if on { let _ = w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined)); } else { let _ = w.set_cursor_grab(CursorGrabMode::None); } w.set_cursor_visible(!on); self.held = on; self.keys.clear(); } }
     /// what the threads that look for spots have sent
@@ -465,10 +487,10 @@ impl App {
         if new { self.relist(false); } /* whoever reads in the menu is not thrown to a find that comes meanwhile */ if self.lists.come() && !self.menu.as_ref().unwrap().is_open() { self.stride(1); }
     }
     fn frame(&mut self) {
-        self.heard(); self.written(); self.reading_caving(false);
+        self.made(); self.heard(); self.written(); self.reading_caving(false);
         crate::timeline::mark("loop"); let idle = self.hand.elapsed().as_secs_f32(); if !self.awake { std::thread::sleep(std::time::Duration::from_millis(250)); } else if idle > if self.e.as_ref().is_some_and(|e| e.flood.roar > 0.0) { 900.0 } else { 90.0 } { std::thread::sleep(std::time::Duration::from_millis(120)); }
         let dt = if crate::engine::even() > 0.0 { 1.0 / crate::engine::even() } else { self.last.elapsed().as_secs_f32().min(0.1) }; self.last = Instant::now(); let busy = self.books.as_ref().is_some_and(|b| b.hand.up()); let k = |c| (!busy && self.keys.contains(&c)) as i32 as f32; let r = vec3(self.b.yaw.cos(), 0.0, -self.b.yaw.sin()); let crouch = self.keys.contains(&K::ControlLeft) || self.keys.contains(&K::KeyC); let flat = self.keys.contains(&K::KeyZ) || self.keys.contains(&K::KeyX); let v = if self.keys.contains(&K::KeyH) { 11.0 } else if self.keys.contains(&K::ShiftLeft) { 4.6 } else { 3.0 };
-        if let Some(mut j) = self.going.take() { if j.shown >= 2 && self.menu.as_ref().is_none_or(|m| m.read()) { self.enter(j); if let Some(m) = &mut self.menu { m.there(); } self.last = Instant::now(); return; } j.shown += 1; self.going = Some(j); }
+        if self.making.is_some() {} else if let Some(mut j) = self.going.take() { if j.shown >= 2 && self.menu.as_ref().is_none_or(|m| m.read()) { self.enter(j); self.last = Instant::now(); return; } j.shown += 1; self.going = Some(j); }
         if self.e.is_none() {
             if self.going.is_none() && self.awake { std::thread::sleep(std::time::Duration::from_millis(16)); }
             let (s, c) = self.surf.as_ref().unwrap(); if let wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) = s.get_current_texture() { let v = t.texture.create_view(&Default::default()); let g = self.g.as_ref().unwrap(); let m=self.menu.as_mut().unwrap();
@@ -614,7 +636,7 @@ pub fn aside(f: impl FnOnce() + Send + 'static) { type Job = Box<dyn FnOnce() + 
 pub fn run(id: String, seed: u32, q: Quality) { let _ = std::fs::write(std::env::current_exe().unwrap().with_file_name("Lossy 2 running.txt"), std::process::id().to_string()); let el = EventLoop::new().unwrap(); el.set_control_flow(ControlFlow::Poll); let direct=cfg!(test) || crate::menu::title::scripted(&std::env::args().collect::<Vec<_>>(),|k|std::env::var_os(k).is_some());
     let (initial,v,mute,seen)=crate::picture::Picture::read(q,direct);
     let mut ears=sound::Hearing::new(); ears.set(v,mute);
-    let mut a = App { kit:crate::kit::Kit::start(), gear:crate::kit::OPTIONS.len()-1, being: Box::new(crate::being::Being::new(&crate::kit::Kit::start())), small:false, seen, after:None, shown:None, direct, ctrl:false, ime:false, mode: /* a development tool: FREE=1 begins as a flier */ if std::env::var("FREE").is_ok() { crate::mode::Mode::Creative } else { Default::default() }, stay: Stay::default(), named: crate::saves::Saves::named(), saves: crate::saves::Saves::open(), lost: false, lists: Lists::default(), way: (None, None), pulled: 0.0, menu: None, books: None, going: None, seek: None, ears, prints: crate::prints::Prints::new(), id, seed, initial, win: None, surf: None, inst: wgpu::Instance::default(), g: None, e: None, b: Body::new(Vec3::ZERO, 0.0), keys: HashSet::new(), held: false, torch: true, last: Instant::now(), fps: 60.0, tick: 0.0, scale: 1.0, log: vec![], awake: true, hand: Instant::now(), notes: false, noted: (String::new(), 0.0), script: std::env::var("LOSSY_KEYS").ok().map(|t| (Instant::now(), t.split_whitespace().filter_map(|w| { let (a, k) = w.split_once(':')?; Some((a.parse().ok()?, match k { "F3" => K::F3, "G" => K::KeyG, "T" => K::KeyT, "Enter" => K::Enter, "Down" => K::ArrowDown, "Up" => K::ArrowUp, "Esc" => K::Escape, "[" => K::BracketLeft, "]" => K::BracketRight, "F" => K::KeyF, "V" => K::KeyV, "F5" => K::F5, "F9" => K::F9, "F6" => K::F6, "F7" => K::F7, "Space" => K::Space, "E" => K::KeyE, /* W: walk on, S: stand still again */ "W" => K::KeyW, "R" => K::ShiftLeft, "S" => K::KeyS, /* B: right round */ "B" => K::KeyB, _ => return None })) }).collect())) }; let _ = a.scale; let r = el.run_app(&mut a); /* checkpoints and the last steps of a recording may still be on their way to the disk */ a.way.1 = None; if !crate::way::settled() { eprintln!("the end of the way could not be written"); } if !a.named.owed().wait() { eprintln!("the last named place could not be written"); } if !a.saves.owed().wait() { eprintln!("the last checkpoint could not be written"); } r.unwrap(); }
+    let mut a = App { making: None, kit:crate::kit::Kit::start(), gear:crate::kit::OPTIONS.len()-1, being: Box::new(crate::being::Being::new(&crate::kit::Kit::start())), small:false, seen, after:None, shown:None, direct, ctrl:false, ime:false, mode: /* a development tool: FREE=1 begins as a flier */ if std::env::var("FREE").is_ok() { crate::mode::Mode::Creative } else { Default::default() }, stay: Stay::default(), named: crate::saves::Saves::named(), saves: crate::saves::Saves::open(), lost: false, lists: Lists::default(), way: (None, None), pulled: 0.0, menu: None, books: None, going: None, seek: None, ears, prints: crate::prints::Prints::new(), id, seed, initial, win: None, surf: None, inst: wgpu::Instance::default(), g: None, e: None, b: Body::new(Vec3::ZERO, 0.0), keys: HashSet::new(), held: false, torch: true, last: Instant::now(), fps: 60.0, tick: 0.0, scale: 1.0, log: vec![], awake: true, hand: Instant::now(), notes: false, noted: (String::new(), 0.0), script: std::env::var("LOSSY_KEYS").ok().map(|t| (Instant::now(), t.split_whitespace().filter_map(|w| { let (a, k) = w.split_once(':')?; Some((a.parse().ok()?, match k { "F3" => K::F3, "G" => K::KeyG, "T" => K::KeyT, "Enter" => K::Enter, "Down" => K::ArrowDown, "Up" => K::ArrowUp, "Esc" => K::Escape, "[" => K::BracketLeft, "]" => K::BracketRight, "F" => K::KeyF, "V" => K::KeyV, "F5" => K::F5, "F9" => K::F9, "F6" => K::F6, "F7" => K::F7, "Space" => K::Space, "E" => K::KeyE, /* W: walk on, S: stand still again */ "W" => K::KeyW, "R" => K::ShiftLeft, "S" => K::KeyS, /* B: right round */ "B" => K::KeyB, _ => return None })) }).collect())) }; let _ = a.scale; let r = el.run_app(&mut a); /* checkpoints and the last steps of a recording may still be on their way to the disk */ a.way.1 = None; if !crate::way::settled() { eprintln!("the end of the way could not be written"); } if !a.named.owed().wait() { eprintln!("the last named place could not be written"); } if !a.saves.owed().wait() { eprintln!("the last checkpoint could not be written"); } r.unwrap(); }
 
 /// a development tool: SHOTS=2 keeps a picture of the screen every two seconds, as shot-0012.3.png beside the program, so that a walk without a walker can be looked at afterwards
 fn shots() -> f32 { static S: std::sync::OnceLock<f32> = std::sync::OnceLock::new(); *S.get_or_init(|| std::env::var("SHOTS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0)) }
