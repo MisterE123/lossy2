@@ -68,7 +68,10 @@ impl Build<'_> {
                         let spare = run - (length+0.10)*count as f32;
                         let at = z + k*spare*0.36 + (i as f32-0.5*(count-1) as f32)*(length+0.10);
                         let bed = f.on(k*(w-width*0.5-0.085), 0., at, if k>0. {PI} else {0.});
-                        self.cot(bed, width, length, !ward && h>2.54, loss, builder);
+                        // The more accessible row was stripped first.
+                        let exposed = k!=side && i==0;
+                        let second = !ward && h>2.54 && (!exposed || loss<0.29);
+                        self.cot(bed, width, length, second, loss, builder);
                         fitted = true;
                     }
                 }
@@ -76,7 +79,8 @@ impl Build<'_> {
                     self.cot(f.on(0., 0., l-0.58, FRAC_PI_2), width, length, !ward, loss, builder);
                 } else if fitted && w>1.92 && bay.clear(0.,l-0.224,w-1.12,0.193) {
                     // Kit shelf and a run of pegs between the heads of the beds.
-                    let x = w-1.12;
+                    let x = (w-1.12)*(0.67+0.14*(1.-loss));
+                    let room_end = room_end.on(-side*(w-1.12-x),0.,0.,0.);
                     self.bx(room_end,[0.,1.492,0.145],[x,0.018,0.154],WOOD);
                     self.bx(room_end,[0.,1.364,0.027],[x,0.062,0.03],WOOD);
                     let count = (x*5.).ceil() as i32;

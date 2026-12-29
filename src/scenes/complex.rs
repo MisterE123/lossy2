@@ -7,6 +7,7 @@ use glam::DVec2 as V;
 use crate::sdf::gn;
 #[path = "strata.rs"] mod strata;
 use std::f32::consts::{PI, FRAC_PI_2};
+#[path = "complex_build/acoustics.rs"] mod acoustics;
 #[path = "complex_build/shell.rs"] mod shell;
 #[path = "complex_build/shaft.rs"] mod shaft;
 #[path = "complex_build/fabric.rs"] mod fabric;
@@ -31,6 +32,7 @@ const LIME: u32 = 37;
 const TRACE: u32 = 38;
 const DUST: u32 = 39;
 const BARREL: u32 = 40;
+const SWEEP: u32 = 41;
 
 fn world(p: V, y: f64) -> Vec3 {
     vec3(p.x as f32, y as f32, p.y as f32)
@@ -104,7 +106,10 @@ impl Scene for Complex {
     }
 
     fn ground(&self, m: u32, _: Vec3) -> Ground {
-        match m {3|23|27 => Ground::Rock, 5|6|SHEET|CAST|STOVE|ZINC|GRIP|BARREL => Ground::Plate, 7 => Ground::Wood, 17|24|25|28 => Ground::Brick, _ => Ground::Concrete}
+        match m {3|23 => Ground::Rock, 27 => Ground::Gravel,
+            10 => Ground::Tile, 13 => Ground::Cloth, 29 => Ground::Plaster,
+            GUTTER|DUST => Ground::Silt, 8 => Ground::Rubber,
+            5|6|SHEET|CAST|STOVE|ZINC|GRIP|BARREL => Ground::Plate, 7 => Ground::Wood, 17|24|25|28 => Ground::Brick, _ => Ground::Concrete}
     }
 
     fn spawn(&self, seed: u32) -> (Vec3, f32) {
