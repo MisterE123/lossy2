@@ -67,7 +67,6 @@ impl Body {
     /// How much of its time may pass in this picture. A body goes nowhere where the rock is not known: so long it stands still, with its speed, and goes on when the next block is there
     pub fn may(&self, f: &Feel, dt: f32) -> f32 { dt * f.lets(&self.need(), self.turn * self.way(dt)) }
     /// Goes on for `dt`, by the best that is known of the rock, from block to block. Gives what is left of the time: so long it had to wait, for beyond nothing is known yet
-    #[cfg(test)]
     pub fn goes(&mut self, g: &Ground, wish: Vec3, low: f32, dt: f32) -> f32 { let mut left = dt; for _ in 0..8 { if left < 1e-5 { return 0.0; } let Some((f, _)) = g.known(&self.need(), self.turn * self.way(left)) else { break }; let own = self.may(f, left); if own < 1e-4 { break; } self.step(&Turned { f, q: self.turn }, wish, low, own); left -= own; } if left < 1e-4 { 0.0 } else { left } }
     /// Put somewhere on its own way (or left where it is): of what it did there nothing goes on, neither fall nor climbing nor swimming. It still looks where it looked
     pub fn afresh(&self, to: Option<Stand>) -> Body { let s = to.unwrap_or(Stand::of(self)); let mut b = s.body(); if s.turn == self.turn { (b.yaw, b.pitch) = (self.yaw, self.pitch); } b }
