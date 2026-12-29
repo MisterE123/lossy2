@@ -293,6 +293,7 @@ The player, after a long walk through it: "Much better ocean waves. Sea life and
 ## The first start of a new version takes minutes [engine, speed]
 All shaders are prepared once per version and then kept in `coverings` (`wgpu_pipeline_cache_*.shaders`). Measured 28 Dec 2026 with a busy processor: 325 s of black screen with a title before the first picture, 17 s when they are kept. Longest: `main` 292 s, `bricks` 219 s, `airmap` 161 s, `dress` 112 s, `voxels` 110 s, `bake` 106 s (they run side by side). Not yet measured on a quiet computer.
 Wanted: say on the screen what is being done and how far it is; prepare the caves first and let the walker in as soon as the needed ones are there; find out why `main` and `bricks` take so long (loops unrolled by the driver); keep what did not change between versions.
+It is the same for each level the first time it is entered: 150 s for the Museum on a busy computer. Four programs take nearly all of it (dress, main, sought, light: about 100 s each, side by side); the others take half a second. A way to look at: begin with plain versions of these four, and change over when the full ones are ready.
 
 ## A sea cave that halves the frame rate [sea, caves, speed]
 In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 52 ms a picture, 25 everywhere else round this sea: 14 to 20 pictures a second.
@@ -354,3 +355,9 @@ Seed 18 at -15.6,66.5,-494.2: the water ends above a step in the bed and begins 
 
 ## Some piles of rubble stick out into another passage [caves, realism]
 Where a second way was dug beside a pile, its body can hang out as a shelf, flat below. A rule that moved or left out such piles took the bed from under some springs and falls and left a dry spot below the sea, so it is not in BD. It stands in commit 78569a8 (`seated`): the water has to be asked first.
+
+## done: A ledge of rubble in the gypsum maze is drawn hollow
+The distance of a loose pile jumped from outside to inside at its edge, so the surface between was never found. The edge is now a true bound (heap_limits in src/plan.rs).
+
+## done: The Rig: its shaders do not compile
+Both names were changed.

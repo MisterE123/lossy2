@@ -1,5 +1,5 @@
 mod art; mod books; mod air;
-mod casts; mod clock; mod fall; mod strands; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
+mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
     env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("lab"))).unwrap_or(false) { "lab" } else { "play" }.into());
@@ -7,9 +7,16 @@ fn main() {
     let seed = get("seed").map_or(7, |v| {
         if cmd=="play" { return menu::title::number(&v); }
         v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })
-    }); let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
+    }); if cmd == "complexmap" { return scenes::complex_map::command(seed, &a, get); } let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
     let pos = get("pos").map(|v| { let q: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect(); vec3(q[0], q[1], q[2]) }).unwrap_or(sp); let out = get("out").unwrap_or(format!("/tmp/{id}.png"));
     match cmd.as_str() {
+        "wall" => {
+            let (g, _) = gpu::Gpu::new(&wgpu::Instance::default(), None);
+            println!("Wall probe on {}", g.name);
+            let q = engine::Quality { pool: 1_000_000, slots: 1, ..engine::Quality::HIGH };
+            let mut e = engine::Engine::new(std::sync::Arc::new(g), s.into(), seed, q, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            e.wall(pos, &out, get("with"));
+        }
         // shot: trace here. pack: write the same pictures to a file for the lab, which draws them with the splat engine on a real card (--spp 64: traced instead, slow, for comparison)
         "shot" | "pack" => { let names: Vec<(String, Vec3, f32, f32)> = match get("view") { Some(v) => s.views(seed).into_iter().filter(|q| v == "all" || v.split(',').any(|n| n == q.0)).collect(), None => vec![("".into(), pos, num("yaw", sy), num("pitch", 0.0))] }; let lab = cmd == "pack"; let base = std::path::Path::new(&out).file_stem().unwrap().to_string_lossy().into_owned();
             let jobs: Vec<trace::Job> = names.iter().map(|(n, eye, yaw, pitch)| trace::Job::new(&*s, seed, &trace::Shot { eye: *eye, yaw: *yaw, pitch: *pitch, w: num("w", if lab { 1280.0 } else { 480.0 }) as u32, h: num("h", if lab { 720.0 } else { 270.0 }) as u32, spp: num("spp", if lab { 0.0 } else { 4.0 }) as u32, bounces: num("bounces", if lab { 4.0 } else { 2.0 }) as u32, fov: num("fov", 62.0), torch: num("torch", 1.0), ev: get("ev").and_then(|v| v.parse().ok()), reach: num("reach", 40.0) }, &{ let b = if n.is_empty() { base.clone() } else { format!("{base}-{n}") }; if let Some(p) = get("prints") { format!("{b}-prints-{p}") } else { b } })).collect();

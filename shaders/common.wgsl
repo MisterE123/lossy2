@@ -69,3 +69,10 @@ fn mudBreak(q: vec2f, dry: f32, along: f32, j: f32, foot: f32) -> Broken {
 // The net is long, and the driver copies it to every place that asks: one copy more cost a third of the light pass, even where no mud lies. So there is one asker only, in the scene's own scene_micro. Who wants the net writes his question down before that; the answer is netK_. netOnly_: nothing but the net is wanted (mud that lies on the ground, cover.wgsl)
 var<private> netOn_: bool = false; var<private> netOnly_: bool = false; var<private> netQ_: vec2f; var<private> netD_: vec3f; var<private> netK_: Broken;
 fn netAsk(q: vec2f, dry: f32, along: f32, j: f32) { netOn_ = true; netQ_ = q; netD_ = vec3f(dry, along, j); }
+
+// Optional mineral colour shared with the simple solids of the same seep.
+fn mineralWater(tag: f32) -> vec4f {
+  let k = u32(tag);
+  let rgb = vec3f(vec3u(k, k >> 6u, k >> 12u) & vec3u(63u)) / 63.0;
+  return vec4f(rgb * rgb, f32((k >> 18u) & 7u) / 7.0);
+}
