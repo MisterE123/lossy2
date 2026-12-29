@@ -15,7 +15,23 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
   let k = bodyK_ - 1u; let P = prims[k]; let c = castCell(k); let g = bitcast<f32>(casts[P.seed + 7u]) * P.round; let n = s.n; var L = vec3f(0.0); let q = s.p - n * c;
   let t = torchAt(s.p); let E = vw.torch.rgb * t.w;
   if (g > 0.0) {
-    if (vw.torch.w > 0.0 && t.w > 1e-5) { let a = castThick(k, q, t.xyz); let free = max(shE, smoothstep(a.y + 0.10, a.y, gap)); L += bodyA_ / PI * E * 0.30 * (1.0 - 0.6 * max(dot(n, t.xyz), 0.0)) * castThru(a.x, g) * free; }
+    if (vw.torch.w > 0.0 && t.w > 1e-5) {
+      let mu = dot(n, t.xyz);
+      let sheet = P.mat == 7u && P.par.w > 1024.0;
+      // Use the existing path to the torch, through all overlapping
+      // folds. A front-lit face receives diffuse reflection only.
+      if (!sheet || mu < 0.42) {
+        let a = castThick(k, q, t.xyz);
+        let free = max(shE, smoothstep(a.y + 0.10, a.y, gap));
+        var weight = 0.30 * (1.0 - 0.6 * max(mu, 0.0));
+        var stone = a.x;
+        if (sheet) {
+          weight = (0.43 + 2.30 * max(-mu, 0.0)) * (1.0 - smoothstep(0.0, 0.42, mu));
+          stone = max(0.002, stone + c * max(-mu, 0.0));
+        }
+        L += bodyA_ / PI * E * weight * castThru(stone, g) * free;
+      }
+    }
     // standing lamps: only the few nearest, and only as far as their light comes here at all
     for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q0 = lights[i]; if (q0.kind == 3u) { continue; } let w = q0.pos - s.p; let r = length(w); if (r > q0.reach) { continue; } let l = w / r; var e = 1.0 / (4.0 * PI * (r * r + q0.radius * q0.radius)); if (q0.kind == 1u) { e *= 6.0 * smoothstep(q0.cone, mix(q0.cone, 1.0, 0.35), dot(-l, q0.dir)); }
       /* what cannot be seen beside the light that lies on the stone already is not asked for: first by what the lamp could give at most, then by what the stone lets through. */
