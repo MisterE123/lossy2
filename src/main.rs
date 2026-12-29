@@ -1,4 +1,4 @@
-mod art; mod books; mod air;
+mod waves; mod art; mod books; mod air;
 mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
@@ -7,14 +7,7 @@ fn main() {
     let seed = get("seed").map_or(7, |v| {
         if cmd=="play" { return menu::title::number(&v); }
         v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })
-    }); if cmd == "stroll" {
-        if let Err(e) = scenes::stroll::command(seed, get) {
-            eprintln!("stroll: {e}");
-            std::process::exit(2);
-        }
-        return;
-    }
-    if cmd == "complexmap" { return scenes::complex_map::command(seed, &a, get); } let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
+    }); if cmd == "complexmap" { return scenes::complex_map::command(seed, &a, get); } let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
     let pos = get("pos").map(|v| { let q: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect(); vec3(q[0], q[1], q[2]) }).unwrap_or(sp); let out = get("out").unwrap_or(format!("/tmp/{id}.png"));
     match cmd.as_str() {
         "wall" => {

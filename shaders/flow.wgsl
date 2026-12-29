@@ -250,8 +250,14 @@ fn own(c: vec2i, mid: Pot) -> Pot { let a = flowA(c); if (!a.ok || a.s < a.b + 0
 // ---- light gathered by the waves
 // For each place of the surface: where does the lamp's light go that is mirrored there, and where the light that goes down into the water? Each kind is caught at some heights over the surface, or depths under it, and put down at that place of the surface through which it would have come there had the water been smooth. So one looks it up by a simple mirror, and what lies there says how much brighter or darker it is than under smooth water.
 const HIGH = array<f32, 7>(0.25, 0.8, 2.0, 5.0, 0.12, 0.45, 1.5);
-@compute @workgroup_size(8, 8) fn netwipe(@builtin(global_invocation_id) g: vec3u) { for (var l = 0u; l < u32(CL); l++) { atomicStore(&wcs[g.x + u32(CN) * (g.y + u32(CN) * l)], 0u); } }
+@compute @workgroup_size(8, 8) fn netwipe(@builtin(global_invocation_id) g: vec3u) { let sea = basinHere();
+  if (sea) {
+    //CAST if (all(g.xy<vec2u(96u))) { seaVisibility(4u*g.xy); }
+  }
+  for (var l = 0u; l < select(u32(CL),11u,sea); l++) { atomicStore(&wcs[g.x + u32(CN) * (g.y + u32(CN) * l)], 0u); } }
 fn netput(l: i32, q: vec2f, w: f32) { let p = (q - wu.net.xy) / wu.net.z - 0.5; let c = vec2i(floor(p)); if (any(c < vec2i(0)) || any(c >= vec2i(CN - 1))) { return; } let f = p - floor(p); let k = u32(c.x) + u32(CN) * (u32(c.y) + u32(CN) * u32(l)); atomicAdd(&wcs[k], u32(w * (1.0 - f.x) * (1.0 - f.y))); atomicAdd(&wcs[k + 1u], u32(w * f.x * (1.0 - f.y))); atomicAdd(&wcs[k + u32(CN)], u32(w * (1.0 - f.x) * f.y)); atomicAdd(&wcs[k + u32(CN) + 1u], u32(w * f.x * f.y)); }
-@compute @workgroup_size(8, 8) fn netcast(@builtin(global_invocation_id) g: vec3u) { let q = wu.net.xy + (vec2f(g.xy) + 0.5) * wu.net.z; let w = waveAt(q); if (!w.ok || w.deep < 0.003) { return; } let t = wu.torch.xyz; var high = HIGH; let y = w.rest + w.e; let a = t.y - y; if (a < 0.05) { return; }
+@compute @workgroup_size(8, 8) fn netcast(@builtin(global_invocation_id) g: vec3u) { let q = wu.net.xy + (vec2f(g.xy) + 0.5) * wu.net.z; let w = waveAt(q);
+  //CAST if (basinHere() && wetTop(wetCell(waters[0],q)) && (!w.ok || abs(w.rest-waters[0].level)<0.1)) { seaCast(g.xy,q,w); return; }
+  if (!w.ok || w.deep < 0.003 || wu.torch.w<=0.) { return; } let t = wu.torch.xyz; var high = HIGH; let y = w.rest + w.e; let a = t.y - y; if (a < 0.05) { return; }
   let s = w.g + rippled(q, w.v, w.deep, wu.at.z, 1.0, 1.0) + shimmer(q, wu.at.z, 1.0, 1.0) + ringed(q, w.rest, w.deep, 2.0 * wu.net.z); let n = normalize(vec3f(-s.x, 1.0, -s.y)); let d = normalize(vec3f(q.x, y, q.y) - t); let R = reflect(d, n); if (R.y > 0.03) { for (var l = 0; l < 4; l++) { let H = high[l]; let X = q + R.xz / R.y * H; netput(l, t.xz + (X - t.xz) * a / (a + H), 256.0); } }
   let D = refract(d, n, 0.75); let E = refract(d, vec3f(0.0, 1.0, 0.0), 0.75); if (D.y < -0.05) { for (var l = 4; l < CL; l++) { let H = high[l]; netput(l, q + (D.xz / -D.y - E.xz / -E.y) * H * a / (a + H * 0.75), 256.0); } } }

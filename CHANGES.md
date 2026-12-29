@@ -1,19 +1,5 @@
 # What is new
 
-## BF
-
-Rock that fell, one level for the sea, and curtains.
-
-- **Fallen rock has fallen.** A roof breaks along its own beds and cracks, and the pieces come down, turn over and lie on each other. Thin beds give plates, massive limestone gives big blocks, lava gives cinders. The heap has the volume of the gap above it.
-- **One sea level for the whole world.** Near a coast the ground water comes down to it, so no cave lies dry below the sea beside it, and no limestone spring comes out of a sea cliff. Places near the sea have moved.
-- **Curtains.** Thin sheets of calcite hang where water runs down a slanted roof, with bands of iron and light coming through.
-- **Living ground under openings.** Washed earth, crumbs, roots, moss and ferns are bodies grown by rule, not a painted floor. This is a first round, and it is not photoreal yet.
-- **The water simulation runs in every level**, not in the caves and the sewers alone.
-- No more square holes in pools, and no pieces of rock left hanging over the sea.
-- Falls and springs are brighter in the light of the torch. In The Complex some squeezes are hacked through the rock by hand.
-
-Known: foam at the sea is still painted on rock and water by formula. Falling water hardly moves the pool below it. Shallow water can show square patches. In sea caves white strips can lie along the walls. The Complex is an early draft and will be built again, with a desert above it. Versions now come out quickly and with few checks: please report what is broken.
-
 ## BE
 
 Falling water, The Complex, and a Museum.

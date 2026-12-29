@@ -24,13 +24,7 @@ impl Sea {
     fn deep(&self, p: Vec3, off: f32) -> f32 { let u = (-off / 30.0).clamp(0.0, 1.0); FOOT + (MIDST - FOOT) * u * u * (3.0 - 2.0 * u) + 0.5 * gn(vec3(p.x / 17.0, 2.0, p.z / 17.0)) }
     /// upright cylinders that together leave open all water farther than a few metres from the cliffs: always the one next that wins most
     fn discs(&self) -> Vec<(Vec3, f32)> { const NEAR: f32 = 4.0; let co = self.coast(); let far = |p: Vec3| co.iter().map(|q| (q.0.x - p.x).powi(2) + (q.0.z - p.z).powi(2)).fold(f32::MAX, f32::min).sqrt(); let m = (self.r * 1.6 / 4.0) as i32; let mut cells: Vec<Vec3> = vec![]; let mut may: Vec<(Vec3, f32)> = vec![]; for z in -m..=m { for x in -m..=m { let p = self.c + vec3(x as f32, 0.0, z as f32) * 4.0; if self.off(p) > -NEAR { continue; } let f = far(p); if f < NEAR + 2.0 { continue; } cells.push(p); if (x + z) % 2 == 0 { may.push((p, (f - NEAR).min(118.0))); } } }
-        let mut out = vec![]; while !cells.is_empty() && out.len() < 40 { let Some((n, best)) = may.iter().map(|(p, r)| (cells.iter().filter(|c| flat(**c - *p).length_squared() < r * r).count(), (*p, *r))).max_by(|a, b| a.0.cmp(&b.0).then(a.1.1.total_cmp(&b.1.1))) else { break }; if n < 2 { break; } cells.retain(|c| flat(*c - best.0).length_squared() >= best.1 * best.1); out.push(best); }
-        // That leaves the ground between the points of the grid. Where three circles did not quite meet, a needle of rock stood in the open
-        // sea up to the sky, and the roughness of the rock broke it into pieces hanging in the air. So the rest is looked for metre by metre:
-        // a place is only open if it lies well inside a circle, and each needle gets the widest circle that takes all of it.
-        const FINE: f32 = 1.0; const IN: f32 = 0.9; let held = |p: Vec3, v: &[(Vec3, f32)]| v.iter().any(|(c, r)| flat(p - *c).length() < r - IN);
-        let m = (self.r * 1.6 / FINE) as i32; let mut left: Vec<(Vec3, f32)> = vec![]; for z in -m..=m { for x in -m..=m { let p = self.c + vec3(x as f32, 0.0, z as f32) * FINE; if self.off(p) > -NEAR || held(p, &out) { continue; } let f = far(p) - NEAR; if f > IN + 0.1 { left.push((p, f)); } } }
-        while let Some(best) = left.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)) { out.push(best); left.retain(|(p, _)| flat(*p - best.0).length() >= best.1 - IN); } out }
+        let mut out = vec![]; while !cells.is_empty() && out.len() < 40 { let Some((n, best)) = may.iter().map(|(p, r)| (cells.iter().filter(|c| flat(**c - *p).length_squared() < r * r).count(), (*p, *r))).max_by(|a, b| a.0.cmp(&b.0).then(a.1.1.total_cmp(&b.1.1))) else { break }; if n < 2 { break; } cells.retain(|c| flat(*c - best.0).length_squared() >= best.1 * best.1); out.push(best); } out }
 }
 /// everything of the basin whose middle lies in one region
 fn basin_feats(seed: u32, i: i32, j: i32, lands: &Lands, put: &mut dyn FnMut(u32, What, Plan, Vec<Rockfall>)) {
@@ -265,13 +259,71 @@ fn stack(seed: u32, rock: &CoastRock, p: Vec3, w: f32, h: f32, rm: u32, key: u32
     }
 }
 // ---- its water
-/// half the height of the great waves out on the water (m): a sea shut in by cliffs, to which the swell of the ocean comes only through rock
-const WAVE: f32 = 0.30;
+// A place owns one travel-time table, even if a new plan sees only a
+// cave mouth. Keep just the last few, independently of the country cache.
+fn wave_chart(seed: u32, q: &Sea) -> Arc<crate::waves::Chart> {
+    static CACHE: Kept<(u32,u32),Arc<crate::waves::Chart>> = OnceLock::new();
+    once(&CACHE,(seed,q.key),3,|| {
+        let smooth = |a: f32,b: f32,x: f32| {
+            let u=((x-a)/(b-a)).clamp(0.,1.);
+            u*u*(3.-2.*u)
+        };
+        let co = q.coast();
+        let stretches = q.stretches(&co);
+        let banks: Vec<_> = q.beaches.iter().map(|&i| {
+            let (a,b) = stretches[i as usize];
+            let (p,n) = co[(a+b)/2];
+            let length: f32 = co[a..b].windows(2).map(|v| v[0].0.distance(v[1].0)).sum();
+            (p+n*1.5,n,(length*0.5+9.)*0.72)
+        }).collect();
+        let radius = co.iter().map(|p| flat(p.0-q.c).length()).fold(0.,f32::max);
+        let wind = vec3(0.933,0.,0.36);
+        Arc::new(crate::waves::Chart::new(vec2(q.c.x,q.c.z),radius+crate::plan::CALM,q.key,|x| {
+            let p = vec3(x.x,q.y,x.y);
+            let off = q.off(p);
+            if off >= crate::plan::CALM { return (FOOT,0.); }
+            let mut depth = q.deep(p,off).min(MIDST);
+            // The same footprint as the raised ellipsoid in cliff. Take
+            // the upper beach profile, so even the highest beach is safe.
+            for &(centre,n,width) in &banks {
+                let v = p-centre;
+                let r2 = (v.dot(n)/15.).powi(2)+(v.dot(n.cross(Vec3::Y))/width).powi(2);
+                if r2 < 1. { depth = depth.min(5.7-7.*(1.-r2).sqrt()); }
+            }
+            let mut exposure = Water::calmed(off);
+            if off > -4. {
+                for cave in &q.caves {
+                    if p.x<cave.lo.x || p.x>cave.hi.x || p.z<cave.lo.z || p.z>cave.hi.z {continue;}
+                    if let Some(pt) = cave.pts.iter().min_by(|a,b| flat(a.p-p).length_squared().total_cmp(&flat(b.p-p).length_squared())) {
+                        if flat(pt.p-p).length() < pt.w+2. { depth=depth.min(q.y-pt.p.y); }
+                    }
+                }
+            }
+            // A stack casts a spreading, weakening wave shadow. Upwind
+            // reaches cut off by a headland lose part of the set too.
+            for &(at,r,_) in &q.stacks {
+                let v = flat(p-at);
+                let along = v.dot(wind);
+                if along > 0. && along < 50. {
+                    let across = v.dot(wind.cross(Vec3::Y)).abs();
+                    exposure *= 1.-0.72*(1.-smooth(0.,r+0.24*along,across))
+                        *smooth(0.,r,along)*(1.-smooth(r,50.,along));
+                }
+            }
+            if off > -32. {
+                let up = q.off(p-wind*14.).min(q.off(p-wind*7.));
+                exposure *= 1.-0.54*smooth(-2.,6.,up);
+            }
+            (depth.max(0.),exposure)
+        }))
+    })
+}
+const WAVE: f32 = crate::waves::NORMAL;
 /// green water, clear for some metres
 const SEA_TINT: Vec3 = vec3(0.26, 0.60, 0.53); const SEA_MURK: f32 = 0.2;
-fn sea_water(y: f32) -> Water { Water { mask: [0; 4], lo: vec3(0.0, y - MIDST - 3.0, 0.0), hi: vec3(0.0, y + 3.0 * WAVE, 0.0), level: y, murk: SEA_MURK, tint: SEA_TINT, flow: 1.0 + WAVE / 0.45 } }
+fn sea_water(y: f32) -> Water { Water { mask: [0; 4], lo: vec3(0.0, y - MIDST - 3.0, 0.0), hi: vec3(0.0, y + crate::waves::HIGH, 0.0), level: y, murk: SEA_MURK, tint: SEA_TINT, flow: 1.0 + WAVE / 0.45 } }
 /// The sea that reaches into an area, lights it or stands in caves there, as the first of its waters. This alone says whether a plan has it: `Plan::finish` leaves it in, though its own water may lie outside
-fn open_seas(seed: u32, a: &Aabb, out: &mut Plan) { if !seas_on() && seed & GAME != 0 { return; } let mid = (a.lo + a.hi) * 0.5; let half = flat(a.hi - a.lo).length() * 0.5; /* its water in the caves asks its table how far in it is, however long the cave: no plan has the one without the other */ let rides = out.waters.iter().any(|w| w.flow > 1.0); let l = Lands::near(seed, mid, half + if rides { SEAS } else { 100.0 }); let Some(q) = l.seas.iter().min_by(|p, q| p.off(mid).total_cmp(&q.off(mid))) else { return }; if !rides && (q.off(mid) > half + crate::plan::CALM + 10.0 || q.y > a.hi.y + 60.0 || q.y < a.lo.y - 60.0) { return; } out.sea(sea_water(q.y), q.c, |d| q.shore(d)); }
+fn open_seas(seed: u32, a: &Aabb, out: &mut Plan) { if !seas_on() && seed & GAME != 0 { return; } let mid = (a.lo + a.hi) * 0.5; let half = flat(a.hi - a.lo).length() * 0.5; /* its water in the caves asks its table how far in it is, however long the cave: no plan has the one without the other */ let rides = out.waters.iter().any(|w| w.flow > 1.0); let l = Lands::near(seed, mid, half + if rides { SEAS } else { 100.0 }); let Some(q) = l.seas.iter().min_by(|p, q| p.off(mid).total_cmp(&q.off(mid))) else { return }; if !rides && (q.off(mid) > half + crate::plan::CALM + 10.0 || q.y > a.hi.y + 60.0 || q.y < a.lo.y - 60.0) { return; } out.sea(sea_water(q.y), q.c, |d| q.shore(d)); out.waves = Some(wave_chart(seed,q)); }
 /// So far a wave runs into the rock beyond the last water, in cells: the surface has to reach the rock everywhere
 const LAPS: usize = 3;
 /// so far the sea goes round corners from the line of one of its caves, in cells (8 m)
@@ -369,37 +421,46 @@ fn sea_sights(seed: u32, c: &Country, what: Shore) -> Vec<(String, Vec3, f32, f3
     fn sea_spectrum_stays_in_its_envelope() {
         let mut pl = Plan::default();
         pl.sea(sea_water(0.0), Vec3::ZERO, |_| 80.0);
-        let mut energy = 0.0;
-        let mut bias = 0.0;
-        for i in 0..2048 {
-            let p = vec3((i % 31) as f32 - 15.0, 0.0, (i % 47) as f32 - 23.0);
-            let t = i as f32 * 0.173;
-            let h = pl.swell(p, t, None).unwrap();
-            let stand = pl.stand(p.x, p.z, t, &|_| None, None).next().unwrap();
-            assert_eq!(stand.top, h);
-            energy += h * h;
-            bias += h;
-            let bound = pl.crest(&stand, p.x, p.z);
-            for d in [-0.5, 0.0, 0.3, 0.8, 2.0] {
-                for slope in [0.1, 1.0] {
-                    let y = pl.swell(p, t, Some(vec3(d, slope, 0.0))).unwrap();
-                    assert!(y.abs() <= bound);
+        pl.waves = Some(Arc::new(crate::waves::Chart::new(Vec2::ZERO,40.,7,|p| (if p.x>20. {1.} else {7.},1.))));
+        assert!(pl.in_swell(vec3(0.,1.9,0.)));
+        assert!(!pl.in_swell(vec3(0.,crate::waves::HIGH+0.1,0.)));
+        // A river may lie between the open sea and a cave sheet in the
+        // plan. Its place in the list cannot hide a dangerous checkpoint.
+        let mut cave=sea_water(0.);
+        cave.lo=vec3(25.,-1.,-2.);
+        cave.hi=vec3(29.,crate::waves::HIGH,2.);
+        pl.waters.push(Water { flow:0.1, ..cave });
+        pl.waters.push(cave);
+        let saved=pl.waters[0].hi.x;
+        pl.waters[0].hi.x=20.;
+        assert!(pl.in_swell(vec3(26.,0.25,0.)));
+        pl.waters[0].hi.x=saved;
+        for (start,min,max) in [(0.,1.0,1.5),(1540.,3.,4.),(3100.,0.,0.15)] {
+            let mut heights = vec![];
+            let mut crossings = vec![];
+            let (mut low,mut high,mut last) = (0f32,0f32,0f32);
+            for i in 0..3200 {
+                let t = start+i as f32*0.05;
+                let p = vec3(0.3,0.,-1.8);
+                let h = pl.swell(p,t).unwrap();
+                let sea = pl.stand(p.x,p.z,t,None).next().unwrap();
+                assert_eq!(sea.top,h);
+                assert!(h.abs()<=pl.crest(&sea,p.x,p.z));
+                assert!(pl.swell(vec3(26.,0.,0.),t).unwrap().abs()<=0.38);
+                if last<0. && h>=0. {
+                    if !crossings.is_empty() {heights.push(high-low);}
+                    crossings.push(t);
+                    low=0.; high=0.;
                 }
+                low=low.min(h); high=high.max(h); last=h;
             }
+            let mean = heights.iter().sum::<f32>()/heights.len() as f32;
+            let period = (crossings.last().unwrap()-crossings[0])/heights.len() as f32;
+            println!("at {start} s: {mean:.3} m, {period:.3} s");
+            assert!((min..max).contains(&mean) && (7.0..10.0).contains(&period));
         }
-        let rms = (energy / 2048.0).sqrt();
-        assert!(bias.abs() / 2048.0 < 0.015 && (0.08..0.16).contains(&rms));
     }
     /// the seas next to where one starts, the nearest first
-    /// out on the water nothing stands but the stacks: no needles left over between the shafts that open the sky
-    #[test] fn no_needles_in_the_open_sea() {
-        let (mut n, mut many, mut worst) = (0, 0, vec![]);
-        for seed in [7u32, 18, 3, 593250511] { for (_, q) in seas(seed | GAME, 6).into_iter().take(6) {
-            let v = q.discs(); many = many.max(v.len()); n += 1; let co = q.coast(); let m = (q.r * 1.6 / 0.5) as i32;
-            for z in -m..=m { for x in -m..=m { let p = q.c + vec3(x as f32, 0.0, z as f32) * 0.5; if q.off(p) > -4.0 { continue; } let f = co.iter().map(|c| flat(c.0 - p).length()).fold(f32::MAX, f32::min); if f < 5.6 { continue; } if !v.iter().any(|(c, r)| flat(p - *c).length() < *r - 0.3) { worst.push((seed, p, f)); } } }
-        } }
-        println!("{n} seas, at most {many} shafts, {} places of needles {:.1?}", worst.len(), &worst[..worst.len().min(4)]); assert!(worst.is_empty());
-    }
     fn seas(seed: u32, r: i32) -> Vec<(Country, Arc<Sea>)> { let mut v = vec![]; for x in -r..=r { for z in -r..=r { let c = country(seed, x, z); if c.kind == Prov::Sea { let l = Lands::near(seed, c.c, 200.0); let q = l.seas.iter().find(|q| q.key == c.key).unwrap().clone(); v.push((c, q)); } } } v.sort_by(|a, b| a.0.c.length().total_cmp(&b.0.c.length())); v }
     /// for the eye: where the seas are, and good places to look from (SEED=7)
     #[test] fn where_() { if !with_sea("where_") { return; } let s = std::env::var("SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(7u32) | GAME; for (c, q) in seas(s, 5).into_iter().take(3) { println!("SEA at {:.1},{:.1},{:.1}: half width {:.0}, layout {:?}, {} cylinders, {} stacks, beaches {:?}", q.c.x, q.y, q.c.z, q.r, c.lay.ground, q.discs().len(), q.stacks.len(), { let co = q.coast(); let st = q.stretches(&co); q.beaches.iter().map(|b| { let (a, b) = st[*b as usize]; co[(a + b) / 2] }).map(|(p, n)| format!("{:.1},{:.1} out {:.2},{:.2}", p.x, p.z, n.x, n.z)).collect::<Vec<_>>() }); for (p, w, h) in &q.stacks { println!("  stack {:.1},{:.1} w {w:.1} h {h:.1}", p.x, p.z); } for k in &q.caves { let (a, b) = (k.pts[2], k.pts.last().unwrap()); let d = flat(b.p - a.p).normalize_or(Vec3::X); println!("  cave at {:.1},{:.1},{:.1} w {:.1} h {:.1}, {} points, inland {:.2},{:.2}, yaw in {:.2}{}, ends {:.1},{:.1},{:.1}", a.p.x, a.p.y, a.p.z, k.pts[2].w, k.pts[2].h, k.pts.len(), d.x, d.z, (-d.x).atan2(-d.z), if k.on { " ON" } else { "" }, b.p.x, b.p.y, b.p.z); } } }

@@ -73,11 +73,11 @@ fn fill(a: u32, b: u32) { for (var i = a; i < b; i++) { let c = co(i); var q = c
 fn pebbles(a: vec3f, b: vec3f, n: i32) { for (var k = 0; k < n; k++) { bC_[k] = cells(select(b, a, k == 0)); } }
 fn rockh(p: vec3f, h: Hit) -> f32 { return select(h.lp.y, h.lp.y + h.dim.y, h.seed >= 0x80000000u); }
 fn bed(p: vec3f) -> vec3f { return vec3f(p.x + 0.14 * p.y, p.y + 0.07 * p.x - 0.045 * p.z, p.z + 0.25 * p.y); }
-fn isDeposit(m: u32) -> bool { return (m >= 37u && m <= 39u) || m == 41u; }
+fn deposit(m: u32) -> bool { return (m >= 37u && m <= 39u) || m == 41u; }
 // The position and half extents of the original floor survive a paint hit.
 fn substrate(hit: Hit) -> Hit {
   var h = hit;
-  if (isDeposit(h.mat)) {
+  if (deposit(h.mat)) {
     let span = floor(h.tag / 32768.0);
     let offset = (h.tag - span * 32768.0 - 16384.0) * 0.001;
     h.lp += vec3f(offset.x,0.0,offset.y);
@@ -113,8 +113,8 @@ fn scene_macro(p: vec3f, h: Hit) -> f32 {
     let d = rockFace(p);
     return mix(floor,d * inverseSqrt(1.0 + 26.0*d*d),k);
   }
-  if (m == 1u || m == 2u || isDeposit(m)) {
-    let y = select(h.lp.y + h.dim.y,h.lp.y,m == 2u || isDeposit(m));
+  if (m == 1u || m == 2u || deposit(m)) {
+    let y = select(h.lp.y + h.dim.y,h.lp.y,m == 2u || deposit(m));
     if (y > 0.085) { return 0.010 * gn(p*0.8); }
     let q = vec3f(p.x,0.0,p.z);
     return 0.022 * gn(q*0.55+3.0) + 0.010 * gn(q*1.7+3.0);
@@ -636,7 +636,7 @@ fn floorMark(h: Hit) -> Fallout {
   let guard = smoothstep(1.0,0.92,max(abs(q.x),abs(q.y)));
   return Fallout(srgb(b),height,rough,coverage * guard);
 }
-fn acrossPart(h: Hit) -> bool {
+fn across(h: Hit) -> bool {
   let d = h.dim-abs(h.lp);
   let side = select(1u,2u,h.lp.x>0.0);
   // A bevel inside all six joint planes is itself a new break.
@@ -656,7 +656,7 @@ fn micro(p: vec3f, n: vec3f, hit: Hit) -> f32 {
   }
   if (m == 1u || m == 2u || m == 4u || ((m == 24u || m == 25u) && n.y > 0.7)) { let a = place(h, n); let s = select(h.seed & 15u, 0u, m == 4u);
     if (a.face == 1u) { floorset(p, h, hit, 35u); if (m == 4u) { return 0.0015 * bN_[33] + 0.0005 * bN_[34] + 0.004 * gritk() * smoothstep(0.0, 0.4, bN_[31]); } let w = siltw(); let d = dryw() * w; var b = driftDust * (0.009 + 0.006 * bN_[32] + 0.002 * bN_[34]) + 0.00039 * bN_[5] + 0.0022 * bN_[33] + 0.0011 * bN_[34] - 0.006 * fracture - 0.0038 * tread + screed * (0.004 + 0.001 * bN_[32]); if (s == 5u || s == 4u) { let t = tile(h.lp.x, h.lp.z, 0.146, 1.0); b += 0.0016 * smoothstep(0.0012, 0.003, t.x) + (t.y - 0.5) * 0.0014 - 0.009 * tileLoss(h,t); } let level = mix(b, 0.003 + min(0.014,0.067 * max(0.0,pond)) - 0.006 * mudk() * d - 0.0016 * smoothstep(0.05, 0.16, bC_[0].y) * d + 0.0004 * bN_[34], w) + 0.004 * gritk() * smoothstep(-0.1, 0.4, bN_[31]);
-      if (isDeposit(hit.mat) && hit.mat != 41u) {
+      if (deposit(hit.mat) && hit.mat != 41u) {
         let mark = floorMark(hit);
         return level + mark.coverage * mark.height;
       }
@@ -683,7 +683,7 @@ fn micro(p: vec3f, n: vec3f, hit: Hit) -> f32 {
     let lip = smoothstep(0.08,0.14,scale)*smoothstep(-0.11,0.19,bN_[45]);
     var facet = 0.004*bN_[45]+0.003*bN_[46]+0.002*bN_[47]
               + 0.0013*bN_[48]+0.00052*bN_[49]-0.006*parting-0.0027*lip;
-    if (acrossPart(h) && rn(h,12u)<0.32) {
+    if (across(h) && rn(h,12u)<0.32) {
       let lift = rn(h,5u)-0.5;
       let y = h.lp.y - h.dim.y*lift + 0.025*bN_[45];
       let rake = h.lp.z + (0.44+lift)*y + 0.006*bN_[46];
@@ -777,7 +777,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
         b = mix(b,srgb(vec3f(0.56,0.535,0.472)) * (0.94 + 0.41*bN_[34]),0.18 * traffic);
         r = mix(mix(r,0.94,max(edge,driftDust)),0.28 + 0.09*bN_[33],traffic);
       }
-      if (m == 4u) { b *= 0.72 + 0.7 * bN_[33]; } let cover = w * select(select(0.92, 0.55, s == 7u), 0.6, m == 4u); var o = mat0(mix(b, srgb(vec3f(0.365, 0.295, 0.21)) * (0.82 + 0.6 * bN_[33]) * (1.0 - 0.6 * mudk() * w * dry), cover), mix(r, 0.93, cover)); o.albedo *= cav * (1.0 - 0.25 * gritk() + 0.43 * bN_[5] * smoothstep(0.005, 0.001, FOOT_)); if (isDeposit(hit.mat) && hit.mat != 41u) {
+      if (m == 4u) { b *= 0.72 + 0.7 * bN_[33]; } let cover = w * select(select(0.92, 0.55, s == 7u), 0.6, m == 4u); var o = mat0(mix(b, srgb(vec3f(0.365, 0.295, 0.21)) * (0.82 + 0.6 * bN_[33]) * (1.0 - 0.6 * mudk() * w * dry), cover), mix(r, 0.93, cover)); o.albedo *= cav * (1.0 - 0.25 * gritk() + 0.43 * bN_[5] * smoothstep(0.005, 0.001, FOOT_)); if (deposit(hit.mat) && hit.mat != 41u) {
         let mark = floorMark(hit);
         o.albedo = mix(o.albedo,mark.colour * cav,mark.coverage);
         o.rough = mix(o.rough,mark.rough,mark.coverage);
@@ -839,7 +839,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
     }
     let film = smoothstep(-0.41,0.27,bN_[54]+0.38*bN_[55]+0.28*bN_[46]);
     let old = mix(vec3f(0.97,0.94,0.86),vec3f(0.65,0.51,0.402),film);
-    let breakage = select(0.0,0.80,acrossPart(h))*smoothstep(-0.61,-0.03,bN_[46]+0.48*bN_[57]);
+    let breakage = select(0.0,0.80,across(h))*smoothstep(-0.61,-0.03,bN_[46]+0.48*bN_[57]);
     let face = mix(old,vec3f(1.11,1.09,1.065),breakage);
     let line = parts(lay(p)+0.016*bN_[46]+0.004*bN_[48],0.179,17.0);
     let seam = smoothstep(0.013,0.002,line.y)*smoothstep(-0.09,0.24,bN_[45]+0.31*bN_[47]);

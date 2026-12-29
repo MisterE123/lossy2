@@ -329,10 +329,61 @@ fn shadeAt(c: vec2i) -> u32 { let z = textureDimensions(ga); return z.x * z.y + 
   }
   todo[at] = pack2x16unorm(vec2f(select(shadow, min(shadow, shE), clipped_), e.y));
 }
+// Direct light is separate from stored diffuse sky, bounced torch
+// and emission. A wall and moving skin receive it just like the bed.
+var<private> seaReceiver: bool;
+fn submergedMirror(s:Px) -> vec3f {
+  let t=vw.tpos.xyz;
+  let level=waters[0].level;
+  var y=level+seaHeight(t.xz);
+  if (y<t.y+0.04 || y<s.p.y) {return vec3f(0.);}
+  var q=mix(t.xz,s.p.xz,(y-t.y)/max(2.*y-t.y-s.p.y,0.01));
+  y=level+seaHeight(q);
+  let a=y-t.y;
+  let h=y-s.p.y;
+  if (a<0.04 || h<0.02) {return vec3f(0.);}
+  q=mix(t.xz,s.p.xz,a/(a+h));
+  let p=vec3f(q.x,y,q.y);
+  let l=torchAt(p);
+  if (l.w<0.0001) {return vec3f(0.);}
+  let incidence=-l.y;
+  let mirror=select(1.,0.02+0.98*pow(1.-sqrt(max(1.-1.77778*(1.-incidence*incidence),0.)),5.),incidence>0.66144);
+  let way=distance(t,p)+distance(s.p,p);
+  let beamPower=l.w*(dot(p-t,p-t)+0.02)/(way*way+0.02);
+  let flux=netOf(q,h,4,3,vec4f(0.12,0.45,1.5,9.));
+  let towards=normalize(p-s.p);
+  let gain=mirror*beamPower*flux*max(dot(s.n,towards),0.);
+  if (gain<0.0001) {return vec3f(0.);}
+  return s.alb*vw.torch.rgb*exp(-vec3f(0.42,0.075,0.095)*way)*(gain/PI);
+}
+fn seaTorch(p:vec3f) -> vec3f {
+  let lamp=vw.tpos.xyz;
+  let level=waters[0].level;
+  let y=level+seaHeight(lamp.xz);
+  let a=lamp.y-y;
+  let below=a<0.;
+  let h=abs(y-p.y);
+  if (h<0.01 || abs(a)<0.04 || (y>p.y)==below) {return vec3f(1.);}
+  let eta=select(0.75,1.333333,below);
+  let q=mix(p.xz,lamp.xz,h*eta/(abs(a)+h*eta));
+  var flux=1.;
+  if (below) {flux=netOf(q,h,0,4,vec4f(0.25,0.8,2.,5.));}
+  else {flux=netOf(q,h,4,3,vec4f(0.12,0.45,1.5,9.));}
+  let water=select(h,-a,below);
+  return exp(-vec3f(0.42,0.075,0.095)*water)*(0.97*mix(1.,flux,1.-smoothstep(2.,6.,h)));
+}
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; let leaf = s.metal < -0.2; let thru = select(0.0, sat(s.bend * 0.5 + 0.5), leaf); let metal = max(s.metal, 0.0); if (leaf && dot(n, v) < 0.0) { n = -n; } if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI; let h0 = 0.009 + s.r * 0.003;
-  if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { var sh = shE; if (!full && !shK_) { sh = lit(s.p, s.g, h0, j.xy, 5); } let near = (1.0 - sh) * exp(-gap * 2.6) * 0.48 * mix(s.ao, 1.0, 0.35); // a nook in a lit wall gets light from the wall round it
-    L += ggx(n, v, t.xyz, s.alb, s.rough, metal, 0.002) * vw.torch.rgb * t.w * sh + s.alb * s.alb / PI * near * vw.torch.rgb * t.w + s.alb / PI * thru * max(-dot(n, t.xyz), 0.0) * vw.torch.rgb * t.w * select(vec3f(1.0), vec3f(1.21, 1.06, 0.57) * sh, leaf && fld.more.w != 0u); }
+  if (seaReceiver && wu.org.w!=0 && s.r<18.) {
+    L += s.alb*vec3f(0.46,0.50,0.52)*max(0.,dot(n,SKY_UNDER))*daylight(s.p,false);
+  }
+  if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { var sh = shE;
+    var focus=vec3f(1.);
+    if (wu.org.w!=0 && basinHere() && s.r<14. && (seaReceiver || sunk_)) {
+      focus=seaTorch(s.p);
+      if (seaReceiver && sunk_) {L+=submergedMirror(s)*sh;}
+    } if (!full && !shK_) { sh = lit(s.p, s.g, h0, j.xy, 5); } let near = (1.0 - sh) * exp(-gap * 2.6) * 0.48 * mix(s.ao, 1.0, 0.35); // a nook in a lit wall gets light from the wall round it
+    L += ggx(n, v, t.xyz, s.alb, s.rough, metal, 0.002) * focus * vw.torch.rgb * t.w * sh + s.alb * s.alb / PI * near * vw.torch.rgb * t.w + s.alb / PI * thru * max(-dot(n, t.xyz), 0.0) * vw.torch.rgb * t.w * select(vec3f(1.0), vec3f(1.21, 1.06, 0.57) * sh, leaf && fld.more.w != 0u); }
     var B = vec3f(0.0); var S = vec3f(0.0); let R = reflect(d, n); for (var i = 0u; i < 96u; i++) { let q = bnc[i]; if (q.p.w <= 0.0) { continue; } let w = q.p.xyz - s.p; let r2 = dot(w, w); let l = w / sqrt(r2 + 1e-5); let g = max(dot(-l, q.n.xyz), 0.0) / (r2 + 0.16); B += q.c.rgb * (max(dot(n, l), 0.0) * 0.92 + 0.08) * g; if (full) { let a = s.rough * s.rough + 0.10; let k = max(dot(R, l), 0.0); S += q.c.rgb * g * exp((k - 1.0) / (a * a)) / (a * a) * 0.10; } }
     L += B * s.alb * (1.0 - metal) * s.ao / PI * 1.45; let F = mix(vec3f(0.04), s.alb, metal); L += S * (F + (1.0 - F) * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * s.ao; }
   if (full) { L += select(1.0, 0.0, leaf && fld.more.w != 0u) * s.alb * scene_lit(s.p, n, vw.misc.w) * s.ao / PI; for (var i = 0u; i < u32(vw.misc.y); i++) { let q = lights[i]; let sun = q.kind == 3u; let w = select(q.pos - s.p, -q.dir * 60.0, sun); let r = length(w); if (sun) { let c = max(dot(n, w / r), 0.0); if (c > 0.0) { L += ggx(n, v, w / r, vec3f(0.0), max(s.rough, 0.06), 0.0, q.radius) * q.color * sat(lum(s.irr) / max(lum(q.color) * c, 1e-3) * 1.6 - 0.5); } continue; } if (r > q.reach) { continue; } let e = lum(s.irr); if (e < 1e-4) { break; } let l = w / r; let sp = ggx(n, v, l, vec3f(0.0), s.rough, 0.0, q.radius / r * 0.5); L += sp * q.color / (4.0 * PI * (r * r + 0.01)) * sat(e * 4.0 * PI * r * r / max(lum(q.color), 1e-3) * 1.5); } }
@@ -466,12 +517,48 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
   return s;
 }
 // how much brighter than under smooth water: layer l of the net of light over place q of the surface
-fn netAt(l: i32, q: vec2f) -> f32 { let p = (q - wu.net.xy) / wu.net.z - 0.5; let c = vec2i(floor(p)); if (any(c < vec2i(1)) || any(c >= vec2i(CN - 2))) { return 1.0; } let f = p - floor(p); let k = u32(c.x) + u32(CN) * (u32(c.y) + u32(CN) * u32(l)); let e = vec2f(c) / f32(CN); let rim = smoothstep(0.0, 0.08, min(min(e.x, e.y), 1.0 - max(e.x, e.y)));
-  return mix(1.0, min(mix(mix(f32(wcs[k]), f32(wcs[k + 1u]), f.x), mix(f32(wcs[k + u32(CN)]), f32(wcs[k + u32(CN) + 1u]), f.x), f.y) / 256.0, 7.0), rim); }
+fn netAt(l: i32, q: vec2f) -> f32 { let neutral = select(1.,0.,l>=DAY_FIRST); let p = (q - wu.net.xy) / wu.net.z - 0.5; let c = vec2i(floor(p)); if (any(c < vec2i(1)) || any(c >= vec2i(CN - 2))) { return neutral; } let f = p - floor(p); let k = u32(c.x) + u32(CN) * (u32(c.y) + u32(CN) * u32(l)); let e = vec2f(c) / f32(CN); let rim = smoothstep(0.0, 0.08, min(min(e.x, e.y), 1.0 - max(e.x, e.y)));
+  return mix(neutral, min(mix(mix(f32(wcs[k]), f32(wcs[k + 1u]), f.x), mix(f32(wcs[k + u32(CN)]), f32(wcs[k + u32(CN) + 1u]), f.x), f.y) / 256.0, 7.0), rim); }
+// Same receiver coordinates as netcast. A receiver at an intermediate
+// depth shares the two adjacent cones of light. All distances are from
+// the surface, independent of where the eye happens to be.
+fn seaShade(q:vec2f) -> vec2f {
+  let p=(q-wu.net.xy)/(4.*wu.net.z)-0.5;
+  if (any(p<vec2f(0.)) || any(p>=vec2f(95.))) {return vec2f(0.);}
+  let c=vec2u(p);
+  let i=SHADE_BASE+c.x+384u*c.y;
+  let f=fract(p);
+  let a=mix(unpack2x16float(wcs[i]),unpack2x16float(wcs[i+1u]),f.x);
+  let b=mix(unpack2x16float(wcs[i+384u]),unpack2x16float(wcs[i+385u]),f.x);
+  let edge=47.5-max(abs(p.x-47.5),abs(p.y-47.5));
+  return mix(a,b,f.y)*vec2f(smoothstep(0.,10.,edge),1.);
+}
+fn dayNet(i:i32,q:vec2f) -> f32 {
+  return netAt(DAY_FIRST+i,dayPoint(q,dayScale(i)));
+}
+fn daylight(p:vec3f, scatter:bool) -> vec3f {
+  let level=waters[0].level;
+  let tilt=SKY_UNDER.xz/SKY_UNDER.y;
+  let h=level+seaHeight(p.xz+tilt*(level-p.y))-p.y;
+  let q=p.xz+tilt*h;
+  let opening=seaShade(q);
+  if (h<=0. || h>8. || h>opening.y+0.46 || opening.x<=0.) {return vec3f(0.);}
+  let i=select(select(0,1,h>DAY_H.y),2,h>DAY_H.z);
+  let t=sat((h-DAY_H[i])/(DAY_H[i+1]-DAY_H[i]));
+  // Scattering is already integrated over a jittered path. One lookup
+  // in the closest cone suffices there. Keep both for a solid receiver.
+  var flux=0.;
+  if (scatter) {flux=dayNet(select(i,i+1,t>0.5),q);}
+  else {flux=mix(dayNet(i,q),dayNet(i+1,q),t);}
+  let penumbra=1.-smoothstep(opening.y+0.15,opening.y+0.46,h);
+  let k=mix(opening.x,flux*min(1.,2.*opening.x),sat(h/DAY_H.x))*penumbra;
+  let path=h/SKY_UNDER.y;
+  return exp(-vec3f(0.44,0.145,0.18)*path)*(k*(1.-smoothstep(6.,8.,h)));
+}
 fn netOf(q: vec2f, h: f32, first: i32, n: i32, steps: vec4f) -> f32 { if (h < steps[0]) { return mix(1.0, netAt(first, q), h / steps[0]); } for (var i = 1; i < n; i++) { if (h < steps[i]) { return mix(netAt(first + i - 1, q), netAt(first + i, q), log(h / steps[i - 1]) / log(steps[i] / steps[i - 1])); } } return netAt(first + n - 1, q); }
 // the lamp's light that the water throws up against walls and roof: it comes from the lamp's mirror image, as much of it as water mirrors at that angle, and the waves gather it into moving nets
 fn thrown(s: Px, v: vec3f, j: vec3f) -> vec3f { if (wu.org.w == 0 || wu.net.w < 0.5 || vw.torch.w <= 0.0) { return vec3f(0.0); } let T = vw.tpos.xyz; var b = wvBed(vec2i(floor(s.p.xz / WD))); if (b.w < 0.5) { b = wvBed(vec2i(floor(mix(s.p.xz, T.xz, 0.5) / WD))); } if (b.w < 0.5) { b = wvBed(vec2i(floor(mix(s.p.xz, T.xz, 0.25) / WD))); } if (b.w < 0.5) { b = wvBed(vec2i(floor(mix(s.p.xz, T.xz, 0.8) / WD))); } if (b.w < 0.5) { return vec3f(0.0); } var w: vec2f; var y = b.y;
-  for (var i = 0; i < 2; i++) { let H = s.p.y - y; let a = T.y - y; if (H < 0.01 || H > 9.0 || a < 0.05) { return vec3f(0.0); } w = T.xz + (s.p.xz - T.xz) * a / (a + H); let q = wvBed(vec2i(floor(w / WD))); if (q.w < 0.5) { return vec3f(0.0); } y = q.y; }
+  for (var i = 0; i < 2; i++) { let H = s.p.y - y; let a = T.y - y; if (H < 0.01 || H > 9.0 || a < 0.05) { return vec3f(0.0); } w = T.xz + (s.p.xz - T.xz) * a / (a + H); let q = wvBed(vec2i(floor(w / WD))); if (q.w < 0.5) { return vec3f(0.0); } y = q.y; if (basinHere() && abs(y-waters[0].level)<0.05) { y += seaHeight(w); } }
   let W = vec3f(w.x, y, w.y); let l = normalize(W - s.p); if (dot(s.n, l) <= 0.0) { return vec3f(0.0); } let q = waveAt(w); let wet = smoothstep(0.002, 0.02, q.deep); if (wet <= 0.0) { return vec3f(0.0); } let t = torchAt(W); let d = distance(W, T) + distance(W, s.p); let F = 0.02 + 0.98 * pow(1.0 - clamp(t.y, 0.0, 1.0), 5.0); let r = distance(W, T); let E = t.w * (r * r + 0.02) / (d * d + 0.02) * F * wet; let on = smoothstep(0.0003, 0.0010, E * vw.torch.r); if (on <= 0.0) { return vec3f(0.0); }
   // does the water see this place? Its own shadow picture, taken from the lamp's mirror image, knows
   let k = wu.mir * vec4f(s.p + s.g * 0.02, 1.0); if (k.w < 0.05) { return vec3f(0.0); } let sz = vec2f(textureDimensions(shaw)); let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) * sz; if (any(uv < vec2f(3.0)) || any(uv > sz - 4.0)) { return vec3f(0.0); } var sees = 0.0; for (var i = 0; i < 5; i++) { let a = f32(i) * 2.4 + j.x * 6.283; let e = vec2i(uv + vec2f(cos(a), sin(a)) * sqrt(f32(i) * 0.25 + 0.1) * 1.8); sees += 0.2 * smoothstep(-0.10 - 0.02 * k.w, -0.04 - 0.012 * k.w, 0.05 / max(textureLoad(shaw, e, 0), 1e-5) - k.w); } if (sees <= 0.0) { return vec3f(0.0); }
@@ -740,7 +827,10 @@ fn lampAir(p: vec3f, d: vec3f) -> vec3f { var L = vec3f(0.0); let near = lampsAt
 const LENS: f32 = 0.05;
 var<private> sunk_: bool; // it begins in water
 // (the sea has its great waves in dip.y already, Plan::swell; what legs do to it is painted on it and does not move its surface)
-fn sunkAt(p: vec3f) -> bool { if (vw.dip.x < 0.5) { return false; } let i = i32(vw.dipt.w) - 1; if (i < 0 || waters[max(i, 0)].flow > 1.0) { return p.y < vw.dip.y; } return overSheet(waters[i], p, true) < 0.0; }
+fn sunkAt(p: vec3f) -> bool {
+  if (basinHere() && vw.dipt.w>0.5 && waters[u32(vw.dipt.w)-1u].flow>1.0 && abs(p.y-vw.dip.y)<0.06) {
+    return p.y < waters[0].level+seaHeight(p.xz);
+  } if (vw.dip.x < 0.5) { return false; } let i = i32(vw.dipt.w) - 1; if (i < 0 || waters[max(i, 0)].flow > 1.0) { return p.y < vw.dip.y; } return overSheet(waters[i], p, true) < 0.0; }
 // the places of the steps: along d from ta to tb, seen from the lamp; D: closer than this to the lamp they get no denser
 struct Steps { tc: f32, D: f32, a0: f32, da: f32 }
 fn stepsOf(d: vec3f, w: vec3f, ta: f32, tb: f32, D0: f32, n: f32) -> Steps { var o: Steps; o.tc = dot(w, d); o.D = max(length(w - d * o.tc), D0); o.a0 = atan((ta - o.tc) / o.D); o.da = (atan((tb - o.tc) / o.D) - o.a0) / n; return o; }
@@ -771,8 +861,8 @@ fn airy(d: vec3f, ta: f32, tb: f32, s: Px, c: vec2i, solid: bool) -> vec4f {
   let fd = vw.fog.w; if (fd > 0.0) { let open = vw.haze.x + vw.haze.y + vw.haze.z > 0.0; if (solid && !open) { let k = exp(-fd * (tb - ta)); through *= k; A *= k; } let t1 = min(tb, 22.0); if (lamp && t1 > ta) { let N = 8; let o = stepsOf(d, vw.tpos.xyz - vw.eye.xyz, ta, t1, 0.5, f32(N)); var ti = ta; var qe = offAxis(vw.eye.xyz + d * ta); for (var i = 0; i < N; i++) { let te = stepAt(o, f32(i) + 1.0); let qa = qe; qe = offAxis(vw.eye.xyz + d * te); let l = torchIn(vw.eye.xyz + d * stepAt(o, f32(i) + 0.5), qa, qe, fall(d, vw.tpos.xyz - vw.eye.xyz, ti, te)); A += vw.torch.rgb * vw.fog.rgb * (min(l.w, 5.0) * seenIn(o, f32(i), d, j) * (te - ti) * 0.016 * fd); ti = te; } } }
   return vec4f(A, through); }
 // What the water itself is like where a sight line begins or enters it: colour, how murky (a flood, milk of a glacier), how fast it takes the light away, how it goes; waves: what is stirred up in it is known
-struct Soup { tint: vec3f, murk: f32, dim: vec3f, milk: f32, waves: bool, v: vec2f }
-fn soupAt(i: i32, p: vec3f, waves: bool, v: vec2f) -> Soup { var o: Soup; o.tint = vw.dipt.rgb; o.murk = vw.dip.z; o.waves = waves; o.v = v; if (i >= 0) { let w = waters[i]; o.milk = milky(w, p.xz); o.murk = murkAt(w, p.xz) * mix(1.0, 14.0, o.milk); o.tint = mix(w.tint, MILK, o.milk); }
+struct Soup { sea: bool, tint: vec3f, murk: f32, dim: vec3f, milk: f32, waves: bool, v: vec2f }
+fn soupAt(i: i32, p: vec3f, waves: bool, v: vec2f) -> Soup { var o: Soup; o.tint = vw.dipt.rgb; o.murk = vw.dip.z; o.waves = waves; o.v = v; if (i >= 0) { let w = waters[i]; o.sea = basinHere() && w.flow>1.; o.milk = milky(w, p.xz); o.murk = murkAt(w, p.xz) * mix(1.0, 14.0, o.milk); o.tint = mix(w.tint, MILK, o.milk); }
   o.dim = dims(o.tint, o.murk); return o; }
 // The light that the water between ta and tb throws this way: silt and rock flour, which make it brown or white, and the few motes in clear water. o: the water itself; sun: what falls on it from above; lean: how the ripple there leans to the lamp. Seen from below the surface (at `top`, `y` high) is a mirror for flat looks: beyond it the sight line goes on downward again, with `turned` of its strength
 struct Veil { keep: vec3f, glow: vec3f }
@@ -781,7 +871,15 @@ fn cloudy(share: f32, b: f32, mk: f32) -> vec3f { return mix(cloudTone(share, b)
 fn dims(tint: vec3f, murk: f32) -> vec3f { return ((1.0 - tint) * 1.6 + 0.25) * murk * (1.0 + 0.6 * vw.dip.w); }
 // Each step has its own mud and sand besides what the water is like as a whole; each takes and throws back its own share, so a cloud is the same one from above and from within. keep: what comes through of all that lies behind
 fn watery(d: vec3f, ta: f32, tb: f32, o: Soup, sky: vec3f, sun: vec3f, lean: f32, top: f32, y: f32, turned: f32, c: vec2i) -> Veil {
-  var r = Veil(vec3f(1.0), vec3f(0.0)); let end = min(tb, top); if (end <= ta) { return r; } let body = o.tint * o.tint * sky * 0.16; let white = smoothstep(0.5, 3.0, o.murk); let far = ta + min(tb - ta, min(22.0, 5.7 / max(o.murk, 1e-3))); let lamp = vw.torch.w > 0.0;
+  var r = Veil(vec3f(1.0), vec3f(0.0)); let end = min(tb, top); if (end <= ta) { return r; } var body = o.tint * o.tint * sky * 0.16;
+  if (o.sea && wu.org.w!=0 && ta<12.) {
+    // One stratified sample of in-scattering. The history accumulates
+    // different points along the shaft without a second ray march.
+    let path=min(end-ta,6.);
+    let sampleAt=ta+path*woven(c);
+    let litWater=daylight(vw.eye.xyz+d*sampleAt,true);
+    body+=o.tint*litWater*(0.016+0.036*min(o.murk,1.))*path/(end-ta);
+  } let white = smoothstep(0.5, 3.0, o.murk); let far = ta + min(tb - ta, min(22.0, 5.7 / max(o.murk, 1e-3))); let lamp = vw.torch.w > 0.0;
   if (!lamp && !o.waves && white == 0.0 && turned == 1.0) {
     let l = end - ta;
     return Veil(exp(-o.dim * l), body * (1.0 - exp(-o.murk * l)));
@@ -797,13 +895,11 @@ fn watery(d: vec3f, ta: f32, tb: f32, o: Soup, sky: vec3f, sun: vec3f, lean: f32
       /* a lamp over the water sends its light in through the surface, the flatter the less; one in the water lights all round it */ let comes = mix(max(l.y, 0.0) * lean, 0.5, vw.dip.w); if (l.w > 1e-4) { var sees: f32; if (past) { sees = airlit(p); } else { sees = seenIn(q, s, d, j); } G += vw.torch.rgb * sees * select(1.0, turned, past) * (col * (l.w * comes * (was - now_)) + o.tint * exp(-od - 0.5 * dim * dt) * (min(l.w, 5.0) * 0.016 * (0.02 + 0.25 * o.murk) * dt)); } }
     om += murk * dt; od += dim * dt; ti = te; }
   let rest = max(end - far, 0.0); G += white * cloudy(0.0, 0.0, o.milk) * sun * (exp(-1.4 * om) - exp(-1.4 * (om + o.murk * rest))) + body * (exp(-om) - exp(-(om + o.murk * rest))); r.keep = exp(-ok) * transmission(o.dim, rest); r.glow = G; return r; }
-// (the noise goes a little beyond 1, and less than nothing has no power: such places were no number at all, and stood as dark threads on the sea)
 // what water does to the look of the rock that lies in it: seg: how much water is before it, y: how high the water stands there
-fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_caus(u.p, u.n, vw.misc.w); if (i < 0) { return ca; } let w = waters[i]; let T0 = vw.misc.w; /* rock under water is darker than dry: water fills its pores. Ice is not */ ca *= select(1.0, mix(1.0, mix(0.42, 0.90, smoothstep(0.0, 0.06, u.alb.b - u.alb.r)), smoothstep(0.0, 0.025, seg)), w.mask.x > 0u);
+fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_caus(u.p, u.n, vw.misc.w); if (i < 0) { return ca; } let w = waters[i]; if (w.flow>1.) {return 1.;} let T0 = vw.misc.w; /* rock under water is darker than dry: water fills its pores. Ice is not */ ca *= select(1.0, mix(1.0, mix(0.42, 0.90, smoothstep(0.0, 0.06, u.alb.b - u.alb.r)), smoothstep(0.0, 0.025, seg)), w.mask.x > 0u);
   // the waves of running water gather the lamp's light into a net on its bed, if the lamp is over them
   if (waves && vw.torch.w > 0.0) { let dd = max(y - u.p.y, 0.0); let a = max(vw.tpos.y - y, 0.05); let q = mix(u.p.xz, vw.tpos.xz, dd * 0.75 / (a + dd * 0.75)); ca *= mix(1.0, netOf(q, dd, 4, 3, vec4f(0.12, 0.45, 1.5, 9.0)), smoothstep(14.0, 7.0, u.r) * smoothstep(4.0, 1.5, dd) * (1.0 - vw.dip.w)); }
   else if ((w.mask.w & 0xffffu) > 0u && u.r < 12.0) { let q = vec3f(u.p.xz * 4.2, T0 * 0.8); let v = max(1.0 - abs(gn(q + 0.4 * gn(q * 1.8))), 0.0); let v2 = max(1.0 - abs(gn(q * 1.9 + 11.0)), 0.0); ca *= mix(1.0, 0.72 + 1.5 * pow(v, 9.0) + 0.7 * pow(v2, 11.0), smoothstep(0.02, 0.12, seg) * smoothstep(2.0, 0.6, seg) * smoothstep(12.0, 6.0, u.r)); }
-  if (w.flow > 1.0 && u.r < 40.0) { let q = u.p * 2.2 + vec3f(0.0, 0.0, T0 * 0.35); let v = max(1.0 - abs(gn(q + 0.35 * gn(q * 1.9))), 0.0); let v2 = max(1.0 - abs(gn(q * 1.7 + 11.0 - T0 * 0.2)), 0.0); ca = mix(1.0, 0.55 + 1.5 * pow(v, 7.0) + 0.9 * pow(v2, 9.0), smoothstep(0.03, 0.4, seg) * smoothstep(6.0, 1.0, seg)); }
   return ca; }
 // The layer records optics and range, never a baked colour. The same
 // torch, Fresnel reflection and shadow apply through the pool and in it.
@@ -855,22 +951,19 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   sunk_ = sunkAt(vw.eye.xyz + d * LENS);
   // water or glass lies between us and what we see
   var wt = farOf(s, d, c); var wW = 900.0; var iW = -1; var wi = -1; var pi = -1; let rock = wt; /* the crossings close behind the nearest one so far, four at the most */ var met: array<Meets, 4>; var nm = 0;
-  { let of_ = sheetsOf(c); for (var i = nextSheet(of_, 0u); i < u32(vw.misc.z); i = nextSheet(of_, i + 1u)) { let w = waters[i]; var amp = max(w.flow - 1.0, 0.0) * 0.45; if (amp > 0.0 && abs(d.y) < 1e-4) { continue; }
-    /* A crest is met before the sight line comes to the height of rest, and perhaps over other cells: so how far in from the shore it is counts at each step, and whether there is water where the crossing is found. A line that is over none of this water where it dips through the height of the waves cannot meet it */ var a0 = 1.0; var a1 = 1.0;
-    //CAST if (amp > 0.0) { let up = amp * 2.05 + 0.02; let t0 = (w.level + up - vw.eye.y) / d.y; let t2 = (w.level - up - vw.eye.y) / d.y; let xa = vw.eye.xz + d.xz * max(min(t0, t2), 0.0); let xb = vw.eye.xz + d.xz * max(max(t0, t2), 0.0); if (!(wetTop(wetCell(w, 0.5 * (xa + xb))) || wetTop(wetCell(w, xa)) || wetTop(wetCell(w, xb)))) { continue; } a0 = calmed(xa); a1 = calmed(xb); let most = max(max(a0, a1), 1e-4); amp *= most; a0 /= most; a1 /= most; if (amp < 0.004) { amp = 0.0; } }
-    let up = select(0.0, amp * 2.05 + 0.02, amp > 0.0); let tm = (w.level - vw.eye.y) / d.y; var t = (w.level + up - vw.eye.y) / d.y; let tl = (w.level - up - vw.eye.y) / d.y; if (amp == 0.0) { /* a little behind the rock too: `found` may move that */ t = meetSheet(w, vw.eye.xyz, d, min(rock + 0.3, wW + SAME)); }
+  { let of_ = sheetsOf(c); for (var i = nextSheet(of_, 0u); i < u32(vw.misc.z); i = nextSheet(of_, i + 1u)) { let w = waters[i]; var amp = max(w.flow - 1.0, 0.0) * 0.45; var t = -1.0;
+    if (amp > 0.0 && basinHere()) {
+      t = meetSea(w, vw.eye.xyz, d, min(rock + 0.3, wW + SAME));
+    } else {
+      if (amp > 0.0 && abs(d.y) < 1e-4) { continue; }
+    // The unmasked waters of the other levels retain their own spectrum.
+    let up = select(0.0, amp * 2.05 + 0.02, amp > 0.0); let tm = (w.level - vw.eye.y) / d.y; t = (w.level + up - vw.eye.y) / d.y; let tl = (w.level - up - vw.eye.y) / d.y; if (amp == 0.0) { /* a little behind the rock too: `found` may move that */ t = meetSheet(w, vw.eye.xyz, d, min(rock + 0.3, wW + SAME)); }
     /* behind the nearest there is nothing to look for; with waves that goes for the whole layer they lie in */ if (select(t, min(t, tl), amp > 0.0) > wW + SAME) { continue; }
-    if (amp > 0.0 && max(t, tl) > 0.03 && max(min(t, tl), 0.03) < rock) { let x0 = vw.eye.xyz + d * clamp(tm, 0.03, max(rock, 0.03)); seaD_ = vec3f(50.0, 0.0, 0.0); seaO_ = x0.xz; var coastClear = false;
-      var coastGrid = false;
-      //CAST if (seaHere()) { coastGrid = distance(vw.eye.xz, x0.xz) > 1.8; coastClear = airAt(vec3f(x0.x, w.level, x0.z)) > 2.5; }
-      if (!coastClear && clamp(tm, 0.03, max(rock, 0.03)) < 90.0) { var q3 = vec3f(0.0); for (var k = 0; k < 3; k++) { var q = vec3f(x0.x, w.level, x0.z); if (k == 1) { q.x += 0.25; } else if (k == 2) { q.z += 0.25; } var value = -1e3;
-        //CAST if (coastGrid) { value = airSoft(q); }
-        if (value < -900.0) { value = shoreAt(q); }
-        q3[k] = min(value, 50.0);
-        if (coastGrid && k == 0 && q3.x > 2.5) { q3.y = q3.x; q3.z = q3.x; break; } } /* no distance grows faster than the way: where it leaps, another cell of the grid has answered, and that says nothing about the shore */ let g3 = (q3.yz - q3.x) / 0.25; seaD_ = vec3f(q3.x, select(g3, vec2f(0.0), length(g3) > 1.3)); }
+    if (amp > 0.0 && max(t, tl) > 0.03 && max(min(t, tl), 0.03) < rock) { let x0 = vw.eye.xyz + d * clamp(tm, 0.03, max(rock, 0.03)); seaD_ = vec3f(50.0, 0.0, 0.0); seaO_ = x0.xz;
+      if (clamp(tm, 0.03, max(rock, 0.03)) < 90.0) { var q3 = vec3f(0.0); for (var k = 0; k < 3; k++) { var q = vec3f(x0.x, w.level, x0.z); if (k == 1) { q.x += 0.25; } else if (k == 2) { q.z += 0.25; } q3[k] = min(shoreAt(q), 50.0); } /* no distance grows faster than the way: where it leaps, another cell of the grid has answered, and that says nothing about the shore */ let g3 = (q3.yz - q3.x) / 0.25; seaD_ = vec3f(q3.x, select(g3, vec2f(0.0), length(g3) > 1.3)); }
       /* from the eye outwards to the first place that lies on the other side of the surface than the eye. Which side that is, `sunk_` knows; told by the first step itself, there would be no surface where a breaker already stands over it */ let t1 = max(t, tl); let ta = max(min(t, tl), 0.03); t = -1.0; var n = 24;
-      //CAST if (seaHere()) { n = i32(clamp(ceil((t1 - ta) * 4.0), 7.0, 24.0)); }
-      var pt = ta; var ph = select(1.0, -1.0, sunk_); for (var k = 0; k <= n; k++) { let q = ta + (t1 - ta) * f32(k) / f32(n); let x = vw.eye.xyz + d * q; let h = x.y - w.level - swell(x.xz, T0, amp * mix(a0, a1, f32(k) / f32(n)), q * vw.px.z).x; if ((h > 0.0) == sunk_) { t = mix(pt, q, abs(ph) / max(abs(ph - h), 1e-5)); break; } pt = q; ph = h; } }
+      var pt = ta; var ph = select(1.0, -1.0, sunk_); for (var k = 0; k <= n; k++) { let q = ta + (t1 - ta) * f32(k) / f32(n); let x = vw.eye.xyz + d * q; let h = x.y - w.level - swell(x.xz, T0, amp, q * vw.px.z).x; if ((h > 0.0) == sunk_) { t = mix(pt, q, abs(ph) / max(abs(ph - h), 1e-5)); break; } pt = q; ph = h; } }
+    }
     if (t >= 0.03 && t < 900.0) { let q = vw.eye.xyz + d * t; let cell = wetCell(w, q.xz);
       // A zero-depth column extends the pool into its bank for
       // interpolation. The film above it already belongs to the rock.
@@ -896,13 +989,14 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
         var basin = false;
         //CAST basin = seaHere();
         if (basin) {
-          let sea = basinSwell(p.xz, T0, amp);
-          dn = sea.yz + windSea(p.xz, T0, d, wt * vw.px.z, sea.yz, amp);
+          let sea = basinSwell(p.xz);
+          seaO_ = p.xz;
+          seaD_ = vec3f(50.,0.,0.);
+          //CAST seaD_ = seaBank(p.xz,w.level);
+          amp *= seaWind();
+          dn = seaSlope(p.xz,T0,d,wt*vw.px.z,sea,sway);
           sig = sqrt(seaV_);
           rough = pow(0.00003 + seaV_, 0.25);
-          if (sway.ok) {
-            dn += sway.g + ringed(p.xz, sway.rest, sway.deep, 2.0 * wt * vw.px.z);
-          }
           let bank = select(50.0, s.r - wt, s.ok && s.r >= wt && abs(s.p.y - w.level) < 0.65);
           // The wash along the rock is air in the water like all other white.
           gas += vec2f(0.009, 0.018) * washSea(p.xz, T0, amp, sea.w, bank) * select(1.0, 0.22, sunk_);
@@ -987,7 +1081,9 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     // A wet window already has its own specular, transmission and
     // scattered light. Only shade the opaque share where it contributes.
     if (!intoIce || M.clear < 0.96 || s.r > 5.0 || sunk_) {
+      seaReceiver = sunk_ && basinHere() && vw.dipt.w>0.5 && waters[u32(vw.dipt.w)-1u].flow>1.;
       L = radiance(s, d, j, true);
+      seaReceiver=false;
       if (s.r < 16.0) { L += thrown(s, -d, j); }
     }
     //GLACIER if (intoIce) { let view = lookInside(s, d, L); L = view.rgb; iceHistory = view.w; }
@@ -998,7 +1094,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   if (wi >= 0 || pi >= 0) { let p = vw.eye.xyz + d * wt;
     if (wi >= 0) { let w = waters[wi];
       // below: bent a little, dimmed by the depth it was seen through. From under water: what stands over it, through the air there
-      if (s.ok) { /* the bed is a surface like any other: its shadows were worked out exactly, at the pixel it is seen through. Asked of the shadow map alone, every pebble had a ragged dark rim */ shE = 1.0; if (vw.torch.w > 0.0) { let e = unpack2x16unorm(todo[shadeAt(c1)]); shE = e.x; gap = e.y * FARGAP; } shK_ = true; L = radiance(s, d, j, false); shK_ = false; if (!sunk_) { L *= onBed(s, wi, max(s.r - wt, 0.0), p.y, wv.ok); } }
+      if (s.ok) { /* the bed is a surface like any other: its shadows were worked out exactly, at the pixel it is seen through. Asked of the shadow map alone, every pebble had a ragged dark rim */ shE = 1.0; if (vw.torch.w > 0.0) { let e = unpack2x16unorm(todo[shadeAt(c1)]); shE = e.x; gap = e.y * FARGAP; } shK_ = true; seaReceiver = !sunk_ && basinHere() && w.flow>1.; L = radiance(s, d, j, false); seaReceiver=false; shK_ = false; if (!sunk_) { L *= onBed(s, wi, max(s.r - wt, 0.0), p.y, wv.ok); } }
       let through = strandAt(c1);
       if (through.w>wt && through.w<end) { L = strandLight(c1,through,d1,L); }
       if (sunk_) { L = L * air.w + air.rgb; } else { L = L * left + glow; }
@@ -1063,7 +1159,12 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     }
     }
     //CAST if (seaHere() && !sunk_) { let a = seaAir(p, R, mt); hit = hit * a.w + a.rgb; }
-    L = L * (1.0 - F) + hit * F; let tl = torchAt(p); if (tl.w > 0.0) { let on = vw.torch.rgb * tl.w * lit(p, n, 0.02, j.xy, 4); let gl = ggx(n, -d, tl.xyz, vec3f(0.0), select(rough, 0.05, pi >= 0), 0.0, 0.001); L += select(gl, min(gl, vec3f(2.5)) * 0.5, pi >= 0) * on; /* light that has gone into the water spreads there: a ripple that leans away from the lamp does not leave a black hole in it */ wash += on * max(select(dot(n, tl.xyz), mix(tl.y, dot(n, tl.xyz), 0.50), wi >= 0), select(0.0, 0.35 * tl.y, wi >= 0)); }
+    L = L * (1.0 - F) + hit * F;
+    if (coast && !sunk_ && wu.org.w!=0) {
+      let visible=seaShade(p.xz).x;
+      L+=ggx(n,-d,SKY_DIR,vec3f(0.),rough,0.,0.5*SKY_RADIUS)*vec3f(0.72,0.79,0.82)*visible;
+    }
+    let tl = torchAt(p); if (tl.w > 0.0) { let on = vw.torch.rgb * tl.w * lit(p, n, 0.02, j.xy, 4); let gl = ggx(n, -d, tl.xyz, vec3f(0.0), select(rough, 0.05, pi >= 0), 0.0, 0.001); L += select(gl, min(gl, vec3f(2.5)) * 0.5, pi >= 0) * on; /* light that has gone into the water spreads there: a ripple that leans away from the lamp does not leave a black hole in it */ wash += on * max(select(dot(n, tl.xyz), mix(tl.y, dot(n, tl.xyz), 0.50), wi >= 0), select(0.0, 0.35 * tl.y, wi >= 0)); }
     for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q = lights[i]; if (q.kind == 3u) { L += ggx(n, -d, -q.dir, vec3f(0.0), rough, 0.0, q.radius) * q.color; wash += q.color * max(-q.dir.y, 0.0); } }
     if (cover > 0.0) {
       let diffuse = scum * wash / PI * (0.7 + 0.3 * abs(n.y)) * froth;
@@ -1135,88 +1236,54 @@ fn trod(s0: Px) -> Px {
 fn keepw(r: f32, l: f32) -> f32 { return 1.0 - smoothstep(l * 0.15, l * 0.6, r * vw.px.z); }
 
 // the sea. seaD_: how deep it is here (from the solids below) and which way that grows; seaO_: where that was asked. seaV_: slope left out because it is finer than the picture
-var<private> seaD_: vec3f; var<private> seaO_: vec2f; var<private> seaV_: f32;
+var<private> seaD_: vec3f; var<private> seaO_: vec2f;
 var<private> wall_: f32 = 0.0;
 // how far the shore is from a place at the level of the sea. Beyond the grid of solids a cave is rock without end, and the whole sea out there was covered with the froth of a beach, up to a ruled line: there the outline of the sea itself answers
 fn shoreAt(q: vec3f) -> f32 { let c = vec3i(floor(q / CS)) - fld.org.xyz; if (all(c >= vec3i(0)) && all(c < vec3i(fld.dim.xyz))) { return dist(q); }
   //CAST if (seaHere()) { let off = -seaOff(waters[0], q.xz); return select(50.0, off, off > 0.0); }
   return 50.0; }
+fn seaBank(x:vec2f, level:f32) -> vec3f {
+  let q=vec3f(x.x,level,x.y);
+  var d=50.;
+  //CAST d=airAt(q);
+  if (d>2.5) {return vec3f(d,0.,0.);}
+  var v=vec3f(50.);
+  //CAST v=vec3f(airSoft(q),airSoft(q+vec3f(0.25,0.,0.)),airSoft(q+vec3f(0.,0.,0.25)));
+  if (v.x < -900.) {return vec3f(50.,0.,0.);}
+  let g=(v.yz-v.x)*4.;
+  return vec3f(v.x,select(g,vec2f(0.),length(g)>1.3));
+}
 fn shoreD(x: vec2f) -> f32 { return clamp(seaD_.x + dot(seaD_.yz, x - seaO_), -2.0, 50.0); }
 // a breaker on its way in: steep before, long behind. D = depth, s = how long ago it passed, in periods
 fn breaker(D: f32, k: f32, amp: f32) -> vec2f { let s = fract(sqrt(max(D + 0.6, 0.0)) * 2.1 + k); let B = (1.0 - wall_) * min(amp * 1.7, 0.5 * max(D, 0.0) + 0.02) * smoothstep(3.6, 1.7, D) * smoothstep(-0.05, 0.15, D); return vec2f(B * max(exp(-s * 5.5), smoothstep(0.90, 1.0, s)), s); }
-// Body-scale waves. Keep the height independent of the pixel footprint.
-// The same phases, bound second harmonic and shoal law are in Plan::swell.
-fn longSea(x: vec2f, t: f32) -> vec3f {
-  var a = 0.36;
-  var k = 0.225;
-  var sum = vec3f(0.0);
-  for (var i = 0; i < 8; i++) {
-    let j = f32(i);
-    let angle = 0.37 + (0.28 + j * 0.31) * sin(2.4 * j + 0.6);
-    let dir = vec2f(cos(angle), sin(angle));
-    let ph = dot(x, dir) * k - t * sqrt(9.81 * k) + 1.7 * j;
-    let s = sin(ph);
-    sum += a * vec3f(s + 0.075 * (2.0 * s * s - 1.0), dir * (k * cos(ph) * (1.0 + 0.3 * s)));
-    a *= 0.77;
-    k *= 1.53;
+// Intersect the first occupied crossing, including rays parallel to
+// mean water. Travel quickly in clear water, slowly near a grazing hit.
+fn meetSea(w: Water, o: vec3f, d: vec3f, far: f32) -> f32 {
+  let room = seaWord(3u)+0.005;
+  let inv = 1.0/select(d,vec3f(1e-7),abs(d)<vec3f(1e-7));
+  let a = (vec3f(w.lo.x,w.level-room,w.lo.z)-o)*inv;
+  let b = (vec3f(w.hi.x,w.level+room,w.hi.z)-o)*inv;
+  let lo = min(a,b); let hi = max(a,b);
+  var t = max(LENS,max(lo.x,max(lo.y,lo.z)));
+  let end = min(min(far,90.),min(hi.x,min(hi.y,hi.z)));
+  if (t>end) { return -1.; }
+  let speed = abs(d.y)+0.31*length(d.xz);
+  var prev = t;
+  var last = select(1.,-1.,sunk_);
+  for (var k=0; k<64; k++) {
+    let x = o+d*t;
+    let h = x.y-w.level-seaHeight(x.xz);
+    if ((h>0.) != (last>0.)) {
+      let r = mix(prev,t,abs(last)/max(1e-6,abs(h-last)));
+      if (wetTop(wetCell(w,o.xz+d.xz*r))) { return r; }
+    }
+    if (t>=end) { break; }
+    prev=t; last=h;
+    t=min(end,t+clamp(abs(h)/speed,0.18,3.0));
   }
-  return sum;
+  return -1.;
 }
-fn basinSwell(x: vec2f, t: f32, amp: f32) -> vec4f {
-  let D = shoreD(x);
-  let wave = longSea(x, t);
-  let deep = smoothstep(-0.9, 1.4, D);
-  var v = wave * deep;
-  let slope = length(seaD_.yz);
-  if (D < 1.5 && smoothstep(0.45, 0.85, slope) < 0.99) {
-    let s = fract(1.627 + t / 7.3 + 0.55 * gn(vec3f(x * 0.05, 3.0)) + 0.14 * gn(vec3f(x * 0.19, 5.0)));
-    let run = 1.15 * smoothstep(0.0, 0.16, s) * (1.0 - smoothstep(0.16, 0.92, s)) - 0.22;
-    let u = sat(D * 2.4 / 0.9);
-    v += run * vec3f(1.0 - smoothstep(0.0, 0.9, D * 2.4), -16.0 * u * (1.0 - u) * seaD_.yz);
-  }
-  return vec4f(v * amp, wave.x);
-}
-// Interference of freely travelling short waves. Integrate the unresolved
-// slope power, including the long footprint along a grazing sight line.
-fn windSea(x: vec2f, t: f32, d: vec3f, px: f32, slope: vec2f, amp: f32) -> vec2f {
-  let wind = vec2f(0.933, 0.36);
-  let bend = 0.067 * vec2f(gn(vec3f(x * 1.35, 2.1)), gn(vec3f(x * 1.35, 8.3)));
-  let gust = gn(vec3f((x - wind * t * 0.86) * 0.154, t * 0.047));
-  let front = smoothstep(-0.055, 0.10, -dot(slope, wind));
-  let strength = smoothstep(0.0, 0.22, amp) * clamp(0.81 + 0.86 * gust + 0.62 * front, 0.32, 1.85);
-  var g = vec2f(0.0);
-  var k = 6.1;
-  var a = 0.058;
-  seaV_ = 0.0;
-  for (var i = 0; i < 24; i++) {
-    let j = f32(i);
-    let angle = 0.37 + (1.85 + j * 0.047) * sin(j * 2.4 + 0.3);
-    let dir = vec2f(cos(angle), sin(angle));
-    let view = dot(dir, d.xz) / max(abs(d.y), 0.04);
-    let keep = 1.0 - smoothstep(1.15, 3.14, k * px * sqrt(1.0 + view * view));
-    let omega = sqrt(k * (9.81 + 0.000074 * k * k));
-    let phase = dot(x + bend, dir) * k - omega * t + j * 4.79;
-    let harmonic = 1.0 - smoothstep(0.6, 1.56, k * px * sqrt(1.0 + view * view));
-    g += dir * (a * (keep * cos(phase) + 0.25 * harmonic * sin(2.0 * phase)));
-    seaV_ += 0.25 * a * a * (1.0 - keep * keep + 0.0625 * (1.0 - harmonic * harmonic));
-    k *= 1.198;
-    a *= 0.978;
-  }
-  // Short, crossing wave packets. Keep the cross-view grain even where
-  // a whole train runs through the length of a grazing pixel.
-  let along = d.xz / max(length(d.xz), 0.0001);
-  let chop = x + 0.32 * bend - wind * (0.43 * t);
-  let packet = vec2f(gn(vec3f(chop * 11.0, t * 1.9)), gn(vec3f(chop.yx * 19.0, t * 2.3 + 8.0)));
-  let pixelBand = vec2f(11.0, 19.0) * px;
-  let transverse = vec2f(1.0) - smoothstep(vec2f(0.28), vec2f(0.95), pixelBand);
-  let longitudinal = vec2f(1.0) - smoothstep(vec2f(0.27), vec2f(1.05), pixelBand / max(abs(d.y), 0.05));
-  let scales = vec2f(0.19, 0.14);
-  let ripple = packet * scales;
-  g += ripple * transverse + along * dot(along, ripple * (longitudinal - transverse));
-  seaV_ += 0.035 * dot(scales * scales, vec2f(2.0) - transverse * transverse - longitudinal * longitudinal);
-  seaV_ *= strength * strength;
-  return g * strength;
-}
+
 // The last crest and the water draining back through it. Distance comes
 // from the solid at the contact, so even a stack far from the shore breaks it.
 // How much air the swell beats into the water along the rock, 0 to 1. What it looks like, airLayer says for all water
@@ -1240,7 +1307,7 @@ fn washSea(x: vec2f, t: f32, amp: f32, wave: f32, bank: f32) -> f32 {
   return foam * smoothstep(0.09, 0.62, foam);
 }
 fn swell(x: vec2f, t: f32, amp: f32, foot: f32) -> vec4f {
-  //CAST if (seaHere()) { return basinSwell(x, t, amp); }
+
   let D = shoreD(x); var h = 0.0; var g = vec2f(0.0); var a = 1.0; var w = 0.21; var sum = 0.0; var q = x + 2.5 * vec2f(gn(vec3f(x * 0.021, 1.0)), gn(vec3f(x * 0.021, 7.0))); seaV_ = 0.0;
   for (var i = 0; i < 12; i++) { let ang = 0.35 + 0.95 * sin(f32(i) * 2.4 + 0.6) * min(f32(i) * 0.35, 1.0); let dir = vec2f(cos(ang), sin(ang)); let ph = dot(q, dir) * w - t * sqrt(9.81 * w) + f32(i) * 1.7; let kp = smoothstep(1.1, 0.25, foot * w); let k = a * kp; let e = exp(sin(ph) - 1.0); h += k * e; let sl = e * cos(ph) * w; g += dir * (k * sl); seaV_ += a * a * w * w * 0.07 * (1.0 - kp * kp); q += dir * (e * cos(ph) * a * 0.45); sum += a; a *= 0.70; w *= 1.47; }
   /* a wall that goes straight down does not make the waves break: it throws them back */ var wall = 0.0;
@@ -1258,7 +1325,7 @@ fn swell(x: vec2f, t: f32, amp: f32, foot: f32) -> vec4f {
 // The wet line follows the incoming swell. The higher, thinner film
 // returns in streaks as the crest passes. Spray here is against the rock.
 fn spraySea(light: vec3f, p: vec3f, y: f32, t: f32, amp: f32, day: vec3f) -> vec3f {
-  let wave = longSea(p.xz, t).x;
+  let wave = basinSwell(p.xz).w;
   let hit = smoothstep(0.04, 0.75, wave);
   let stripe = gn(p * vec3f(6.5, 1.2, 6.5) + vec3f(0.0, t * 1.6, 0.0));
   let z = y - amp * (wave + 0.17 * stripe);
