@@ -1,8 +1,7 @@
 // SI units except for integer microlitres and drop diameter in mm.
 // Neighbours left/right, wet destination, edge supply are bits 0..3.
 struct Lip {
-  p: vec3f, flux: f32, v: vec3f, ds: f32, end: vec3f, fromSheet: i32,
-  intake: vec3f, reach: f32,
+  p: vec3f, flux: f32, v: vec3f, ds: f32, end: vec3f, under: f32,
   u: f32, seed: u32, links: u32, stride: u32
 }
 struct Parcel {

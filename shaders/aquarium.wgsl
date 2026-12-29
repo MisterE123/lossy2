@@ -3,18 +3,9 @@ const ACRYLIC_ = true;
 fn scene_sky(d:vec3f)->vec3f {
   return mix(vec3f(0.00065,0.00054,0.00072),vec3f(0.00006,0.00009,0.00018),smoothstep(-0.08,0.38,d.y));
 }
-// Asymmetric current ripples. The same crest shapes the grains and the relief.
-fn rippleBed(p:vec3f)->f32{
-  let scour=gn(p*0.81);
-  let s=p.z*22.0+3.8*scour+2.9*gn(p*2.1)+0.61*gn(p*7.8);
-  let bars=sin(s)+0.26*sin(2.0*s-0.45);
-  let branch=sin(1.18*s+p.x*2.6);
-  return mix(bars,branch,smoothstep(0.08,0.4,scour))*(0.32+0.29*gn(p*1.43));
-}
 fn scene_macro(p:vec3f,h:Hit)->f32 {
   if (h.mat==4u || h.mat==28u) {
-    let ledge=vec3f(p.x,p.y+0.08*gn(p*1.5),p.z);
-    return (0.096*gn(ledge*vec3f(1.4,4.7,1.6))+0.027*gn(p*6.2))*min(1.0,min(h.dim.x,h.dim.y)*3.0);
+    return (0.057*gn(p*vec3f(1.4,3.7,1.6))+0.017*gn(p*6.2))*min(1.0,min(h.dim.x,h.dim.y)*3.0);
   }
   return 0.0;
 }
@@ -33,11 +24,10 @@ fn scene_micro(p:vec3f,n:vec3f,h:Hit)->f32{
   let grit=gn(p*111.0);
   if (m==1u || m==23u || m==29u){return grit*0.0019+0.0028*gn(p*29.0)+0.004*gn(p*3.2);}
   if (m==4u || m==28u){return 0.009*gn(p*vec3f(15.0,29.0,14.0))+0.0023*grit;}
-  if (m==5u) {return 0.009*rippleBed(p)+0.0019*grit;}
+  if (m==5u) {return 0.008*gn(p*vec3f(1.6,0.1,8.0))+0.0017*grit;}
   if (m==6u || m==26u){return 0.00038*grit-0.0026*seam(uv,vec2f(0.46),0.006);}
   if (m==13u){return -0.008*seam(uv,vec2f(0.041,0.083),0.014);}
   if (m==2u){return -0.0022*seam(uv,vec2f(2.45,1.22),0.005)+0.0013*grit;}
-  if (m==24u){return 0.0004*grit-0.0027*seam(h.lp.xy,vec2f(0.033),0.002);}
   if (m==32u){return 0.00023*grit-0.004*seam(uv,vec2f(0.152,0.076),0.005);}
   if (m==33u){return 0.0016*grit-0.009*seam(bond(uv),vec2f(0.225,0.075),0.009);}
   return 0.00034*grit;
@@ -90,19 +80,9 @@ fn scene_material(p:vec3f,n:vec3f,ng:vec3f,h:Hit,c:Ctx)->Mat{
       let bed=0.4*gn(p*vec3f(1.7,11.0,2.3))+0.41*air+0.19*grit;
       a=mix(vec3f(0.118,0.116,0.087),vec3f(0.36,0.277,0.18),0.48+bed);
       if(m==28u){a=mix(vec3f(0.22,0.202,0.18),vec3f(0.67,0.59,0.47),0.4+bed);}
-      let ledges=smoothstep(0.13,0.88,ng.y+bed*0.61);
-      let pores=smoothstep(0.24,0.41,gn(p*56.0)+0.42*grit);
-      let crust=smoothstep(0.24,0.36,0.81*mottled+0.46*bed+0.31*grit);
-      a=mix(a,vec3f(0.085,0.118,0.042),ledges*0.68);
-      a=mix(a,vec3f(0.32,0.105,0.134),crust*0.76);
-      a*=(0.86+0.27*grit+0.14*mottled)*(1.0-0.63*pores);rough=0.77;
+      a*=0.87+0.27*grit+0.14*mottled;rough=0.79;
     }
-    case 5u:{let trough=rippleBed(p);
-      a=mix(vec3f(0.35,0.27,0.149),vec3f(0.73,0.65,0.45),sat(0.64+0.33*trough+0.2*air));
-      let fines=gn(p*vec3f(13.,20.,15.));
-      let shell=smoothstep(0.35,0.48,grit+0.32*fines);
-      a*=0.77+0.44*grit+0.24*mottled+0.22*fines;
-      a=mix(a,vec3f(0.19,0.11,0.058),shell*0.76);rough=0.91;}
+    case 5u:{a=vec3f(0.57,0.47,0.291)*(0.98+0.33*grit+0.14*air);rough=0.91;}
     case 6u,26u:{
       let tile=floor(uv/0.46);
       a=select(vec3f(0.57,0.54,0.46),vec3f(0.48,0.31,0.253),m==26u);
@@ -126,21 +106,9 @@ fn scene_material(p:vec3f,n:vec3f,ng:vec3f,h:Hit,c:Ctx)->Mat{
     case 16u:{a=vec3f(0.79,0.45,0.019);}
     case 17u:{a=vec3f(0.014,0.013,0.012);}
     case 18u:{a=mix(vec3f(0.061,0.17,0.15),vec3f(0.27,0.059,0.044),age);}
-    case 20u:{
-      let run=gn(p*vec3f(18.0,0.76,18.0))+0.28*air;
-      a=mix(vec3f(0.009,0.018,0.026),vec3f(0.047,0.076,0.048),sat(0.27+run));
-      a+=vec3f(0.08,0.067,0.054)*smoothstep(0.29,0.43,run+0.36*grit);
-      rough=0.41+0.17*mottled;
-    }
+    case 20u:{a=vec3f(0.018,0.039,0.041);}
     case 22u:{a=vec3f(0.028,0.106,0.215);rough=0.34;}
-    case 24u:{
-      let cell=floor(h.lp.xy/0.033);
-      let chip=h33(vec3f(cell,4.8));
-      let ink=frieze((cell+0.5)*0.033,h.seed);
-      let grout=seam(h.lp.xy,vec2f(0.033),0.0024);
-      a=mix(ink*(0.76+0.42*chip.z),vec3f(0.21,0.20,0.16),grout);
-      rough=0.22+chip.x*0.21+grout*0.27;
-    }
+    case 24u:{a=frieze(h.lp.xy,h.seed);rough=0.63;}
     case 25u:{a=vec3f(0.035,0.12,0.25);glow=vec3f(0.059,0.157,0.219);}
     case 27u:{a=vec3f(0.39,0.034,0.016);}
     case 30u:{a=vec3f(0.59,0.55,0.45)*(0.95+0.14*gn(p*vec3f(2.2,0.27,2.2)));}
@@ -168,7 +136,7 @@ fn scene_material(p:vec3f,n:vec3f,ng:vec3f,h:Hit,c:Ctx)->Mat{
 // A kelp plant forks into stipes. On each, twelve lengths carry fourteen
 // pairs of float and lamina. One edge function for camera and shadow.
 fn stipe(q:Alive,k:f32,t:f32,u:f32)->vec3f{
-  let phase=dot(q.pos.xz,vec2f(0.41,0.58))+0.41*t-2.4*u;
+  let phase=dot(q.pos.xz,vec2f(0.41,0.58))+0.89*t-2.4*u;
   let d=vec2f(cos(k),sin(k));
   let h=q.par.x*(0.91+0.087*sin(k));
   let drift=q.par.yz*(1.5+0.62*sin(phase));

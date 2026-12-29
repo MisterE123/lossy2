@@ -76,7 +76,7 @@ impl Build<'_> {
             let outer = section(thick);
             self.out.add(outer.carve().mat(3).seed(self.key & 0x7fff_ffff));
             self.out.add(outer.layer(4).mat(CONC).seed(self.key));
-            let stone = s.lining=="Stone";
+            let stone = year < 1933 && matches!(s.usage, "Passage"|"Heading"|"Approach");
             let lining = if brick || (rise>0. && matches!(s.usage,"Racks"|"Store"|"Magazine") && year<1943) {24} else if rise == 0. {1} else if stone {25} else {2};
             self.out.add(section(0.).carve().layer(5).mat(lining).seed(self.key).tag(0., water));
             // The haunch of a horseshoe is wider than its foot.
@@ -115,10 +115,8 @@ impl Build<'_> {
                     for k in [-1.,1.] {self.bar(seat,[0.69*k,0.19,-0.26],[0.69*k,0.441,0.17],0.037,IRON)}
                     self.telephone(seat.on(0.43,0.,-0.21,0.));
                 }
-                if w<5. {
-                    self.finish(p, s, f, w, h, end, rise, water);
-                }
-                if w<5. {self.fabric(p, s, f, w, end, h-rise, damage);}
+                self.finish(p, s, f, w, h, end, rise, water);
+                self.fabric(p, s, f, w, end, h-rise, damage);
                 if s.shape == Shape::Room && !(s.key.1==0 && p.work.is_none()) {
                     self.services(p, s, f, w, end, h, builder);
                     self.room(p, s, f, w, end, h, builder, wear, water);
@@ -129,7 +127,6 @@ impl Build<'_> {
             }
         }
         if s.shape==Shape::Run {self.branch(p,s,f,h,end)}
-        if s.shape==Shape::Run && l>9. {self.industry(p,s,f,w,l,h)}
         if s.usage=="Freight" {
             let live=s.fittings.iter().any(|i|i.kind=="Traction feeder");
             // A lamp at the hand-off and the side refuges, long unlit
@@ -176,7 +173,7 @@ impl Build<'_> {
             }
         }
         if matches!(s.shape,Shape::Stair{..}) || s.shape==Shape::Room &&
-            (s.key.1==0 || matches!(s.usage,"Siding"|"Transhipment"|"Junction"|"Halt"|"Issue"|"Triage"|"Landing"|"Pit stop"|"Cross passage"|"Transfer")) {
+            (s.key.1==0 || matches!(s.usage,"Siding"|"Transhipment"|"Junction"|"Halt"|"Issue"|"Triage"|"Landing"|"Pit stop"|"Cross passage")) {
             self.crossing(p,s,f,w,l,h);
         }
         self.way_fittings(p,s,f,w,l,h);

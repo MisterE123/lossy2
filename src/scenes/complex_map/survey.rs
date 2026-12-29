@@ -78,13 +78,12 @@ impl Sheet {
 
 pub fn command(seed: u32, args: &[String], get: impl Fn(&str) -> Option<String>) {
     let num = |k, d| get(k).map_or(d, |s|s.parse::<f64>().expect("number"));
-    if args.iter().any(|a|a=="--charters") {return charters(seed)}
     let size = num("size", 300.);
     assert!(size.is_finite()&&size>=10.);
     let centre = Point::metres(v(num("x", 0.), num("z", 0.)));
     if args.iter().any(|a|a=="--draw") {
         let mut r=Rng::new(&[seed,num("draw",0.) as u32,644]);
-        let data=query(seed,Window{centre,half:V::splat(1800.),low:-310.,high:12.});
+        let data=query(seed,Window{centre,half:V::splat(1800.),low:-65.,high:10.});
         let spaces:Vec<_>=data.iter().flat_map(|p|p.spaces.iter().map(move |s|(p,s))).collect();
         println!("scene complex\nseed {seed}");
         for _ in 0..num("count",3.) as usize{
@@ -108,17 +107,12 @@ pub fn command(seed: u32, args: &[String], get: impl Fn(&str) -> Option<String>)
         return comparison(seed,centre,&get("out").unwrap_or("sheet.png".into()));
     }
     let single = side||args.iter().any(|a|a=="--single");
-    let mut data = query(seed, Window { centre, half: V::splat(if single { size.max(650.) } else { size/2. }), low: -310., high: 0. });
+    let mut data = query(seed, Window { centre, half: V::splat(if single { size.max(650.) } else { size/2. }), low: -60., high: 0. });
     data.sort_by_key(|p|p.work.is_some());
     if single {
         data.retain(|p|p.work.is_some());
         data.sort_by(|a, b|a.origin.delta(centre).length_squared().total_cmp(&b.origin.delta(centre).length_squared()));
-        if side {
-            if let Some(anchor)=data.first().map(|p|p.origin) {data.retain(|p|p.origin==anchor)}
-        }else {
-            data.sort_by_key(|p|usize::from(p.spaces.iter().any(|s|matches!(s.shape,Shape::Stair{..}))));
-            data.truncate(1);
-        }
+        data.truncate(1);
         assert!(!data.is_empty(), "no institution nearby");
     }
     let h = if side { 620 } else { 1720 };
@@ -128,9 +122,9 @@ pub fn command(seed: u32, args: &[String], get: impl Fn(&str) -> Option<String>)
     for p in &data {
         let d = p.origin.delta(centre);
         let axis = p.work.map_or(V::X, |a|a.axis);
-        let focus = if side {V::ZERO} else if single { bounds(p).0 } else { -d };
+        let focus = if single { bounds(p).0 } else { -d };
         let map = |a: V|v(800., 860.)+(a-focus)*scale;
-        let section = |x: f64, y: f64|v(800.+x*scale, 167.-y*1.18);
+        let section = |x: f64, y: f64|v(800.+x*scale, 111.-y*8.);
         if let Some(a) = p.work {
             let pos = p.origin.delta(Point::metres(V::ZERO));
             println!("{} {} rooms  --x {:.2} --z {:.2}  span {:.0}", a.purpose, p.spaces.iter().filter(|s|s.shape==Shape::Room).count(), pos.x, pos.y, a.plot.half.x*2.);
@@ -189,7 +183,7 @@ pub fn command(seed: u32, args: &[String], get: impl Fn(&str) -> Option<String>)
         if !side&&scale>3. { for o in &p.openings { let r = o.normal.perp()*o.width/2.;
                 sheet.line(map(o.at-r), map(o.at+r), match o.door { Door::Bricked => [164, 39, 30], Door::Steel|Door::Sealed => PEN, _ => PAPER }) } }
     }
-    if side { for depth in (0..=320).step_by(40) { let y = 167.+depth as f64*1.18;
+    if side { for depth in (0..=50).step_by(10) { let y = 111.+depth as f64*8.;
             sheet.text(v(10., y+5.), &format!("{} m", -depth), 16.);
             if depth==0 { sheet.line(v(70., y), v(1599., y), PEN) } } }
     for (p, s) in names { sheet.label(p, &s) }
@@ -218,7 +212,7 @@ fn bounds(p:&Parcel)->(V,V) {
 }
 
 fn comparison(seed:u32,centre:Point,out:&str) {
-    let data=query(seed,Window{centre,half:V::splat(2650.),low:-310.,high:0.});
+    let data=query(seed,Window{centre,half:V::splat(2650.),low:-60.,high:0.});
     let mut works:Vec<_>=data.iter().filter(|p|p.work.is_some()).collect();
     // Stratify by the brief, then use address hashes within each stratum.
     // No inspection coordinates or handpicked drawings.
@@ -253,7 +247,7 @@ fn comparison(seed:u32,centre:Point,out:&str) {
         let blocks=count("Post");
         let vaults=p.spaces.iter().filter(|s|s.usage=="Barracks"&&s.vaulted).count();
         let ring=count("Bypass");
-        let land=crate::scenes::desert::Desert(seed).ground(at);
+        let land=ground(p.origin);
         println!("{number:02}  {name:14}  x {:+8.2} z {:+8.2} | {}  rock {:.2} sand {:.2} | {:.0} m, {blocks} posts, {vaults} vaults, {ring} rings, {chord} chords, {raw} raw headings, {} spaces",at.x,at.y,a.year,land.rock,land.sand,size,p.spaces.len());
         if i>=12{continue}
         let origin=v((i%4) as f64*400.,110.+(i/4) as f64*535.);
@@ -284,7 +278,7 @@ fn comparison(seed:u32,centre:Point,out:&str) {
         page.text(left+v(148.,20.),&format!("X {:.0}   Z {:.0}",at.x,at.y),17.);
     }
     crate::trace::save(out,W as u32,h as u32,&page.rgb);
-    if std::env::var_os("WALK_SURVEY").is_some(){walks(seed,&query(seed,Window{centre,half:V::splat(4000.),low:-310.,high:0.}),centre)}
+    if std::env::var_os("WALK_SURVEY").is_some(){walks(seed,&query(seed,Window{centre,half:V::splat(4000.),low:-60.,high:0.}),centre)}
 }
 
 // Depart a random receiving landing, pick a random exit and continue
@@ -347,38 +341,4 @@ fn walks(seed:u32,data:&[Parcel],centre:Point) {
         for t in &v{bins[[60.,120.,180.,300.,600.].partition_point(|b|t>=b)]+=1}
         println!("{label}, 200 random departures, 1.4 m/s. Seconds min {:.0} p50 {:.0} p90 {:.0} max {:.0}. Minutes <1 / 1-2 / 2-3 / 3-5 / 5-10 / 10+  {bins:?}",v[0],v[100],v[180],v[199]);
     }
-}
-
-// Text survey for tools/complex_atlas.py. All positions and edges come
-// from the streaming generator. No room expansion or graphics device.
-fn charters(seed:u32) {
- use super::basin::*;
- use crate::scenes::desert;
- use glam::I64Vec2 as C;
- for z in -4..=4 {for x in -4..=4 {
-    let c=C::new(x,z);
-    let q=survey(seed,c);
-    println!("C {x} {z} {}",DUTIES[q.purpose]);
-    for (a,b,l) in q.links{
-        let p=q.nodes[a].at;let t=q.nodes[b].at;
-        println!("T {:.1} {:.1} {:.1} {:.1} {l}",p.x,p.y,t.x,t.y);
-    }
-    for d in q.nodes.into_iter().filter(|d|d.levels!=0){
-        let y=desert::Desert(seed).land(d.lip(),0.03125).h;
-        println!("H {:.1} {:.1} {} {} {} {:.1} {}",d.at.x,d.at.y,d.duty,d.levels,d.entrance as u8,y,d.start);
-        for i in -6..=4 {if d.active(i) && i!=0 {
-            let g=deck(d,i);
-            for e in g.edges{
-                let a=g.pts[e.a]+d.at;
-                let b=g.pts[e.b]+d.at;
-                println!("L {:.1} {:.1} {:.1} {:.1} {} {:.1} {:.1} {} {}",a.x,a.y,b.x,b.y,g.floor,e.width,e.high,e.cut as u8,e.born);
-            }
-        }}
-    }
- }}
- for n in 0..=500{
-   let x=n as f64*10.-900.;
-   let h=|p|desert::Desert(seed).land(p,0.125).h;
-   println!("G {x} {} {}",h(glam::DVec2::new(x,1600.)),h(glam::DVec2::new(1600.,x)));
- }
 }

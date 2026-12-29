@@ -12,26 +12,12 @@ use crate::engine::{dl,sb,tx,rend,tex,at,ds};
 struct Lip {
     p: Vec3, flux: f32,
     v: Vec3, ds: f32,
-    end: Vec3, from: i32,
-    intake: Vec3, reach: f32,
+    end: Vec3, under: f32,
     u: f32, seed: u32, links: u32, stride: u32,
 }
 const ROWS:u32=256;
 fn lines(plan:&Plan,eye:Vec3)->Vec<Lip>{
     let mut out=Vec::new();
-    for run in plan.circuits.iter().filter(|r| r.near(eye)) {
-        let p=run.pump;
-        let side=p.dir.cross(Vec3::Y).normalize_or(Vec3::X);
-        let n=(p.width/0.042).ceil().max(2.) as u32;
-        let ds=p.width/n as f32;
-        let seed=crate::plan::hash(&p.mouth.to_array().map(f32::to_bits));
-        for i in 0..=n {
-            let u=ds*i as f32-p.width*0.5;
-            out.push(Lip{p:p.mouth+side*u,flux:p.flow/p.width,v:run.exit,ds,
-                end:run.end,from:run.from as i32,intake:p.intake,reach:p.reach,u,seed,
-                links:4+u32::from(i>0)+2*u32::from(i<n),stride:1});
-        }
-    }
     for f in &plan.supplies {
         let j=f.jet;
         if eye.clamp(j.p.min(f.end),j.p.max(f.end)).distance(eye)>32.0+j.w {continue;}
@@ -47,7 +33,7 @@ fn lines(plan:&Plan,eye:Vec3)->Vec<Lip>{
             let u=ds*i as f32-width*0.5;
             let flux=0.001*j.q*weight(i)/(ds*sum);
             let v=if j.drops {Vec3::NEG_Y*j.v} else {j.dir*j.v};
-            out.push(Lip{p:j.p+side*u,flux,v,ds,end:f.end,from:-1,intake:Vec3::ZERO,reach:0.,u,seed:j.seed,
+            out.push(Lip{p:j.p+side*u,flux,v,ds,end:f.end,under:j.below(),u,seed:j.seed,
                 links:u32::from(i>0)+2*u32::from(i<n)+4*u32::from(f.wet)+8*u32::from(j.under<f32::MAX),stride});
         }
     }
@@ -129,14 +115,14 @@ fn steps(plan:&Plan,eye:Vec3,out:&mut Vec<Lip>) {
         let ds=WET/5.0;
         for i in 0..=5 {
             let u=(i as f32-2.5)*ds;
-            out.push(Lip{p:p+dir*0.045+side*u,flux,v:dir*speed,ds,end,from:-1,intake:Vec3::ZERO,reach:0.,
+            out.push(Lip{p:p+dir*0.045+side*u,flux,v:dir*speed,ds,end,under:p.y-0.035,
                 u,seed,links:28+u32::from(i>0)+2*u32::from(i<5),stride:1});
         }
     }
 }
 
 struct Active {
-    keys:Vec<(u32,u32)>, lip:wgpu::Buffer, parcels:wgpu::Buffer, sums:wgpu::Buffer,
+    keys:Vec<(u32,u32)>, lip:wgpu::Buffer,
     fly:wgpu::BindGroup, draw:wgpu::BindGroup, fresh:bool,
 }
 pub struct Strands {
@@ -170,41 +156,15 @@ impl Strands {
         if self.active.as_ref().is_none_or(|a|a.keys!=keys){
             let lip=g.buf(&lips,Bu::STORAGE);
             let parcels=g.zeros(48*ROWS as u64*lips.len() as u64,Bu::STORAGE);
-            // Adding a nearby fall must not discard already debited
-            // parcels. Keep the complete history of each retained pump.
-            if let Some(old)=&self.active {
-                let mut copy=None;
-                let mut start=0;
-                for lanes in lips.chunk_by(|a,b| a.seed==b.seed) {
-                    if lanes[0].from<0 {break;}
-                    let n=lanes.len();
-                    if let Some(i)=old.keys.windows(n).position(|v| v==&keys[start..start+n]) {
-                        let row=48*u64::from(ROWS);
-                        let e=copy.get_or_insert_with(|| g.dev.create_command_encoder(&Default::default()));
-                        e.copy_buffer_to_buffer(&old.parcels,i as u64*row,&parcels,start as u64*row,n as u64*row);
-                    }
-                    start+=n;
-                }
-                if let Some(e)=copy {g.queue.submit([e.finish()]);}
-            }
             let sums=g.zeros(256*256*32+128,Bu::STORAGE);
             let fly=g.bind(&self.sim_l,&[&lip,&parcels,&sums]);
             let (texture,smp)=self.grain.get_or_insert_with(||grain(g));
             let entries=[lip.as_entire_binding(),parcels.as_entire_binding(),wgpu::BindingResource::TextureView(texture),wgpu::BindingResource::Sampler(smp)];
             let entries:Vec<_>=entries.into_iter().enumerate().map(|(i,resource)|wgpu::BindGroupEntry{binding:i as u32,resource}).collect();
             let draw=g.dev.create_bind_group(&wgpu::BindGroupDescriptor{label:None,layout:&self.draw_l,entries:&entries});
-            self.active=Some(Active{keys,lip,parcels,sums,fly,draw,fresh:true});
+            self.active=Some(Active{keys,lip,fly,draw,fresh:true});
         } else if let Some(a)=&self.active {g.queue.write_buffer(&a.lip,0,cast_slice(&lips));}
         true
-    }
-    /// Inventory for an isolated circuit on the test card (litres).
-    pub fn inventory(&self,g:&Gpu)->(f64,f64,f64) {
-        let Some(a)=self.active.as_ref() else {return (0.,0.,0.)};
-        let raw=g.read(&a.parcels);
-        let held:i64=bytemuck::cast_slice::<_,i32>(&raw).chunks_exact(12).map(|p|i64::from(p[3])).sum();
-        let books=g.read(&a.sums);
-        let totals=&bytemuck::cast_slice::<_,u32>(&books)[7*65536..];
-        (held as f64*1e-6,totals[3] as f64*1e-6,totals[1] as f64*1e-6)
     }
     pub fn running(&self)->bool{self.active.is_some()}
     pub fn fresh(&self)->bool { self.active.as_ref().is_some_and(|a|a.fresh) }
@@ -368,31 +328,6 @@ mod tests {
                     .unwrap_or_else(|e|panic!("{id} {name}: {}",e.emit_to_string(&src)));
             }
         }
-    }
-
-    #[test]
-    fn pump_ports() {
-        use crate::plan::{Pump,Water};
-        let mut plan=Plan::default();
-        // Two ports at different depths and on opposite sides of the
-        // page window. A submerged return starts inside its receiver.
-        plan.waters.push(Water{lo:vec3(-14.,-2.,-2.),hi:vec3(14.,0.02,2.),
-            level:0.,flow:0.2,tint:Vec3::ONE,murk:0.,mask:[0;4]});
-        for (y,z,flow) in [(0.35,0.,0.02),(-0.4,1.,0.06)] {
-            plan.pumps.push(Pump{intake:vec3(13.,-0.5,z),reach:0.32,
-                mouth:vec3(-13.,y,z),dir:Vec3::X,width:0.38,flow});
-        }
-        plan.meet();
-        assert_eq!(plan.waters[0].flow,0.);
-        assert_eq!(plan.circuits.len(),2);
-        assert!(plan.circuits[0].end.x > -13.);
-        assert_eq!(plan.circuits[1].end.x,-13.);
-        let ports=lines(&plan,Vec3::ZERO);
-        let q:f32=ports.iter().map(|p|p.flux*p.ds*if p.links&3==3 {1.} else {0.5}).sum();
-        assert!((q-0.08).abs()<1e-7);
-        plan.pumps[0].intake.y=1.;
-        plan.meet();
-        assert_eq!(plan.circuits.len(),1);
     }
 
     // Run the shipping kernels with a full, flat receiver. Start empty,

@@ -1,39 +1,5 @@
 # What is new
 
-## BR
-- The aquarium's parking lots are crooked courts of many sizes, closed in by hundreds of buildings, with ramps, raised
-  paving and parking garages above and below ground.
-- Its tanks have a filter pump: real water is drawn in at one end and falls from a chute at the other, and that moves the
-  tank. The dry strip behind some panes is closed.
-- The brown patches in the brook that looked dry show their water.
-- Known: hard edges of light, angular rocks and sparse kelp in the aquarium.
-
-## BQ
-- Your body no longer hangs on railings, stairs and door frames: it feels what is built exactly, and arms and legs give
-  way instead of holding you. In 1,440 simulated walks all arrived; before, 122 did not.
-- The view is steadier, and you walk at 2.0 m/s and run at 4.5 m/s.
-- Known: on stairs at a low frame rate the view still jumps; some stone pillars in The Complex stand on a point.
-
-## BP
-- The Complex is far larger: districts about 300 m wide with up to eleven levels, joined by freight tunnels over
-  kilometres. Hallways and rails lead somewhere: to halls, stations, shafts and stairs up to the desert.
-- Its rooms, walls and floors are new.
-- The falling screen waits until the open land can be drawn; The Salt Road could begin black before.
-- Rough: small rooms resemble each other, doors are plain, and the way from the works out into the desert.
-
-## BO
-
-Water comes to rest, and runs on every storey.
-
-- **Every stretch of water near you moves now, on every storey.** Until now the moving water was one square of 20 m around you, on one height. It lies in pieces on the real ground, and pieces where nothing happens rest.
-- **What is behind closed walls, floors and shut doors is not drawn**, in every level and not only in the caves.
-- **Jumps in the caves** are planned in half the time (7 s instead of 14 at the place measured).
-- **While you move**, more of the last picture is used again.
-
-- **The jiggling water in tanks and pools is repaired at its cause.** Where the bottom rose steeply (a post, a ladder, a stone just under the surface) the waves fed themselves without end. Now they cannot gain anything, and small ripples die away within seconds, as real ones do.
-- **The current of a tank is smooth.** It was given in blocks of 25 cm, with a jump at every seam.
-- **Water levels stand still** unless somebody disturbs them. Floods in the caves stay.
-
 ## BM
 
 Smoother pictures while moving.

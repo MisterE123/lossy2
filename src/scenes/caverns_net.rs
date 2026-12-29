@@ -43,7 +43,7 @@ impl Pt { /// width left between the points of rock, and height over the fallen 
 #[derive(Clone, Copy, Debug)] struct Hall { p: Vec3, r: f32, /// how many times longer than wide
     long: f32, h: f32, /// half the width of its hole to the day, 0 where there is none
     mouth: f32, stage: u32, why: Why, prov: Prov }
-#[cfg_attr(test, derive(Debug))] struct Net { runs: Vec<Run>, halls: Vec<Hall>, /// the causes at every point (caverns_grow.rs); only kept for the game
+#[cfg_attr(test, derive(Debug))] struct Net { conduits: Vec<Conduit>, runs: Vec<Run>, halls: Vec<Hall>, /// the causes at every point (caverns_grow.rs); only kept for the game
     whys: Vec<Vec<[f32; NC]>>, /// the standing water at every point, and in every hall
     stand: Vec<Vec<Option<Tarn>>>, pond: Vec<Option<Tarn>>, /* the same when all streams are in flood */ surge: Vec<Vec<Option<Tarn>>>, swell: Vec<Option<Tarn>>, /// how high running water stands at every point where there is some, and where another way or a room lies so close under it that its bed would break through (caverns_brook.rs)
     line: Vec<Vec<Option<f32>>>, thin: Vec<Vec<bool>>, bowls: Vec<Bowl>, /// where the water goes from every point, and how much of it (m3/s); 1: to the next point of the way, -1: to the one before, 0: into another way
@@ -162,7 +162,7 @@ fn gate(seed: u32, s: u32, i: i32, j: i32, side: usize) -> (Vec3, f32) { static 
 
 fn net(seed: u32, i: i32, j: i32) -> Arc<Net> { static C: Kept<(u32, i32, i32), Arc<Net>> = OnceLock::new(); once(&C, (seed, i, j), 160, || Arc::new(make_net(seed, i, j))) }
 fn make_net(seed: u32, i: i32, j: i32) -> Net {
-    let mut o = Net { runs: vec![], halls: vec![], whys: vec![], go: vec![], stand: vec![], pond: vec![], surge: vec![], swell: vec![], line: vec![], thin: vec![], bowls: vec![] }; let mut above: Vec<Pt> = vec![]; let mut holes: Vec<(Vec3, f32, u32)> = vec![]; let mut roots: std::collections::HashSet<u32> = Default::default(); let lands = Lands::near(seed, vec3((i as f32 + 0.5) * REG, 0.0, (j as f32 + 0.5) * REG), REG * 0.5 + 230.0);
+    let mut o = Net { conduits: vec![], runs: vec![], halls: vec![], whys: vec![], go: vec![], stand: vec![], pond: vec![], surge: vec![], swell: vec![], line: vec![], thin: vec![], bowls: vec![] }; let mut above: Vec<Pt> = vec![]; let mut holes: Vec<(Vec3, f32, u32)> = vec![]; let mut roots: std::collections::HashSet<u32> = Default::default(); let lands = Lands::near(seed, vec3((i as f32 + 0.5) * REG, 0.0, (j as f32 + 0.5) * REG), REG * 0.5 + 230.0);
     // The borders bend alike on all four storeys. Only the small shift of each cell is its own.
     let mut warped = Vec::with_capacity(RC * RC); for z in 0..RC { for x in 0..RC { let u = vec3((i as f32 + (x as f32 + 0.5) / RC as f32) * REG, 0.0, (j as f32 + (z as f32 + 0.5) / RC as f32) * REG); warped.push(warp(u, seed)); } }
     let main = main_land(seed, i, j); let on_main = |c: usize| (*main).as_ref().is_none_or(|m| m[c % RC * MAIN / RC + c / RC * MAIN / RC * MAIN]);
@@ -315,6 +315,7 @@ fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &
         let c = g(e.p); let mut src: Option<Pt> = None; for x in -1..=1 { for z in -1..=1 { for &a in near.get(&(c.0 + x, c.1 + z)).into_iter().flatten() { let (_, q, k) = all[a]; if q == r { continue; } let p = &o.runs[q].pts[k]; if p.water > 0.0 && o.stand[q][k].is_none() && p.p.distance(e.p) < 0.6 && src.is_none_or(|s| p.water > s.water) { src = Some(*p); } } } } let Some(me) = src else { continue };
         let mut was = e.p.y; for i in 0..m { let k = idx(i); if o.stand[r][k].is_some() { break; } let p = &mut o.runs[r].pts[k]; if p.water > 0.0 || p.p.y > was + 0.02 { break; } was = p.p.y; p.water = me.water.min(p.w * 1.7); p.lake = me.lake.clamp(0.08, 0.32); more = true; } } } if !more { break; } }
     drifts(o, &all, runs, &par, &turn, &brook); lines(o, &all, runs, &s, &near, g); bowls(seed, o, &all, &near, g);
+    o.conduits = conduits(seed, o, &all, &par, &near, lands);
     // in flood every stream rises, and pools with it that a stream runs through. From there the water stands back into every way that drains to it
     o.surge = o.runs.iter().map(|r| vec![None; r.pts.len()]).collect(); o.swell = vec![None; o.halls.len()]; let mut top = vec![f32::NEG_INFINITY; n];
     /* the same flood stands high where the bed is gentle and runs off thin and fast where it is steep: its depth goes with the slope to the power of -3/10 (Manning). As high everywhere as in a level bed, a slab of water lay on every slope and broke off at its foot */ let rises = |v: &[Pt], k: usize| -> f32 { let s = |i: usize| if i + 1 < v.len() { steep(v[i].p, v[i + 1].p).abs() } else { 0.0 }; let near = s(k).max(if k > 0 { s(k - 1) } else { 0.0 }); let next = s(k + 1).max(if k > 1 { s(k - 2) } else { 0.0 }); SURGE * (0.01 / near.max(0.5 * next).max(0.01)).powf(0.3) };

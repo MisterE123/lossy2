@@ -111,7 +111,7 @@ impl Build<'_>{
     // falling from both ends to the pump's transverse culvert.
     pub(super) fn gutter(&mut self,s:&Space,f:Frame,w:f32,l:f32) {
         let x=if s.usage=="Freight" {s.plan.half.y as f32-0.38}else{w-0.32};
-        if matches!(s.usage,"Freight"|"Service") && (s.floor[1]-s.floor[0]).abs()<0.0001 {
+        if s.usage=="Freight" && (s.floor[1]-s.floor[0]).abs()<0.0001 {
             for side in [-1.,1.] {
                 let mut leg=f.on(x,-0.021,side*l*0.5,0.);
                 leg.q*=Quat::from_rotation_x(-side*(0.042/l).atan());

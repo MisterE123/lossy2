@@ -24,7 +24,7 @@ impl Fine {
 }
 impl Block for Fine { fn at(&self, p: Vec3) -> Option<f32> { Fine::at(self, p) } }
 /// what the body asks: the block from the card, or (in tests) the same points worked out as they are needed
-pub trait Block { fn at(&self, p: Vec3) -> Option<f32>; fn normal_step(&self) -> f32 { STEP*0.5 } }
+pub trait Block { fn at(&self, p: Vec3) -> Option<f32>; }
 /// the same grid without end, each point from a formula when it is first asked for
 #[cfg(test)] pub struct Lazy<'a> { pub d: &'a dyn Fn(Vec3) -> f32, pub known: std::cell::RefCell<std::collections::HashMap<IVec3, f32>> }
 #[cfg(test)] impl Block for Lazy<'_> { fn at(&self, p: Vec3) -> Option<f32> { let q = p / STEP; let i = q.floor(); let f = q - i; let mut m = self.known.borrow_mut(); if m.len() > 400000 { m.clear(); } let mut g = |x: i32, y: i32, z: i32| { let c = i.as_ivec3() + ivec3(x, y, z); *m.entry(c).or_insert_with(|| (self.d)(c.as_vec3() * STEP)) }; let l = |a: f32, b: f32, t: f32| a + (b - a) * t; let mut face = |z: i32| l(l(g(0, 0, z), g(1, 0, z), f.x), l(g(0, 1, z), g(1, 1, z), f.x), f.y); Some(l(face(0), face(1), f.z)) } }
@@ -58,7 +58,7 @@ impl Place<'_> { fn world(&self, p: Vec3) -> Vec3 { self.q * (p + self.home) } f
 impl crate::figure::Rock for Place<'_> {
     fn at(&self, p: Vec3) -> f32 { self.read(self.world(p)).0 }
     /// over half a cell to either side: less would only tell which cell one is in
-    fn grad(&self, p: Vec3) -> Vec3 { let w = self.world(p); let e = if self.read(w).1 { self.fine.unwrap().normal_step() } else { 0.06 }; let d = |o: Vec3| self.read(w + o).0 - self.read(w - o).0; (self.q.inverse() * vec3(d(Vec3::X * e), d(Vec3::Y * e), d(Vec3::Z * e))).normalize_or(Vec3::Y) }
+    fn grad(&self, p: Vec3) -> Vec3 { let w = self.world(p); let e = if self.read(w).1 { STEP * 0.5 } else { 0.06 }; let d = |o: Vec3| self.read(w + o).0 - self.read(w - o).0; (self.q.inverse() * vec3(d(Vec3::X * e), d(Vec3::Y * e), d(Vec3::Z * e))).normalize_or(Vec3::Y) }
     fn stuff(&self, p: Vec3) -> crate::figure::Stuff { let g = (self.kind)(self.world(p)); let (mu, wet, jag) = matter(g); crate::figure::Stuff { ground: g as u8, mu, wet, jag } }
 }
 /// Friction of a dry boot sole, how wet, how sharp. Mud is 0.2 when one stands in it to the ankles; here it is a skin over rock and gravel, and one must be able to walk where one could before

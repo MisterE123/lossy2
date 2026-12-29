@@ -22,7 +22,6 @@ use std::f32::consts::{PI, FRAC_PI_2};
 #[path = "complex_build/surface.rs"] mod surface;
 #[path = "complex_build/junction.rs"] mod junction;
 #[path = "complex_build/rail.rs"] mod rail;
-#[path = "complex_build/halls.rs"] mod halls;
 #[path = "complex_build/occupation.rs"] mod occupation;
 #[path = "complex_build/ways.rs"] mod ways;
 pub struct Complex;
@@ -115,12 +114,12 @@ fn parcels(seed: u32, a: &Aabb) -> Vec<Parcel> {
 // A finder entry is a kind of place. Examples come from the same survey
 // as the walls, including the direction from which the place is entered.
 const GOALS:&[(&str,&str,&str)]=&[
-    ("Ways","Mine to the caves","Caves"),
-    ("Ways","Tiled descent to the Aquarium","Aquarium"),
+    ("Ways","Mine to the caves","Caves"),("Ways","Overflow channel","Waterworks"),
+    ("Ways","Boot wash","Pools"),("Ways","Tiled descent","Slide"),
     ("Ways","Freight lift to the Lot","Lot"),("Ways","School shelter","School"),
     ("Ways","Library vault","Library"),("Ways","Forest vent","Forest"),("Ways","Rig cable","Rig"),
     ("Works","Surface entrance","Entrance"),("Works","Ore bins","Ore bins"),
-    ("Works","Assembly line","Assembly hall"),("Works","Pump station","Pump recess"),
+    ("Works","Freight transfer","Transhipment"),("Works","Pump station","Pump recess"),
     ("Works","Rail turntable","Transfer"),("Works","Filter beds","Filter"),
     ("Works","Emergency engines","Engines"),("Works","Magazine","Magazine"),
     ("Shift","Lamp room","Lamp room"),("Shift","Kitchen","Kitchen"),
@@ -131,38 +130,7 @@ const GOALS:&[(&str,&str,&str)]=&[
 impl Scene for Complex {
     fn id(&self) -> &'static str {"complex"}
 
-    fn surface(&self,seed:u32)->Option<super::desert::Desert>{Some(super::desert::Desert(seed))}
-    fn exterior(&self,seed:u32,eye:Vec3)->bool{surface::outside(seed,eye)}
-    fn surface_plan(&self,seed:u32,at:V)->crate::far::Plan{surface::landscape(seed,at)}
-    fn field_span(&self,seed:u32,eye:Vec3)->Vec3{
-        let mut span=self.span();
-        // Expand the long axis only where there is a line of sight.
-        for d in super::complex_map::districts(seed,Window{centre:Point::metres(V::new(eye.x as f64,eye.z as f64)),half:V::ZERO,low:-310.,high:0.}){
-            use super::complex_map::basin::*;
-            let q=V::new(eye.x as f64,eye.z as f64)-d.at;
-            let i=((eye.y as f64-MAIN)/STEP).floor() as i32;
-            if !(-6..=4).contains(&i)||i==0||!d.active(i){continue}
-            let g=deck(d,i);
-            for e in g.edges {
-                let a=g.pts[e.a];let b=g.pts[e.b];let u=(b-a).normalize();
-                if a.distance(b)>135. && (q-a).perp_dot(u).abs()<e.width*0.5+6. &&
-                    (q-a).dot(u)>-10. && (q-b).dot(u)<10.{
-                    let far=world(u.abs()*238.,0.);
-                    span=span.max(far+vec3(20.,0.,20.));
-                }
-            }
-        }
-        span
-    }
     fn title(&self) -> &'static str {"The Complex"}
-
-    fn opaque_depth(&self, m:u32) -> Option<f32> {
-        match m {
-            1|2 => Some(0.055),
-            CONC|5|IRON|WOOD|10|17|24|25|28|29|SHEET => Some(0.025),
-            _ => None,
-        }
-    }
 
     fn shader(&self) -> &'static str {"complex.wgsl"}
 
@@ -200,7 +168,7 @@ impl Scene for Complex {
                     2=>(-ring+dist-2*edge,-ring),_=>(ring,-ring+dist-3*edge)
                 }};
                 let mid=V::new(x as f64,z as f64)*1056.;
-                let area=Window{centre:Point::metres(mid),half:V::splat(540.),low:-310.,high:640.};
+                let area=Window{centre:Point::metres(mid),half:V::splat(540.),low:-64.,high:16.};
                 for p in query(seed,area) {
                     if !go(){return None}
                     for s in &p.spaces {
@@ -210,9 +178,7 @@ impl Scene for Complex {
                         let at=origin(&p)+s.plan.centre;
                         if (at-mid).abs().max_element()>=528. {continue}
                         let (eye,yaw)=if target=="Entrance" {
-                            use crate::far::Surface;
-                            let apron=at+s.plan.axis*23.2;
-                            (world(apron,super::desert::Desert(seed).floor(apron)+1.62),yaw(s.plan.axis))
+                            (world(at+s.plan.axis*9.,s.floor[0]+1.62),yaw(s.plan.axis))
                         } else if let Some(a)=p.arrivals(s).into_iter().find(|a|a.door!=Door::Bricked) {
                             (world(origin(&p)+a.at-a.out*0.88,a.sill+1.58),yaw(a.out))
                         } else {continue};
@@ -227,20 +193,29 @@ impl Scene for Complex {
     }
 
     fn spawn(&self, seed: u32) -> (Vec3, f32) {
-        use crate::far::Surface;
-        let land=super::desert::Desert(seed);
-        let at=super::complex_map::first_entry(seed).lip()+V::Y*4.8;
-        (world(at,land.floor(at)+1.62),0.)
+        // At spawn only the surface survey is needed. Keep the same
+        // origin and forecourt datum as the detailed parcel.
+        let centre=Point::metres(V::ZERO);
+        let mut extent=384.;
+        loop {
+            let q=Window{centre,half:V::splat(extent),low:-4.,high:12.};
+            if let Some((_,site,a))=super::complex_map::sites(seed,q,8.).into_iter()
+                .min_by(|a,b|a.1.delta(centre).length_squared().total_cmp(&b.1.delta(centre).length_squared())) {
+                let (at,axis)=a.entrance();
+                let eye=site.offset(at+axis*7.5);
+                let level=super::complex_map::ground(eye).height;
+                return (world(eye.delta(centre),level+1.62),yaw(axis))
+            }
+            extent*=2.;
+        }
     }
 
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> {
         let mut v = vec![];
-        for p in parcels(seed, &Aabb::around(Vec3::ZERO, vec3(730., 315., 730.))) {
+        for p in parcels(seed, &Aabb::around(Vec3::ZERO, vec3(720., 80., 720.))) {
             for e in &p.ends {
                 if e.kind==super::complex_map::End::Door {
-                    use crate::far::Surface;
-                    let apron=origin(&p)+e.at+e.axis*13.2;
-                    let eye=world(apron,super::desert::Desert(seed).floor(apron)+1.62);
+                    let eye=world(origin(&p)+e.at+e.axis*7.5,e.top+1.62);
                     v.push(("Entrance".into(),eye,yaw(e.axis),-0.04));
                 }
             }
@@ -269,7 +244,7 @@ impl Scene for Complex {
 pub(super) type Inventory = std::collections::HashMap<super::complex_map::Key, Vec<&'static str>>;
 pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut Inventory>) {
         let area = a.grow(26.);
-
+        surface::open_air(seed,&area,out);
         let mut parcels = parcels(seed, &area);
         // A way owns its two mouths. Carry their bearings into the hall so
         // that no wall fittings are built across an incoming excavation.
@@ -295,15 +270,7 @@ pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut In
                 let k = address(seed, p.owner, i);(k, Rng::new(&[k, 12]))};
             for (i,&end) in p.ends.iter().enumerate() {
                 let (key,r)=build(2_000_000+i);
-                if end.kind==super::complex_map::End::Door {
-                    let lip=origin(p)+end.at+V::Y*8.4;
-                    let mut ramp=crate::threshold::Work::ramp(glam::DVec3::new(lip.x,end.top,lip.y),1.54,8.4,3.54,20.);
-                    ramp.parts.retain(|a|a.pos.z> -28.35);
-                    let f=Frame{p:ramp.lip.as_vec3(),q:Quat::IDENTITY};
-                    out.add(f.block([0.,-1.7,-15.],[1.55,1.84,12.4]).carve().layer(5).mat(CONC));
-                    for part in &mut ramp.parts{part.layer=8;part.mat=if part.mat==3 {IRON}else{CONC}}
-                    ramp.publish(out);
-                }else if end.kind!=super::complex_map::End::Spoil {Build{out,key,r,items:None}.head(p,end);}
+                Build{out,key,r,items:None}.head(p,end);
             }
             for s in &p.spaces {
                 let f = frame(&p, s);
