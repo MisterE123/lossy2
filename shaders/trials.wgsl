@@ -85,7 +85,7 @@ fn cut(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lan
         let b=i*stride;
         let links=tree[b+stride-1u];
         var weight = 1.;
-        if (level.w != 0u) { weight = state[links & 0x7fffffffu].down; }
+        if (level.w != 0u) { weight = state[links & 0x1fffffffu].down; }
         if (weight > 0.) {
             let p = obj.origin.xyz + centre(b) * obj.origin.w - v.eye.xyz;
             let z = dot(p,v.fwd.xyz);
@@ -169,6 +169,13 @@ fn torchShadow(p: vec3f) -> f32 {
     return 1.-0.94*smoothstep(0.009,0.048,c.w-0.05/max(depth,0.00001));
 }
 
+// A pale yellow-green belongs to a blade seen against the light.
+// The two-sided normal already faces the eye.
+fn transmitted(cosine: f32, through: f32) -> vec3f {
+    let leaf=smoothstep(0.20,0.34,through);
+    let pigment=mix(vec3f(1.),vec3f(1.23,1.74,0.47),leaf);
+    return vec3f(max(cosine,0.))+pigment*(1.55*through*max(-cosine,0.));
+}
 fn daylight(l: Light, p: vec3f, n: vec3f, through: f32) -> vec3f {
     let delta = l.pos + vec3f(0.,1.4,0.) - p;
     let d = max(length(delta),0.01);
@@ -178,15 +185,15 @@ fn daylight(l: Light, p: vec3f, n: vec3f, through: f32) -> vec3f {
     let sky = (1.-smoothstep(0.12,1.28,rim))*(1.-smoothstep(l.reach-4.,l.reach,distance(l.pos,p)));
     let disc = r*r/(d*d+r*r)*min(1.,(down+0.28*r)/d);
     let cosA = dot(n,delta)/d;
-    let f = sky*disc*smoothstep(0.,0.6,down)*clamp(0.12+max(cosA,-through*cosA),0.,1.);
-    return vec3f(5.1,6.3,7.6)*f*(1.+2.6*smoothstep(0.025,0.24,f));
+    let f = sky*disc*smoothstep(0.,0.6,down)*min(vec3f(1.),0.12+transmitted(cosA,through));
+    return vec3f(5.1,6.3,7.6)*f*(1.+2.6*smoothstep(vec3f(0.025),vec3f(0.24),f));
 }
 fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> vec3f {
     var light = vec3f(obj.extent.w);
     for (var j=0u; j<obj.sizes.z; j++) {
         let lamp = obj.lights[j];
         if (planted() && lamp.seed==0x534b5900u) {
-            light += daylight(lamp,p,n,through*1.55);
+            light += daylight(lamp,p,n,through);
         }
         let d = lamp.pos-p;
         if (planted() && length(d)>lamp.reach) { continue; }
@@ -197,8 +204,9 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
         else if (lamp.kind==1u) { e*=smoothstep(lamp.cone,mix(lamp.cone,1.,0.5),dot(-l,lamp.dir)); }
         else if (lamp.kind==2u) { l = -lamp.dir; e=1.-smoothstep(0.75,1.,length(d-l*dot(d,l))/lamp.radius); }
         let cosine = dot(n,l);
-        let back=select(through,through*1.62,planted());
-        light += lamp.color*e*(max(cosine,0.)+back*max(-cosine,0.));
+        let response=select(vec3f(max(cosine,0.)+through*max(-cosine,0.)),
+            transmitted(cosine,through),planted());
+        light += lamp.color*e*response;
     }
     let d = v.tpos.xyz-p;
     let r2 = max(dot(d,d),0.0001);
@@ -211,7 +219,13 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
     let gloss = max(dot(n,normalize(toward+l)),0.);
     var visibility = 1.;
     if (planted()) { visibility = torchShadow(p); }
-    light += visibility*v.torch.rgb*(v.torch.w*beam/(r2+0.02))*(max(c,0.)+through*max(-c,0.)+select(0.12,0.036,planted())*(1.-rough)*pow(gloss,24.));
+    var direct = visibility*v.torch.w*beam/(r2+0.02);
+    if (planted()) {
+        // Compress the hot centre of the beam on living tissue. Leave
+        // the penumbra, earth and rock at the scene exposure.
+        direct /= 1.+1.05*direct*smoothstep(0.19,0.25,through);
+    }
+    light += v.torch.rgb*direct*(max(c,0.)+through*max(-c,0.)+select(0.12,0.036,planted())*(1.-rough)*pow(gloss,24.));
     if (planted()) {
         let cell = canopyCell(p);
         let mass = density[cell];
@@ -274,6 +288,11 @@ fn scatter(@builtin(global_invocation_id) id: vec3u) {
         let l = turn(q,mix(sky,normalize(t),v.torch.w/(v.torch.w+dot(t,t)+0.001)));
         let relief = smoothstep(0.04,0.49,axes.z/max(axes.y,0.0001));
         profile = f32(pack4x8unorm(vec4f(0.5+0.5*vec2f(dot(l,ex),dot(l,ey)),relief,0.)));
+        if ((k.links & 0x20000000u)!=0u) {
+            // The spare float carries the outward direction in screen
+            // ellipse coordinates for a terminal leaf margin.
+            profile = -1.-f32(pack4x8unorm(vec4f(0.5+0.5*vec2f(ex.y,ey.y),0.,0.)));
+        }
     }
     output[j] = Ellipse(v.vp*vec4f(p,1.),vec4f(xx,yx,yy,profile),vec4f(rgb,alpha));
 }

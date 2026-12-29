@@ -7,12 +7,15 @@ use std::sync::Arc;
 
 const Y: Vec3 = Vec3::Y;
 const TIP: u32 = 1 << 31;
+// On an outer strip the +Y axis of the knot points out of the blade.
+// Bit 30 already marks a root omitted from the shadow cut.
+const MARGIN: u32 = 1 << 29;
 // Each cut writes one 48-byte ellipse at most. Even the uncut
 // tree must fit the 128 MiB storage binding on the smallest card.
 const CROWNS: usize = 670_000;
-const CARPET: usize = 510_000;
+const CARPET: usize = 420_000;
 const LITTER: usize = 790_000;
-const LEDGES: usize = 310_000;
+const LEDGES: usize = 210_000;
 pub const LIMIT: usize = CROWNS + CARPET + LITTER + LEDGES;
 
 #[derive(Clone, Copy)]
@@ -53,6 +56,17 @@ pub struct Grove {
 }
 impl Grove {
     pub fn len(&self) -> usize { self.layers.iter().map(Vec::len).sum() }
+}
+
+// Linear reflected light. Keep the full range of olive hues without
+// letting successive tip and age multipliers bleach a blade.
+fn foliage(c:Vec3) -> Vec3 {
+    let y=c.dot(vec3(0.2126,0.7152,0.0722)).max(1e-6);
+    c*(y.clamp(0.04,0.10)/y)
+}
+
+fn wall_radius(u:f32)->f32 {
+    0.015+0.15*u.powi(4)
 }
 
 fn turn(n: Vec3, a: f32) -> Vec3 {
@@ -141,7 +155,7 @@ impl Growth {
         let phase = r.f()*6.28;
         let young=size<0.26;
         let count = if young {r.int(2,5)} else if s.wall {r.int(5,8)} else {r.int(8,12)};
-        let green = vec3(0.012,0.045,0.007).lerp(vec3(0.044,0.073,0.010),r.f());
+        let green = vec3(0.026,0.052,0.017).lerp(vec3(0.048,0.064,0.022),r.f());
         let bark = vec3(0.053,0.020,0.006);
         for _ in 0..20 {
             let dir = turn(s.n,r.f()*6.28);
@@ -169,11 +183,15 @@ impl Growth {
                 foot+d*0.009+len*(p+side*drift*t*t)
             };
             let old = ((age+s.age*0.095-0.74)*5.1).clamp(0.,1.);
-            let tint = green.lerp(vec3(0.105,0.044,0.008),old)*r.range(0.72,1.25);
+            let pale=(1.-age*2.45).max(0.);
+            let tint = green.lerp(vec3(0.070,0.090,0.035),pale)
+                .lerp(vec3(0.088,0.041,0.014),old)*r.range(0.81,1.16);
             let stalk = tint*0.82+vec3(0.020,0.012,0.001);
             for i in 0..if age>0.89 { 25 } else { 30 } {
                 let t=i as f32/30.;
-                self.stem(path(t),path(t+1./30.),len*(0.0048-0.0036*t),d,stalk);
+                let mut stem=rod(path(t),path(t+1./30.),len*(0.0048-0.0036*t),d,stalk);
+                stem.through=0.24;
+                self.0[0].push(stem);
             }
             let ranks = if young {r.int(10,17)} else if s.wall {r.int(17,24)} else {r.int(24,34)};
             let twist = r.f()*6.28;
@@ -195,7 +213,9 @@ impl Growth {
                 let start=self.0[1].len();
                 for k in 0..4 {
                     let v=k as f32*0.25;
-                    self.0[1].push(rod(pos(v),pos(v+0.25),l*(0.009-0.005*v),n,stalk));
+                    let mut rib=rod(pos(v),pos(v+0.25),l*(0.009-0.005*v),n,stalk);
+                    rib.through=0.24;
+                    self.0[1].push(rib);
                 }
                 let leaves=if l>0.047 {16} else {10};
                 for k in 0..=leaves {
@@ -209,15 +229,17 @@ impl Growth {
                     let w=l*if leaves==16 {0.032} else {0.047}*(1.-0.55*v);
                     let roll=0.34*(k as f32*1.63+twist).sin();
                     let face=(n+dir*roll).normalize_or(n);
-                    let gold=vec3(0.112,0.061,0.006);
-                    let bronze=(old*(0.44*v+0.2)+(u-0.79).max(0.)*s.age).min(1.);
-                    let c=tint.lerp(gold,bronze)*r.range(0.64,1.35)*(0.70+0.38*v);
+                    let gold=vec3(0.118,0.073,0.028);
+                    let bronze=(old*0.38*v+(u-0.84).max(0.)*4.*s.age).min(1.);
+                    let c=tint.lerp(gold,bronze)*r.range(0.78,1.18)*(0.86+0.20*v);
                     let first=self.0[2].len();
                     for m in 0..3 {
                         let x=(m as f32+0.5)/3.;
                         let axis=blade+face*(0.55-1.10*x);
+                        let dry=if m==2 {age*age*v*0.67} else {0.};
+                        let pigment=foliage(c.lerp(gold,dry)*(0.79+0.39*x));
                         self.tip(splat(q+b*(blade*x+face*0.55*x*(1.-x)),axis,face+dir*roll*x,
-                            vec3(b*0.22,w*if m==2 {0.62} else {1.},0.00024),c*(0.51+0.87*x),0.38));
+                            vec3(b*0.22,w*if m==2 {0.62} else {1.},0.00024),pigment,0.44-0.21*old));
                     }
                     self.join(1,first,blade,n);
                 }
@@ -243,9 +265,12 @@ impl Growth {
         for i in 0..rows {
             let t=(i as f32+0.5)*step;
             let tangent=(rib(t+0.01)-rib(t-0.01)).normalize_or(d);
-            let margin=if living { (1.36-0.85*t)*(1.+0.13*(15.*t).sin()) }
-                else {1.25-0.56*t};
-            let w=l*width*(3.14*t).sin().powf(0.68)*margin;
+            let breadth=|v:f32| {
+                let margin=if living {(1.36-0.85*v)*(1.+0.13*(15.*v).sin())}
+                    else {1.25-0.56*v};
+                l*width*(std::f32::consts::PI*v).sin().max(0.).powf(0.68)*margin
+            };
+            let w=breadth(t);
             let first=self.0[2].len();
             let vein=|v:f32|rib(v)+up*l*0.021;
             let pale=c*1.33+vec3(0.022,0.014,0.004);
@@ -264,9 +289,23 @@ impl Growth {
                     };
                     if r.chance(lost.min(1.)) { continue }
                     let y=(m as f32+0.5)/strips as f32;
+                    let outer=m+1==strips;
                     let p=rib(t)+k*edge*w*y+up*(w*0.10*(y*4.).sin());
-                    self.tip(splat(p,tangent,up-x*fold,vec3(l*step*0.66,w*r.range(0.58,0.72)/strips as f32,l*0.006),
-                        c*r.range(0.49,1.31)*(1.-0.32*y),0.18));
+                    let mut axis=tangent;
+                    if outer {
+                        // A free edge is tangent to the width curve, not
+                        // parallel to the midrib. Neighbouring cuts meet.
+                        let slope=(breadth(t+0.5*step)-breadth(t-0.5*step))/(l*step);
+                        axis+=edge*(k*slope);
+                    }
+                    let tone=c*r.range(0.84,1.13)*(1.-0.28*y);
+                    let span=w*r.range(0.65,0.71)/strips as f32;
+                    let mut blade=splat(p,axis,k*(up-x*fold),
+                        vec3(l*step*if outer {0.86} else {0.72},span,l*0.004),
+                        if living {foliage(tone)} else {tone},if living {0.33} else {0.18});
+                    blade.normal*=k;
+                    if outer {blade.spare|=MARGIN;}
+                    self.tip(blade);
                 }
             }
             self.join(1,first,x,up);
@@ -288,63 +327,82 @@ impl Growth {
             let a=next+f*0.019;
             self.stem(next,a,0.00085,axis,vec3(0.060,0.081,0.013));
             self.leaf(a,f,Y+0.65*s.n,r.range(0.038,0.086),
-                vec3(0.019,0.061,0.012).lerp(vec3(0.064,0.121,0.017),j as f32/steps as f32),0.2,true,r);
+                vec3(0.025,0.054,0.019).lerp(vec3(0.063,0.087,0.033),j as f32/steps as f32),0.2,true,r);
             p=next;
         }
     }
 
-    // Trace a seam in both directions. Move by less than the width of
-    // a tuft and re-seat each step. A gap in the support ends a run.
+    // A ledge holds a short, broken lip. A seep carries fragments
+    // downhill, with the longest trail below the point of attachment.
     fn colony(&mut self,s:Site,r:&mut Rng,contact:&impl Fn(Vec3,Vec3)->Option<Vec3>) {
         let across=Y.cross(s.n).normalize_or(s.n.any_orthonormal_vector());
-        let seep=(-Y).reject_from_normalized(s.n).normalize_or(across);
-        let d=if s.wall && s.n.y<0.06 {seep} else {across};
-        self.moss(s,r,contact);
+        let down=(-Y).reject_from_normalized(s.n).normalize_or(across);
+        // Rays arriving from above also find steep faces. The surface
+        // decides which habit grows here, regardless of probe direction.
+        let s=Site{wall:s.wall || s.n.y<0.73,..s};
+        if s.wall && s.n.y<0.34 && s.trap<0.24 && s.water<0.62 {return}
+        let lip=!s.wall || (s.n.y>0.48 && s.trap>0.2);
+        let radius=if s.wall {
+            wall_radius(r.f())*(0.67+0.33*s.water)
+        } else {r.range(0.115,0.18)};
+        self.moss(s,radius,r,contact);
         for sign in [-1.,1.] {
             let mut p=s.p;
-            for _ in 0..r.int(2,if s.wall {8} else {5}) {
-                let next=p+d*(sign*r.range(0.067,0.126))+s.n.cross(d)*r.range(-0.05,0.05);
+            let run=if !s.wall {r.int(2,5)} else if lip || sign<0. {r.int(0,3)} else {r.int(1,6)};
+            for j in 0..run {
+                let dir=if lip {across*sign+down*r.range(-0.31,0.62)}
+                    else {down*sign+across*r.range(-0.48,0.48)};
+                let next=p+dir*radius*r.range(0.53,1.09);
                 let Some(q)=contact(next,s.n) else {break};
-                if q.distance(next)>0.041 {break}
+                if q.distance(next)>0.038_f32.min(radius*0.47) {break}
                 p=q;
-                self.moss(Site{p,..s},r,contact);
+                let scale=if s.wall {r.range(0.32,0.92)/(1.+j as f32*0.23)}
+                    else {r.range(0.64,1.14)};
+                self.moss(Site{p,..s},radius*scale,r,contact);
             }
         }
     }
 
-    fn moss(&mut self,s:Site,r:&mut Rng,contact:&impl Fn(Vec3,Vec3)->Option<Vec3>) {
-        let radius=if s.wall {r.range(0.080,0.148)} else {r.range(0.112,0.183)};
+    fn moss(&mut self,s:Site,radius:f32,r:&mut Rng,contact:&impl Fn(Vec3,Vec3)->Option<Vec3>) {
         let lean=turn(s.n,r.f()*6.28);
-        let lime=vec3(0.038,0.076,0.009).lerp(vec3(0.102,0.124,0.021),r.f());
-        let height=r.range(0.024,0.039);
-        // Each tuft has its own contact. Its shoots spread out from the
-        // sheltered brown foot and turn together towards the light.
-        for _ in 0..(radius*radius*1120.) as usize {
-            let u=r.f().sqrt();
+        let olive=vec3(0.032,0.049,0.017).lerp(vec3(0.062,0.071,0.027),r.f());
+        let height=r.range(0.024,0.040)*(radius/0.11).clamp(0.20,1.);
+        let hang=if s.wall {(-Y).reject_from_normalized(s.n)} else {Vec3::ZERO};
+        let phase=r.f()*6.28;
+        let count=(radius*radius*1320.).ceil() as usize;
+        for i in 0..count {
+            let u=if i==0 {0.} else {r.f().sqrt()};
             let angle=r.f()*6.28;
             let out=turn(s.n,angle);
-            let q=s.p+out*radius*u*(0.92+0.17*(angle*3.).sin()+0.11*(angle*5.).cos());
+            let spread=0.95+0.21*(angle*3.+phase).sin()+0.14*(angle*5.-phase).cos();
+            let q=s.p+(out*spread+hang*0.48*u)*radius*u;
             let Some(root)=contact(q,s.n) else {continue};
             let base=self.0[1].len();
-            let h=height*(1.14-0.67*u.powi(3))*r.range(0.71,1.14);
-            let dir=(s.n+lean*0.25+s.sun*0.19+out*0.42*u).normalize_or(s.n);
-            let tint=lime*r.range(0.63,1.22);
-            // Interwoven old growth carries the living tips over tiny
-            // irregularities between the individual contact probes.
-            self.0[1].push(splat(root+s.n*h*0.32,out,s.n,
-                vec3(0.035,0.027,0.015),tint*0.56+vec3(0.008,0.005,0.001),0.05));
-            for _ in 0..5 {
-                let a=root+s.n*0.006+turn(s.n,r.f()*6.28)*r.f().sqrt()*0.022;
-                let v=(dir+r.dir()*0.31).normalize();
-                let l=h*r.range(0.62,1.21);
+            // The felt runs out before the last stems do. Single short
+            // shoots emerge through a thin, translucent olive film.
+            let edge=((u-0.42)*1.85).clamp(0.,1.);
+            let h=height*(1.-0.76*edge)*r.range(0.71,1.14);
+            let dir=(s.n+lean*0.27+s.sun*0.17+out*0.35*u+hang*(0.6+1.4*u)).normalize_or(s.n);
+            let tint=olive*r.range(0.83,1.17);
+            let span=radius.min(0.035)*(1.-0.36*edge);
+            let mut felt=splat(root+s.n*(0.001+0.12*h),out,s.n,
+                vec3(span,span*0.59,h*0.24),tint*0.39+vec3(0.009,0.005,0.003),0.06);
+            felt.cover=0.60-0.54*edge;
+            self.0[1].push(felt);
+            let shoots=(1.+(1.-edge)*4.6*(radius/0.06).min(1.)) as usize;
+            for _ in 0..shoots {
+                let a=root+s.n*0.004+turn(s.n,r.f()*6.28)*r.f().sqrt()*span*0.71;
+                let v=(dir+r.dir()*0.38).normalize();
+                let l=h*r.range(0.72,1.18);
+                let w=(h/0.020).clamp(0.42,1.);
                 let first=self.0[2].len();
-                self.tip(rod(a-s.n*0.011,a+v*l*0.8,0.0028,s.n,vec3(0.019,0.012,0.003)));
+                self.tip(rod(a-s.n*0.008,a+v*l*0.8,0.0020*w,s.n,vec3(0.018,0.013,0.004)));
                 let phase=r.f()*6.28;
                 for j in 0..3 {
                     let side=turn(v,phase+2.4*j as f32);
                     let t=0.52+0.23*j as f32;
-                    self.tip(splat(a+v*l*t+side*0.0018,v+side*0.85,v-side,
-                        vec3(0.0066,0.0036,0.0010),tint*(t*r.range(0.72,1.20)),0.16));
+                    self.tip(splat(a+v*l*t+side*0.0018*w,v+side*0.85,v-side,
+                        vec3(0.0064,0.0032,0.00094)*w,foliage(tint*t*r.range(0.84,1.19)),0.29));
                 }
                 if r.chance(0.017) {
                     let tip=a+v*(l+0.018);
@@ -473,7 +531,7 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
             match class {
                 3 => {
                     if !s.niche {
-                        if s.water>0.47 && r.chance(0.32*lit.sqrt()*damp) {
+                        if (s.trap>0.35 || s.n.y>0.32 || s.water>0.76) && s.water>0.47 && r.chance(0.32*lit.sqrt()*damp) {
                             g.colony(s,&mut r,&contact);
                         } else {continue}
                     } else {
@@ -618,13 +676,35 @@ mod tests {
         let mut g=Growth::default();
         let s=sample(7);
         let height=|p:Vec3|0.32*p.x+0.012*(35.*p.z).sin();
-        g.moss(s,&mut Rng::new(&[7]),&|p,_| {
+        g.moss(s,0.15,&mut Rng::new(&[7]),&|p,_| {
             (p.x<0.06).then(||vec3(p.x,height(p),p.z))
         });
         assert!(g.0[0].len()>5);
         for k in &g.0[0] {
             assert!(k.p.x<0.085 && (k.p.y-height(k.p)).abs()<0.042);
         }
+    }
+
+    #[test]
+    fn sizes_and_reflectance() {
+        assert!(wall_radius(1.)>=10.*wall_radius(0.));
+        assert!(wall_radius(0.5)<0.03);
+        let mut g=Growth::default();
+        for i in 0..6 {
+            let s=sample(i);
+            let mut r=Rng::new(&[i]);
+            g.moss(s,0.13,&mut r,&|p,_| Some(p));
+            g.fern(s,0.5,&mut r);
+        }
+        let mut count=0;
+        for k in &g.0[2] {
+            if k.through>0.20 {
+                let y=k.rgb.dot(vec3(0.2126,0.7152,0.0722));
+                assert!((0.03999..=0.10001).contains(&y));
+                count+=1;
+            }
+        }
+        assert!(count>1000);
     }
 
     #[test]
@@ -649,7 +729,7 @@ mod tests {
         for layer in &g.layers {
             for k in layer {
                 assert!(k[..3].iter().all(|&w|f32::from_bits(w).is_finite()));
-                assert!(offset==0 || previous.contains(&(k[9] & !TIP)));
+                assert!(offset==0 || previous.contains(&(k[9] & !(TIP | MARGIN))));
             }
             previous=offset..offset+layer.len() as u32;
             offset=previous.end;

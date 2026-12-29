@@ -1081,15 +1081,22 @@ mod daylight_tests {
         let soil=|p:&Prim|p.mat==MUD && p.par.y==7.;
         let below=Field::over(plan.prims.iter().copied().filter(|p|!soil(p)).collect(),a.lo,a.hi);
         let bed=Field::over(plan.prims,a.lo,a.hi);
-        let mut covered=0;
-        for j in -4..=4 { for i in -4..=4 {
-            let from=at+vec3(i as f32*0.57,3.4,j as f32*0.57);
-            if let (Some(p),Some(q))=(bed.floor(from),below.floor(from)) {
-                if p.y>q.y+0.035 && bed.who(p,&|_|false).1.is_some_and(soil) {covered+=1}
+        // What fell last lies bare in the middle, on scree of its own rock.
+        // The earth has gathered round its foot as a body, not as paint.
+        let (mut fresh,mut earth,mut round)=(0,0,[0;8]);
+        for j in -14i32..=14 { for i in -14i32..=14 {
+            let out=vec3(i as f32,0.,j as f32)*0.7;
+            let from=at+out+Vec3::Y*3.4;
+            let Some(p)=bed.floor(from) else {continue};
+            let Some(top)=bed.who(p,&|_|false).1 else {continue};
+            if out.length()<1.6 && (soil(top) || matches!(top.mat,RUBBLE|BLOCK)) {fresh+=1}
+            if soil(top) && below.floor(from).is_some_and(|q|p.y>q.y+0.035) {
+                earth+=1;
+                round[((out.z.atan2(out.x)/std::f32::consts::TAU+1.)*8.) as usize%8]+=1;
             }
         }}
-        eprintln!("BED {covered}/81 probes in the raised centre");
-        assert!(covered>40);
+        eprintln!("BED {fresh}/21 in the middle, {earth} of earth, round it {round:?}");
+        assert!(fresh>=19 && earth>90 && round.iter().all(|&n|n>=5));
         // The full descent stays in air on this seed.
         for i in 0..=25 {
             let eye=vec3(116.179,27.542+i as f32,52.920);
