@@ -9,14 +9,23 @@ struct Fld { org: vec4i, dim: vec4u, cnt: vec4u, amb: vec4f, more: vec4u } // mo
 @group(0) @binding(6) var<storage, read> alive: array<Alive>;
 @group(0) @binding(7) var<storage, read> tufts: array<Alive>;
 @group(0) @binding(8) var<storage, read> panes: array<Pane>;
+// Is a water kept as cells? Only then does idx hold rows of them for it. One without an outline has nothing there, a round one its table (seaOff): whoever reads cells asks this first
+fn celled(w: Water) -> bool { return w.mask.z > 0u; }
+// how far a place lies behind the shore of a round water (mask.z 0): under 0 out on it. Its table (plan.rs, Plan::sea): the middle, then half widths by angle
+fn seaOff(w: Water, q: vec2f) -> f32 { let o = w.mask.x - 1u; let v = q - vec2f(bitcast<f32>(idx[o]), bitcast<f32>(idx[o + 1u])); let a = (atan2(v.y, v.x) / 6.2831853 + 1.0) * f32(w.mask.y); let i = u32(a); return length(v) - mix(bitcast<f32>(idx[o + 2u + i % w.mask.y]), bitcast<f32>(idx[o + 2u + (i + 1u) % w.mask.y]), fract(a)); }
 // the water cell over a place (plan.rs, wet_cell): 0 where this water does not reach
-fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (w.mask.x == 0u) { return 0x3ff8000u; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
+fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (!celled(w)) { return select(0u, 0x3ff8000u, w.mask.x == 0u || seaOff(w, q) < 12.0); } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
 fn wetTop(c: u32) -> bool { return (c >> 24u & 1u) == 1u; }
 fn wetIn(c: u32) -> bool { return (c >> 25u & 1u) == 1u; }
-fn wetMurk(w: Water, q: vec2f) -> f32 { if (w.mask.x == 0u || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
+// water that only runs over the rock, as a film: it has no depth of its own (`pond` in caverns_water.rs)
+fn wetFilm(w: Water, c: u32) -> bool { return wetIn(c) && (c >> 16u & select(255u, 15u, (w.mask.w >> 31u) == 1u)) == 0u; }
+fn wetMurk(w: Water, q: vec2f) -> f32 { if (!celled(w) || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
 fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let i = w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y); let v = idx[i]; if (v == 0u) { return 0.0; } let y = f32(v & 0xffffu) * 0.001 - 32.768; if ((w.mask.w >> 31u) == 0u) { return y; } /* a flood does not rise by the same everywhere (Water::up in plan.rs) */ return y + (w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) * f32(bitcast<i32>(idx[i + w.mask.y * w.mask.z]) >> 24u) / 127.0; }
 // how high the surface of a running water stands over its level here
 fn wetUp(w: Water, q: vec2f) -> f32 { let p = (q - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(wetRaw(w, c), wetRaw(w, c + vec2i(1, 0)), f.x), mix(wetRaw(w, c + vec2i(0, 1)), wetRaw(w, c + vec2i(1, 1)), f.x), f.y); }
+// by how much the surface of a running water falls in all (m), and how steep it is at the most (`slopes` in plan.rs)
+fn wetFall(w: Water) -> f32 { return f32(w.mask.w & 0xfffu) * 0.01; }
+fn wetSteep(w: Water) -> f32 { let k = f32((w.mask.w >> 12u) & 15u) / 15.0; return 8.0 * k * k; }
 const CS = 2.0;
 var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
