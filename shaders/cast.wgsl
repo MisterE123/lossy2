@@ -66,7 +66,9 @@ fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
     let water = mineralWater(prims[k].par.w);
     let relief = clamp(dot(s.c, vec3f(0.24, 0.62, 0.14)) * 1.65 + 0.47, 0.50, 1.32);
     m.wet = water.w * (0.42 + 0.58 * s.wet);
-    m.albedo = water.rgb * relief * (1.0 - 0.26 * m.wet);
+    // Preserve the iron-rich growth rings relative to this source.
+    let ring = clamp(s.c.r - s.c.b, 0.0, 0.48);
+    m.albedo = water.rgb * (vec3f(1.0) + ring * vec3f(0.34, -0.30, -0.72)) * relief * (1.0 - 0.22 * m.wet);
     m.rough = mix(0.75, 0.14, m.wet);
   }
   // a splat cannot be looked into: clear stone in a dark cave is darker than its own colour

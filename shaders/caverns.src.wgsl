@@ -174,10 +174,8 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
       let e = abs(ph - 0.5) * 2.0; if (rk == 9u) { let k = sqrt(max(pebble(c[0]), 0.0)); let gone = step(0.90, tone(c[0].z * 0.57)); let sand = 0.0022 * (c[1].z - 0.5) + 0.0025 * B[7]; d = 0.35 * d * (1.0 - k) + mix(sand - 0.010, 0.017 * (0.5 + 0.5 * tone(c[0].z * 0.31)) * k - 0.006 + 0.10 * d, smoothstep(0.0, 0.2, k)) - gone * 0.024 * k; } else if (rk != 12u) { if (ph > 0.5) { d += gr * e * (0.021 * (min(c[0].x * c[0].x, 0.75) - 0.3) + 0.0030 * (0.5 - abs(B[6]) * 1.8)); } else { d += gr * e * (0.024 * (c[0].z - 0.5) * smoothstep(0.0, 0.16, c[0].y) * smoothstep(-0.3, 0.25, B[3] + B[13]) + 0.0030 * clamp(B[6] * 3.0, -1.0, 1.0) + 0.0020 * clamp(B[7] * 3.0, -1.0, 1.0)); } }
       let dome = select(select(0.0, 0.10 * (c[0].x * c[0].x), rk == 12u), marbleFold(p, B[14], B[3], B[13]), rk == 15u); let lm = lamina(p, LAMT[rk], dome); d += FLT * lm.x * array<f32, 18>(0.0, 0.0030, 0.0008, 0.0024, 0.0026, 0.0010, 0.0030, 0.0, 0.0, 0.0, 0.0030, 0.0, 0.0040, 0.0, 0.0040, 0.0012, 0.0, 0.0)[rk];
       if (rk == 15u) {
-        // Shallow vertical flutes, interrupted at the edges of cleavage faces.
-        let flute = abs(B[11] + 0.3 * B[4]);
-        d += 0.0026 * (c[1].z - 0.5) * smoothstep(0.0, 0.13, c[1].y)
-           - 0.0055 * smoothstep(0.16, 0.01, flute) * FLT;
+        // Only the broken faces show the cleavage of the crystals.
+        d += 0.0026 * (c[1].z - 0.5) * smoothstep(0.0, 0.13, c[1].y) * smoothstep(0.02, 0.32, B[3]);
       }
       // beds: true steps, and the seams between them where the soft clay has gone
       let wob = 0.006 * B[4] + 0.004 * B[5] + 0.0018 * B[7]; let a1 = min(Q - LYB.lo, LYB.hi - Q) + wob; let a2 = min(Q - LYU.y, LYU.z - Q) + wob * 0.7; let up = LYB.hi - Q < Q - LYB.lo; let hb = cp(vec3f(LYB.m, LYB.b + select(0.0, 1.0, up), 33.0)); let hs = cp(vec3f(LYB.m * 5.0 + LYB.b, LYU.x + select(0.0, 1.0, LYU.z - Q < Q - LYU.y), 34.0)); let open = smoothstep(-0.05, 0.55, B[3] + 0.6 * B[13] + 0.35 * B[14] + 0.12 * (hb.z - 0.5) + select(0.0, 0.22, LYN.rock != rk)); let subo = smoothstep(0.0, 0.5, B[13] + 0.8 * B[14] + 0.5 * (hs.z - 0.5));
@@ -190,7 +188,19 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
       if (FT.y < 0.40) { let k = smoothstep(0.38, 0.10, FT.y + 0.10 * B[13] + 0.06 * B[4]); d += k * (0.014 * (c[1].z - 0.5) * smoothstep(0.0, 0.2, c[1].y)) - 0.012 * smoothstep(0.03, 0.0, FT.y + 0.008 * B[4]); }
       if (pop > 0.02) { let r1 = select(0.10, 0.24 + 0.36 * tone(c[1].z), tone(c[1].z * 0.37) > 0.35); d = mix(d, d * 0.8 + 0.0085 * sqrt(max(1.0 - c[1].x * c[1].x / (r1 * r1), 0.0)), pop); }
       return clamp(d, -0.036, 0.026); }
-    case 8u: { let slope = smoothstep(0.985, 0.90, n.y); let v = p.y * 52.0 + 0.9 * B[0] + 0.6 * B[1]; let s = fract(v); let ter = smoothstep(0.0, 0.75, s) * smoothstep(1.0, 0.86, s); let on = slope * smoothstep(-0.05, 0.35, B[2] + 0.4 * B[1]); return 0.0020 * ter * on + (1.0 - slope) * 0.0036 * smoothstep(0.14, 0.02, c[0].y) + 0.0075 * B[3] + 0.0035 * B[4] + 0.0006 * B[5] + 0.0007 * B[6]; }
+    case 8u: {
+      // The leading edge thickens where water pools, with smaller ripples
+      // riding on the same uneven step. Keep the pitch out of the stems.
+      let slope = smoothstep(0.98, 0.78, n.y);
+      let v = p.y * 6.4 + 0.33 * B[0] + 0.035 * B[1] + 0.24 * B[3];
+      let s = fract(v);
+      let lip = smoothstep(0.0, 0.78, s) * smoothstep(1.0, 0.85, s);
+      let run = smoothstep(-0.29, 0.25, B[2] + 0.4 * B[1]);
+      let wave = fract(v * 5.7 + B[2]);
+      let rib = smoothstep(0.19, 0.01, c[0].y);
+      return (0.008 * lip + 0.0016 * wave * smoothstep(1.0, 0.83, wave)) * run * slope
+          + 0.0014 * rib + 0.017 * B[3] + 0.007 * B[4] + 0.0006 * B[5] + 0.0007 * B[6];
+    }
     // what is smaller than a splat must sink into its mean: else each splat would show whatever happens to lie at its middle
     case 2u: { let f = 1.0 - smoothstep(0.12, 0.45, FOOT_ * 14.0); let base = 0.0055 * B[1] + 0.003 * B[2] + 0.0018 * B[3] + 0.0006 * B[4]; if (DRY < 0.02) { let grit = step(0.93 - 0.5 * B[1] - 0.4 * B[5], c[0].z) * smoothstep(0.0, 0.34, c[0].y - 0.20 * (1.0 - tone(c[0].z))) * (0.003 + 0.006 * tone(c[0].z)); /* pits where drops fall */ let pit = step(fract(c[0].z * 7.0), 0.22) * smoothstep(0.34, 0.06, c[0].x + 0.12 * B[3]) * smoothstep(0.0, 0.10, c[0].y) * smoothstep(0.30, 0.0, B[0]); return base + f * (grit * smoothstep(0.0, -0.1, B[0]) - 0.006 * pit); }
       netAsk(p.xz + 0.05 * vec2f(B[5], B[1]) + 0.009 * vec2f(B[3], B[2]), DRY, 0.45 + 1.1 * sat(0.5 + 1.3 * B[5]), 0.7 * B[3] + 0.5 * B[4]); return base * 0.9; }
@@ -342,6 +352,8 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
           let crystal = tone(dot(floor((p + 0.002 * B[8]) * 142.0), vec3f(0.73, 9.81, 3.15)));
           let glint = smoothstep(0.84, 0.97, crystal) * resolve * (1.0 - silt);
           a = mix(clean * (1.0 + 0.32 * f + 0.18 * B[9] + 0.23 * glint), vec3f(0.235, 0.158, 0.095) * (1.0 + 0.45 * f), silt * 0.78);
+          let crack = joint(p, B[18], B[19], B[20] + 0.8 * B[14], B[21], LYB.m);
+          a *= 1.0 - 0.45 * crack.y * smoothstep(0.009, 0.0, crack.x);
           return wetten(mat0(a, mix(0.48 - 0.35 * glint, 0.88, silt)), (1.0 - silt) * smoothstep(-0.12, 0.36, B[17]) * 0.55);
         }
         if (rk == 16u) { a = mix(a, srgb(vec3f(0.36, 0.27, 0.215)), smoothstep(0.05, 0.45, B[12] + 0.3 * f) * 0.5); a = mix(a, srgb(vec3f(0.36, 0.345, 0.32)), smoothstep(0.25, 0.45, B[13] + 0.3 * B[14]) * 0.35); return wetten(mat0(a, mix(0.62, 0.34, smoothstep(0.0, 0.3, B[3]))), 0.3 * smoothstep(0.0, 0.3, B[17])); }
@@ -359,16 +371,16 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       let water = mineralWater(h.tag.y);
       let base = select(vec3f(0.46, 0.416, 0.35), water.rgb, h.tag.y > 1024.0);
       let age = f32(u32(h.tag.y) >> 21u) / 7.0;
-      let layer = sin(p.y * 163.0 + 3.7 * B[0] + 2.5 * B[2]);
+      let layer = sin(p.y * 49.0 + 6.9 * B[0] + 3.3 * B[1] + 1.2 * B[3]);
       let wet = water.w * smoothstep(-0.5, 0.18, B[8] + 0.23 * B[1]);
       let pale = smoothstep(0.15, 0.46, B[4] + 0.12 * layer) * (0.08 + 0.12 * wet);
-      var a = mix(base, vec3f(0.77, 0.74, 0.68), pale) * (1.0 + 0.12 * layer + 0.32 * B[5] + 0.22 * B[6] + 0.3 * B[2]);
+      var a = mix(base, vec3f(0.77, 0.74, 0.68), pale) * (1.0 + 0.065 * layer + 0.14 * B[5] + 0.11 * B[6] + 0.42 * B[2] + 0.20 * B[10]);
       a = mix(a, mud, age * smoothstep(0.58, 0.95, ng.y + 0.2 * B[7]) * 0.42);
       return wetten(mat0(a * (1.0 - 0.36 * c.cav), 0.62 + 0.21 * age), wet);
     }
 
 
-    case 2u: { let f = 0.6 * B[2] + 0.35 * B[3]; var a = mix(mud, srgb(vec3f(0.54, 0.445, 0.325)), smoothstep(-0.22, 0.26, 0.6 * B[0] + 0.35 * B[1])); a *= 1.0 + 0.5 * f + 0.16 * B[4]; a *= (1.0 - 0.5 * c.cav) * (1.0 - 0.80 * CRK); let w = sat(0.15 + 1.7 * B[5] + 0.4 * f); return wetten(blendsoil(mat0(a, 0.82), SB, 0.6 * B[0] + 0.35 * B[1], f), w * 0.85); }
+    case 2u: { let f = 0.6 * B[2] + 0.35 * B[3]; var a = mix(srgb(vec3f(0.37, 0.27, 0.18)), srgb(vec3f(0.61, 0.528, 0.405)), smoothstep(-0.24, 0.32, 0.54 * B[0] + 0.48 * B[1] + 0.26 * f)); a *= 1.0 + 0.5 * f + 0.16 * B[4]; a *= (1.0 - 0.5 * c.cav) * (1.0 - 0.80 * CRK); let w = sat(0.15 + 1.7 * B[5] + 0.4 * f); return wetten(blendsoil(mat0(a, 0.82), SB, 0.6 * B[0] + 0.35 * B[1], f), w * 0.85); }
     case 4u: { var a = mix(srgb(vec3f(0.57, 0.485, 0.36)), srgb(vec3f(0.48, 0.40, 0.305)), smoothstep(-0.2, 0.25, 0.6 * B[0] + 0.35 * B[1])); a *= 1.0 + 0.35 * B[2] + 0.2 * B[3]; return wetten(blendsoil(mat0(a, 0.93), SB, 0.6 * B[0] + 0.35 * B[1], B[3]), sat(1.6 * B[4]) * 0.7); }
     case 3u: { let f = 0.6 * B[4] + 0.35 * B[5]; let silt = 1.0 - smoothstep(0.02, 0.16, grain(e)) * step(tone(e.z * 0.77), smoothstep(0.0, 0.30, SD) * 1.05) * step(0.25 + 0.6 * smoothstep(0.05, 0.40, B[1]), tone(e.z * 0.41) + 0.12); var a = mix(srgb(vec3f(0.40, 0.38, 0.35)), srgb(vec3f(0.62, 0.57, 0.48)), tone(e.z)); a = mix(a, srgb(vec3f(0.42, 0.30, 0.20)), step(0.82, tone(e.z * 0.7)) * 0.7); a = mix(a, srgb(vec3f(0.17, 0.16, 0.155)), step(0.90, tone(e.z * 0.37)) * 0.8); a *= 1.0 + 0.5 * f; a = mix(a, srgb(vec3f(0.46, 0.375, 0.265)) * (1.0 + 0.4 * B[6]), silt * 0.85); return wetten(blendsoil(mat0(a, 0.72), SB, B[1], f), sat(0.45 + 1.3 * B[7]) * 0.9); }
     /* which stone it is, and how much of it looks out of the clay, the fine relief has found out just before */
@@ -439,7 +451,7 @@ fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   var m = h.mat; let soot = isSoot(h); if ((isRock(m) && !soot) || m == 21u || loose(m, ng.y, muddy(h))) { m = 1u; } else if (m == 6u) { m = 8u; } else if (m == 19u || (m >= 2u && m <= 4u && h.tag.x < 0.5)) { SB = bed(p); SD = SB.y; m = u32(SB.x); } else if (m == 20u && muddy(h) > 0.90) { SB = bed(p); m = select(4u, 2u, SB.x < 2.5); SB = vec3f(f32(m), 1.0, f32(m)); SD = 0.3; }
 
   var q = mat0(vec3f(0.0), 1.0); var k = 1.0; // a second pass lays calcite over the limestone, or a mark upon it
-  if (h.mat == 9u && h.tag.y < 0.5) { k = glaze(p, ng, h); if (k > 0.5) { m = 8u; } } q = rockOf(m, p, n, ng, h, c); if (m == 1u && h.mat >= 24u && h.mat <= 26u) { let film = smoothstep(0.22, 0.68, ng.y + 0.35 * B[6] + 0.25 * B[14] - 0.12); if (film > 0.02) { q.albedo = mix(q.albedo, soil(bed(p).x, B[3], B[7]), film * 0.92); q.rough = mix(q.rough, 0.9, film); } } if (h.mat == 9u && h.tag.y < 0.5 && m == 1u && k > 0.30) { q.albedo *= 1.0 - 0.35 * smoothstep(0.30, 0.5, k); q = wetten(q, smoothstep(0.30, 0.48, k) * 0.7); }
+  if (h.mat == 9u && h.tag.y < 0.5) { k = glaze(p, ng, h); if (k > 0.5) { m = 8u; } } q = rockOf(m, p, n, ng, h, c); if (m == 1u && h.mat >= 24u && h.mat <= 26u) { let film = select(smoothstep(0.22, 0.68, ng.y + 0.35 * B[6] + 0.25 * B[14] - 0.12), smoothstep(0.60, 0.79, ng.y + 0.22 * B[3] + 0.12 * B[7] + 0.12 * c.cav), h.mat == 25u); if (film > 0.02) { q.albedo = mix(q.albedo, soil(bed(p).x, B[3], B[7]), film * 0.92); q.rough = mix(q.rough, 0.9, film); } } if (h.mat == 9u && h.tag.y < 0.5 && m == 1u && k > 0.30) { q.albedo *= 1.0 - 0.35 * smoothstep(0.30, 0.5, k); q = wetten(q, smoothstep(0.30, 0.48, k) * 0.7); }
   if (h.mat == 9u && m == 8u && h.tag.x >= 2.0) { q.albedo = mix(q.albedo, vec3f(lum(q.albedo) * 1.25), 0.6); }
   if (h.mat == 9u && h.tag.y > 0.5) { let g = 0.5 + 0.5 * B[6] + 0.4 * B[8]; k = smoothstep(0.15, 0.55, skinK(p, h, B[18], B[14]) + 0.35 * B[14] + 0.2 * B[6]); q.albedo = mix(q.albedo, mix(srgb(vec3f(0.60, 0.565, 0.50)), srgb(vec3f(0.80, 0.785, 0.745)), sat(g)), k * 0.9); q.rough = mix(q.rough, 0.8, k); q.wet *= 1.0 - k; }
   if (h.mat == 19u && m != 3u) { let b = boot(h); q.albedo *= 1.0 - 0.18 * b.x; q.rough *= 1.0 - 0.15 * b.x; return q; }

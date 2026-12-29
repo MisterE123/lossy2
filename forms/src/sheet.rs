@@ -141,6 +141,17 @@ fn hang(k: Curtain, t: &Times) -> Hung { let n = k.root.len(); let ds = k.root[0
         let ye = blur(y, 0.010 / ds); let lev: Vec<f32> = (0..n).map(|i| base(i) - ye[i] - k.lean * i as f32 * ds).collect(); order.sort_by(|a, b| lev[*b].total_cmp(&lev[*a]).then(a.cmp(b))); let mut q = feed.clone(); let mut end = vec![0.0f32; n]; for &i in &order { let l = if i > 0 { lev[i - 1] } else { 1e9 }; let u = if i + 1 < n { lev[i + 1] } else { 1e9 }; let j = if l < u { i.wrapping_sub(1) } else { i + 1 }; if l.min(u) < lev[i] - ds * 0.02 { q[j] += q[i] * 0.985; } else { end[i] = q[i]; } } let q = blur(&q, 0.006 / ds); for i in 0..n { run[i] = run[i] * 0.75 + q[i] * 0.25; gone[i] = gone[i] * 0.6 + end[i]; }
         // the next edge: every place of the old one reaches out by its own growth to all sides. So lobes are round, and the notches between them stay sharp
         let wet = at(&t.wet, (s as f32 + 0.5) / SHELLS as f32); let g: Vec<f32> = (0..n).map(|i| k.deep / SHELLS as f32 * wet * (0.10 + q[i] / n as f32).powf(0.30) * (0.04 + 1.1 * feed[i].min(0.55) + 0.36 * (feed[i].min(2.0) - 0.55).max(0.0)) * (1.0 + 0.35 * n2(i as f32 * ds * 60.0, s as f32 * 0.4, sd + 3)).max(0.2)).collect(); let most = g.iter().cloned().fold(0.0, f32::max); let reach = (most / ds) as i32 + 1; let new: Vec<f32> = (0..n as i32).map(|i| { let mut v = y[i as usize]; for u in -reach..=reach { let j = i + u; if j < 0 || j >= n as i32 { continue; } let j = j as usize; let o = u as f32 * ds / g[j].max(1e-6); if o.abs() < 1.0 { v = v.max(y[j] + g[j] * (1.0 - o * o).sqrt()); } } v }).collect(); e.push(new); }
+    // Lateral growth can overrun the last wet thread and end in a
+    // straight cut at the grid boundary. Let the free margin die back
+    // with its supply, keeping the buried growth layers in the same order.
+    if k.hang.is_empty() {
+        for i in 0..n {
+            let x = i as f32 * ds;
+            let fade = step(0.0, 0.24 * long, x) * step(0.0, 0.17 * long, (n - i - 1) as f32 * ds);
+            let reach = fade * (0.93 + 0.12 * n1(x * 6.5, sd + 17));
+            for shell in &mut e { shell[i] *= reach; }
+        }
+    }
     // drops hang on what is lowest and leave small teeth, a drop apart, where the edge is not steep
     let last = e.last().unwrap().clone(); let ph = r.f() * 40.0; for (i, v) in e.last_mut().unwrap().iter_mut().enumerate() { let g = (last[(i + 1).min(n - 1)] - last[i.saturating_sub(1)]).abs() / (2.0 * ds); let x = i as f32 * ds; let t = n1(x * 150.0 + ph, sd + 5).max(-0.1) * 0.0060 + 0.0028 * n1(x * 45.0, sd + 6); *v += t.max(-0.002) * (1.0 / (1.0 + 2.0 * g)) * step(0.004, 0.03, *v); }
     let mut tips: Vec<(usize, f32)> = vec![]; let most = gone.iter().cloned().fold(1e-6, f32::max); let mut low: Vec<usize> = (3..n - 3).filter(|i| gone[*i] > 0.0).collect(); low.sort_by(|a, b| gone[*b].total_cmp(&gone[*a]).then(a.cmp(b))); for i in low { if tips.iter().any(|j| (j.0 as f32 - i as f32).abs() * ds < 0.035) || tips.len() > 14 { continue; } let w = gone[i] / most; if w < 0.02 { break; } tips.push((i, if r.chance(0.35 + 0.3 * (1.0 - w)) { 0.0 } else { (0.010 + 0.12 * k.deep.min(0.6) * w.powf(0.7) * r.skew(0.55, 1.9)).min(0.16) })); }
