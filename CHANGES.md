@@ -8,6 +8,8 @@ A body, and a new Complex.
 - **Gear:** I goes through what you wear, U takes it off or puts it on, B sets the bag down or takes it up. The suit always stays on.
 - **The Complex, a first whole draft:** works of five eras with railways, mine workings, shafts and quarters; doors open with E; water that flows.
 
+- **Falling:** specks of dust that you fall past, and nothing else. A place is now made in the background, so the fall no longer stands still while it is prepared.
+
 Known: the works are far too small and too alike, their signs are still German, and their bricks too large: the next round is about that. Nobody has yet walked the whole caves with the new body; where it gets stuck, R brings it back.
 
 ## BK
