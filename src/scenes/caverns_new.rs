@@ -121,6 +121,50 @@ fn joint_cave(v: &mut Vec<Prim>, a: &Pt, b: &Pt, mat: u32, key: u32, r: &mut Rng
     let m = (a.p + b.p) * 0.5; let turn = yawq(facing(flat(d))); let notch = (lake + 0.5 + 0.16 * w).min(h * 0.8); let e = 0.3f32; let hh = (notch + e) * 0.5; let round = w.min(hh) * 0.6; let half = l * 0.5 + (0.3 * w).clamp(0.3, 1.6); let slope = Quat::from_rotation_x(-steep(a.p, b.p).atan());
     v.push(Prim::cuboid(m + Vec3::Y * (notch - e) * 0.5, turn * slope, vec3(w, hh, half + round * 0.3), round).mat(mat).carve().blend(0.32));
     let roof = turn * Quat::from_rotation_x(-((b.p.y + b.h - a.p.y - a.h) / flat(d).length().max(0.05)).atan().clamp(-0.6, 0.6)); let foot = notch - (0.25 * w).min(notch * 0.4);
+    // A drowned joint opens below a resistant bed. Where its roof has
+    // broken away, a narrower fracture continues above one shoulder.
+    // Keep the run of the passage clear below the spring of the roof.
+    if lake > 0.25 && w > 1.05 && up > 0.86 {
+        let side = if hash(&[key, 0x3f6]) & 1 == 0 { -1.0 } else { 1.0 };
+        let dir = flat(d).normalize_or(Vec3::Z);
+        let lip = CoastRock::parting(m + Vec3::Y * h);
+        let cap = (lip.y - m.y).clamp(h - 0.2 * up, h + 0.24);
+        let bed = CoastRock::bed(lip, dir);
+        let mut wear = Rng::new(&[key, a.p.x.to_bits(), a.p.z.to_bits(), 0x3f7]);
+        let low = up < 1.9 * w;
+        let seat = if low { (foot + 0.70 * (cap - foot)).max(lake + 0.75) }
+                   else { foot + 0.39 * (cap - foot) };
+        let shoulder = m + Vec3::Y * seat;
+        let half_h = (seat - foot).max(0.24) * 0.5 + 0.12;
+        let wide = w * wear.range(0.76, 0.94);
+        v.push(Prim::cuboid(shoulder - bed * Vec3::Y * half_h, bed,
+            vec3(wide, half_h, half), 0.14).mat(mat).carve().blend(0.16));
+        let high = (cap - seat).max(0.25);
+        let slit = if low { w * wear.range(0.19, 0.49) } else { 0.32 * w };
+        let axis = roof * Quat::from_rotation_z(-side * (0.21 * w / up).min(0.21));
+        let at = shoulder + turn * Vec3::X * (side * w * 0.17);
+        let size = vec3(slit, high * 0.5 + 0.18, half);
+        v.push(Prim::cuboid(at + axis * Vec3::Y * (high * 0.5 - 0.12), axis,
+            size, 0.11).mat(mat).carve().blend(0.12));
+        // Rock plucked from the upper wall leaves an angular recess.
+        let chip = shoulder - turn * Vec3::X * (side * wide);
+        let reach = (0.27 * w).min(0.95);
+        v.push(Prim::block(chip, bed, vec3(reach, (up * 0.17).min(0.86), half * 0.69),
+            4, wear.u(), 0.08).mat(mat).carve().blend(0.10));
+        // The trough stays free. A rounded block roots into the floor
+        // at the wall, even where the passage meets the deeper basin.
+        if w > 1.85 && lake > 0.75 {
+            let radius = (w * wear.range(0.12, 0.22)).min(0.87);
+            let bank = m + turn * Vec3::X * (side * (w - radius * 0.64));
+            let crown = (0.61 * lake + radius * 0.54).min(lake + 0.12);
+            let depth = (MIDST + 0.7 - lake).max(0.9);
+            let half_block = 0.5 * (depth + crown);
+            v.push(Prim::cuboid(bank + Vec3::Y * (crown - half_block), turn,
+                vec3(radius, half_block, radius * 1.27), radius * 0.86)
+                .mat(mat).layer(L_SKIN).blend(0.12));
+        }
+        return;
+    }
     if up < 1.9 * w { v.push(Prim::vault(m + Vec3::Y * foot, roof, w * 0.94, 0.05, h - foot, half).mat(mat).carve().blend(0.35)); return; }
     let tilt = ((hash(&[key, 0x3f5]) % 1000) as f32 / 1000.0 - 0.5) * 0.34; let lean = Quat::from_rotation_z(tilt); let across = roof * lean; for side in [0.0f32, std::f32::consts::PI] { let k = r.range(0.80, 1.0); let top = r.range(0.86, 1.0);
         /* the flare over the water, and the slit that goes on up from it: together the hollow curve of a cleft */ for (wide, from, to) in [(0.92 * k, foot, foot + (h - foot) * 0.46 * top), (0.46 * k, foot, foot + (h - foot) * top)] { let half_ = vec3(w * wide * 0.5 + 0.06, (to - from) * 0.5, half); /* its upright face lies in the middle, a hand over it, so that the two halves join */ let c = m + Vec3::Y * from + across * Vec3::Y * half_.y; v.push(Prim::prism(c + across * Quat::from_rotation_y(side) * Vec3::X * (half_.x - 0.12), across * Quat::from_rotation_y(side), half_, (0.03 * w).clamp(0.04, 0.16)).mat(mat).carve().blend(0.16)); } }
