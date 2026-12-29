@@ -63,27 +63,12 @@ struct Patch { f: F, mid: Vec3, samples: Vec<Cell<f32>> }
 const DIM: IVec3 = ivec3(224, 112, 224);
 impl Patch {
     fn new(seed: u32, at: Vec3, log: &mut Inventory) -> Self {
-        Self::for_scene(seed, at, log, false)
-    }
-    fn for_scene(seed: u32, at: Vec3, log: &mut Inventory, aquarium: bool) -> Self {
         let mid = (at*8.).round()/8.;
         let bounds = Aabb::around(mid, DIM.as_vec3()/16.+2.);
         let mut plan = Plan::default();
-        if aquarium {
-            use super::aquarium::{landscape, Detail};
-            landscape(seed, [0,0], &bounds, Detail::Inside, &mut plan);
-            for g in &plan.panes {
-                let x = g.x.normalize();
-                let y = g.y.normalize();
-                let q = Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y)));
-                plan.prims.push(crate::plan::Prim::cuboid(g.c, q, vec3(g.x.length(), g.y.length(), (g.glow*0.5).max(0.064)), 0.));
-            }
-        } else {
-            complex::build(seed, &bounds, &mut plan, Some(log));
-        }
+        complex::build(seed, &bounds, &mut plan, Some(log));
         plan.finish(&bounds);
-        let f = if aquarium { F::open(plan.prims, &bounds) } else { F::complex(plan.prims, &bounds) };
-        Self { f, mid, samples: vec![Cell::new(f32::NAN);DIM.element_product() as usize] }
+        Self { f: F::complex(plan.prims, &bounds), mid, samples: vec![Cell::new(f32::NAN);DIM.element_product() as usize] }
     }
 
     fn turned(&self) -> Turned<'_>{Turned { f: self, q: Quat::IDENTITY }}
@@ -203,21 +188,13 @@ struct Walk {
 }
 // Commit a step only after the body has taken it safely. A failed step
 // closes that approach for the next flood, never the starting draw.
-fn go(seed: u32, k: u32, metres: f32) -> Result<Walk, String> {
-    travel(seed, k, metres, None)
-}
-
-fn travel(seed: u32, mut k: u32, metres: f32, seconds: Option<f32>) -> Result<Walk, String> {
-    let aquarium = seconds.is_some();
-    let map = if aquarium { vec![] } else { atlas(seed) };
-    let mut head = match seconds {
-        Some(t) => format!("# aquarium seed {seed} requested {k} seconds {t}\n"),
-        None => format!("# complex seed {seed} requested {k} metres {metres}\n"),
-    };
+fn go(seed: u32, mut k: u32, metres: f32) -> Result<Walk, String> {
+    let map = atlas(seed);
+    let mut head = format!("# complex seed {seed} requested {k} metres {metres}\n");
     let mut log = Inventory::new();
     let (mut b, mut patch) = loop {
-        let p = if aquarium { super::aquarium::draw_start(seed,k) } else { draw(&map, seed, k) };
-        let f = Patch::for_scene(seed, p, &mut log, aquarium);
+        let p = draw(&map, seed, k);
+        let f = Patch::new(seed, p, &mut log);
         let mut b = Body::new(p, 0.);
         if b.alight(&f.turned(), &|q|q.feet.xz() == p.xz() && (q.feet.y-p.y).abs()<0.32) {
             break (b, f)
@@ -241,7 +218,7 @@ fn travel(seed: u32, mut k: u32, metres: f32, seconds: Option<f32>) -> Result<Wa
     let mut misses = 0;
     let mut stop = "complete";
     'walk: while distance<metres {
-        if (b.feet-patch.mid).abs().cmpgt(vec3(4., 2., 4.)).any() { patch = Patch::for_scene(seed, b.feet, &mut log, aquarium) }
+        if (b.feet-patch.mid).abs().cmpgt(vec3(4., 2., 4.)).any() { patch = Patch::new(seed, b.feet, &mut log) }
         let mut route = path(&patch.f, &b, &trail, &blocked, &mut r);
         // Retrace the actual way out of a blind branch, testing for new
         // reachable ground after each short leg. Never move to a crumb.
@@ -297,7 +274,7 @@ fn travel(seed: u32, mut k: u32, metres: f32, seconds: Option<f32>) -> Result<Wa
             b = next;
             record(&mut steps, &b);
             distance += d.xz().length();
-            if distance >= metres || seconds.is_some_and(|t| (steps.len()-1) as f32 * DT >= t) { break 'walk }
+            if distance >= metres { break 'walk }
             if b.feet.distance(*trail.last().unwrap())>0.4 {
                 trail.push(b.feet);
                 if !returning { crumbs.push(b.feet) }
@@ -400,17 +377,7 @@ impl Walk {
 }
 
 pub fn command(seed: u32, get: impl Fn(&str) -> Option<String>) -> Result<(), String> {
-    if get("scene").as_deref() == Some("aquarium") {
-        let k = get("start").and_then(|s|s.parse().ok()).ok_or("expected --start K")?;
-        let seconds = get("seconds").and_then(|s|s.parse::<f32>().ok()).filter(|n|n.is_finite() && *n>0.).ok_or("expected positive --seconds")?;
-        let out = get("out").ok_or("expected --out FILE")?;
-        let walk = travel(seed,k,f32::INFINITY,Some(seconds))?;
-        std::fs::write(&out,walk.way()).map_err(|e|e.to_string())?;
-        print!("{}",walk.head);
-        if walk.stop!="complete" {return Err(format!("{} at {} seconds",walk.stop,walk.steps.last().unwrap()[0]))}
-        return Ok(());
-    }
-    if get("scene").as_deref() != Some("complex") { return Err("expected --scene complex or aquarium".into()) }
+    if get("scene").as_deref() != Some("complex") { return Err("expected --scene complex".into()) }
     let k = get("start").and_then(|v|v.parse().ok()).ok_or("expected --start K")?;
     let metres = get("metres").and_then(|v|v.parse::<f32>().ok()).filter(|m|m.is_finite() && *m>0.).ok_or("expected positive --metres")?;
     let out = get("out").ok_or("expected --out FILE")?;

@@ -12,6 +12,7 @@ const LIST: &[(&str, &str, &str)] = &[
     ("sewers", "The Underworks", "All that best forgotten"),
     ("dark", "The Rooms", ""),
     ("aquarium", "Aquarius", "Wonders of the deep"),
+    ("pools", "The Pools", "Softly falls the light"),
     ("beach", "The Brack", "Cracks between Sea and Land"),
     ("rig", "Mines of the Sea", ""),
     ("lot", "The Expanse", ""),
@@ -22,7 +23,6 @@ const LIST: &[(&str, &str, &str)] = &[
     ("playcastle", "Play", ""),
     ("library", "The Books", "Remembrance of all there was"),
     ("castle", "The House", "Memories of space"),
-    ("desert", "The Salt Road", "The Complex  /  surface study"),
     ("museum", "The Museum", "")];
 pub const PLACES: &[(&str, &str, &str)] = LIST.split_at(LIST.len() - (!MUSEUM as usize)).0;
 /// What the place is called on the glass

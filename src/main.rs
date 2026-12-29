@@ -1,9 +1,6 @@
-mod waves; mod art; mod books; mod air; mod seen;
-mod far;
-mod far_stream;
-mod far_trial;
-mod threshold;
-mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
+mod art; mod books; mod air;
+mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod moving;
+mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
     env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("lab"))).unwrap_or(false) { "lab" } else { "play" }.into());
@@ -11,19 +8,7 @@ fn main() {
     let seed = get("seed").map_or(7, |v| {
         if cmd=="play" { return menu::title::number(&v); }
         v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })
-    });
-    if matches!(cmd.as_str(),"far"|"splat"|"shot") {
-        let level=get("scene").unwrap_or_else(||if cmd=="far" {"desert".into()} else {String::new()});
-        if let Some(d)=scenes::landscape(&level,seed) {
-            if a.iter().any(|s|s=="--survey") {
-                use far::Surface;
-                for (name,p) in d.sites() { println!("{name} {},{:.4},{} 0 -0.16",p.x,d.floor(p)+1.65,p.y); }
-                return;
-            }
-            return far_trial::command(d,get);
-        }
-    }
-    if cmd == "stroll" {
+    }); if cmd == "stroll" {
         if let Err(e) = scenes::stroll::command(seed, get) {
             eprintln!("stroll: {e}");
             std::process::exit(2);

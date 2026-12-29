@@ -66,23 +66,8 @@ pub fn shader(name: &str) -> String { let t = TRY.load(std::sync::atomic::Orderi
 pub fn field_for_light() -> String { std::env::var("SHADERS").ok().and_then(|d| std::fs::read_to_string(std::path::Path::new(&d).join("field_shade.wgsl")).ok()).unwrap_or_else(|| shader("field.wgsl")).replace("fn noted(i: u32) -> u32 { return nl[i]; }", "") }
 /// one program out of the scene's own text ("@") and parts of the engine. `bodies`: the scene has grown bodies (casts.rs), so the lines kept for them are let in and every question about a surface asks first whether it is a body. Without them not a word is changed
 pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
-    let v: Vec<String> = parts.iter().map(|p| if *p == "@" { if bodies { format!("{}\n{}\n{}\n{}{}{}", own.replace("//CAST ", ""), shader("cast.wgsl"), shader("cover.wgsl"), walls(), if name == "trace" { TET } else { "" }, if name == "shade" { shader("castlight.wgsl") } else { String::new() }) } else { own.to_string() } } else { let t = if *p == "field.wgsl" && name == "shade" { field_for_light() } else { shader(p) }; let t = if *p == "wave.wgsl" {
-            let mut swell = shader("swell.wgsl");
-            if name == "flow" { swell = swell.replace("wcs[SEA_PATCH+i]", "atomicLoad(&wcs[SEA_PATCH+i])"); }
-            t + "\n" + &swell
-        } else { t }; let t = if TOGETHER.load(std::sync::atomic::Ordering::SeqCst) { t.replace("//SUB ", "") } else { t }; if bodies { let t = with_bodies(&t); if *p == "field.wgsl" || *p == "trace.wgsl" { t + "\n" + &shader("sea.wgsl") } else { t } } else { t } }).collect();
+    let v: Vec<String> = parts.iter().map(|p| if *p == "@" { if bodies { format!("{}\n{}\n{}\n{}{}{}", own.replace("//CAST ", ""), shader("cast.wgsl"), shader("cover.wgsl"), walls(), if name == "trace" { TET } else { "" }, if name == "shade" { shader("castlight.wgsl") } else { String::new() }) } else { own.to_string() } } else { let t = if *p == "field.wgsl" && name == "shade" { field_for_light() } else { shader(p) }; let t = if TOGETHER.load(std::sync::atomic::Ordering::SeqCst) { t.replace("//SUB ", "") } else { t }; if bodies { let t = with_bodies(&t); if *p == "field.wgsl" || *p == "trace.wgsl" { t + "\n" + &shader("sea.wgsl") } else { t } } else { t } }).collect();
     let mut src = v.join("\n");
-    if bodies && name == "flow" {
-        src.push('\n');
-        src.push_str(&shader("sea_net.wgsl"));
-    }
-    if name == "alive" && own.contains("const ACRYLIC_") {
-        src = src.replace("//KELP ", "");
-    }
-    if name == "shade" && own.contains("const ACRYLIC_") {
-        src = src.replace("//ACRYLIC ", "");
-        src.push_str(&shader("acrylic.wgsl"));
-    }
     if bodies && name == "shade" && own.contains("fn iceDeep(") {
         src = src.replace("//GLACIER ", "");
         src.push('\n');

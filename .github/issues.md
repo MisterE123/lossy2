@@ -237,7 +237,7 @@ A floor at exactly y = 0 with relief: where the relief dips below the border the
 
 ## Airlocks between the levels [engine, feature]
 A room with features of both places: open, enter, close, wait while something mechanical or natural happens and the next level loads. It joins the same two places for good.
-Nine ways between caves, beach, rig, aquarium and The Complex are planned in docs/WAYS.md; the mine between caves and Complex comes first.
+Nine ways between caves, beach, rig, aquarium, pools and The Complex are planned in docs/WAYS.md; the mine between caves and Complex comes first.
 
 ## Holes to the sky and sea caves as ways between levels [engine, caves, sea, feature]
 An idea to think through, not decided. Some openings may be climbed after all: a long, hard climb that comes out in another level, never in an outside that is an end. No way out stays true: every way leads into another endless place.
@@ -418,25 +418,3 @@ The bed under water is read from a map with squares of 25 cm, so it jumps from o
 
 ## Rooms behind the rock are made, lit and drawn [caves, performance]
 Detail goes by distance alone, through walls, lamps included. Nobody sees these rooms; they should cost nothing.
-
-
-## Falling water hardly moves the pool below it [water, caves]
-Seen in BE and BF.
-
-## done: Falling water hardly moves the pool below it
-In BG. At some falls more than half of the water ended on a ledge above the pool. All of it lands now, and its push makes the waves.
-
-## The sea is too calm, and the light on its floor is a pattern [sea, water, realism]
-Seen in BE.
-
-## done: The sea is too calm, and the light on its floor is a pattern
-In BG: one law of waves gives the surface, the light on the floor and the sound.
-
-## done: Fog over the sea makes curtains out of headlands
-In BH. The fog adds up along the line of sight.
-
-## done: White strips along the walls in sea caves
-In BH. The mirror in the water asks the rock now, not the open sea.
-
-## All buildings of the Night Aquarium are the same strip of rooms [the night aquarium, realism]
-Foyer, gallery with tanks, service rooms, module beside module, on an even grid. In work.

@@ -25,7 +25,7 @@ impl Build<'_> {
         let raw = matches!(s.lining, "Raw rock"|"Timber");
         let timber = s.lining=="Timber";
         let brick = s.lining=="Brick";
-        let way = matches!(s.usage, "Drift"|"Squeeze"|"Freight");
+        let way = matches!(s.usage, "Drift"|"Squeeze"|"Freight"|"Mine");
         let inset = if way||raw {0.} else if s.plan.half.y<0.8 {0.07} else {0.14};
         let w = s.plan.half.y as f32-inset;
         let l = (s.plan.half.x as f32).hypot(if s.shape==Shape::Run {(s.floor[1]-s.floor[0]) as f32*0.5} else {0.});
@@ -52,12 +52,17 @@ impl Build<'_> {
         if s.usage=="Squeeze" && s.lining=="Raw rock" {
             self.adit(f,l,w,h);
         } else if raw {
-            let extra = if timber {0.23} else {0.09};
+            let extra = if timber {0.23} else {0.015};
+            if s.shape==Shape::Run && h>1.9 {self.rounds(f,l,w,h)}
             self.out.add(Prim::vault(f.p, f.q, w+extra, h-rise, rise+extra, end+0.16).carve().mat(3).seed(self.key & 0x7fff_ffff));
             // Keep the surveyed core clear where concrete overlaps an unlined heading.
             self.out.add(Prim::vault(f.at(0., 0.012, 0.), f.q, w.min(0.335), h-rise-0.012, rise-0.065, end).carve().layer(5).mat(23).seed(self.key));
+            if !timber && s.fittings.iter().any(|t|t.kind=="Timber frame") {
+                self.out.add(f.block([0.,h*0.5+0.1,l*0.73],[w+0.22,h*0.5+0.1,l*0.272])
+                    .carve().mat(3).seed(self.key));
+            }
             if timber {
-                self.out.add(f.block([0., h*0.5+0.1, 0.], [w+0.205, h*0.5+0.1, l.min(3.31)])
+                self.out.add(f.block([0., h*0.5+0.1, 0.], [w+0.205, h*0.5+0.1, (l-0.36).max(0.21)])
                     .carve().mat(3).seed(self.key | 0x8000_0000));
             }
             let first = self.out.prims.len();
@@ -104,10 +109,15 @@ impl Build<'_> {
                     }
                 }
             } else {
-                if s.shape==Shape::Run {self.branch(p,s,f,h,end)}
+                if s.usage=="Refuge" {
+                    let seat=f.on(0.,0.,end-0.24,PI);
+                    self.bx(seat,[0.,0.49,0.],[0.82,0.052,0.205],WOOD);
+                    for k in [-1.,1.] {self.bar(seat,[0.69*k,0.19,-0.26],[0.69*k,0.441,0.17],0.037,IRON)}
+                    self.telephone(seat.on(0.43,0.,-0.21,0.));
+                }
                 self.finish(p, s, f, w, h, end, rise, water);
                 self.fabric(p, s, f, w, end, h-rise, damage);
-                if s.shape == Shape::Room {
+                if s.shape == Shape::Room && !(s.key.1==0 && p.work.is_none()) {
                     self.services(p, s, f, w, end, h, builder);
                     self.room(p, s, f, w, end, h, builder, wear, water);
                     if matches!(s.usage,"Bunks"|"Barracks"|"Workshop"|"Mess"|"Kitchen"|"Engines") && end>1. {
@@ -116,19 +126,57 @@ impl Build<'_> {
                 }
             }
         }
+        if s.shape==Shape::Run {self.branch(p,s,f,h,end)}
+        if s.usage=="Freight" {
+            let live=s.fittings.iter().any(|i|i.kind=="Traction feeder");
+            // A lamp at the hand-off and the side refuges, long unlit
+            // cuts between them on a line fed from a distant substation.
+            let siding=p.openings.iter().any(|o|o.pair[0]==s.key && o.pair[1].1>=256);
+            let burn=live && siding && (self.key>>8)%3!=0;
+            if siding {
+                let lamp=f.on(0.,2.81,0.,0.);
+                self.light(lamp,burn);
+                if burn {self.source(lamp.at(0.,-0.34,0.),"choke",0.36,146)}
+            }
+        }
+        if s.shape!=Shape::Run {self.channels(p,s,f,h)}
+        if raw && s.drain {self.gutter(s,f,w,l)}
         if let Some(g) = s.gauge {
-            self.track(f, g as f32, l)
+            if s.usage=="Transhipment"{
+                self.track(f.on(0.,0.,-0.49,0.),g as f32,l-0.49);
+            }else{
+                self.track(f, g as f32, l)
+            }
         }
         for t in &s.fittings {
             let c = world(origin(p)+t.plan.centre, t.base);
             match t.kind {
-                "Water"|"Failed drain" => self.level(c.y+t.height as f32, c),
+                "Port"=>{
+                    let port=Frame{p:c,q:Quat::from_rotation_y(yaw(t.plan.axis))};
+                    self.out.add(port.block([0.,0.,0.],[0.48,0.207,0.56]).carve().mat(CONC).layer(7));
+                    self.bx(port,[0.,-0.236,0.],[0.61,0.039,0.49],IRON);
+                    for k in [-1.,1.] {self.bar(port,[k*0.31,-0.21,0.],[k*0.31,0.21,0.],0.017,5)}
+                    self.bx(port,[0.,0.51,0.12],[0.51,0.283,0.036],5);
+                }
+                "Water" => self.pool(f,3.9,3.45,0.15,0.15),
+                "Failed drain" => {
+                    let mut basin=f;
+                    basin.q=Quat::from_rotation_y(yaw(s.plan.axis));
+                    basin.p.y=c.y+0.1;
+                    self.pool(basin,w,l,0.42,0.42);
+                    self.seep(basin.at(0.,h-0.15,0.),basin.p.y);
+                },
                 "Pillar" => self.bx(Frame {p: c, q: f.q}, [0., h*0.5, 0.], [0.8, h*0.5, 0.8], 23),
                 "Platform" => self.bx(Frame {p: c, q: f.q}, [0., 0.065, 0.], [0.85, 0.075, 3.5], CONC),
                 "Grated sump" => self.bx(Frame {p: c, q: f.q}, [0., t.height as f32, 0.], [1.5, 0.014, 2.], IRON),
                 _ => {}
             }
         }
+        if matches!(s.shape,Shape::Stair{..}) || s.shape==Shape::Room &&
+            (s.key.1==0 || matches!(s.usage,"Siding"|"Transhipment"|"Junction"|"Halt"|"Issue"|"Triage"|"Landing"|"Pit stop"|"Cross passage")) {
+            self.crossing(p,s,f,w,l,h);
+        }
+        self.way_fittings(p,s,f,w,l,h);
         self.machinery(p,s,f,start);
         // Foot traffic cuts through the dust to each working doorway.
         if matches!(s.usage,"Passage"|"Block") {
@@ -178,9 +226,6 @@ impl Build<'_> {
             }
         }
         self.age_metal(start,f,water);
-        if water>0.27&&p.work.is_some()&&s.shape!=Shape::Run {
-            self.level(f.p.y+0.025*water, f.p)
-        }
     }
 
     fn age_metal(&mut self, start: usize, f: Frame, water: f32) {
@@ -194,13 +239,15 @@ impl Build<'_> {
         }
     }
 
-    fn level(&mut self, y: f32, mut pos: Vec3) {
-        pos.y = y;
-        self.out.notes.push(Note {pos, title:"Standing water".into(), text: format!("Level {y:.3} m")})
-    }
-
     pub(super) fn opening(&mut self, p: &Parcel, o: &Opening, f: Frame) {
         let start = self.out.prims.len();
+        if self.splice(p,o,f) || self.underpin(p,o,f){return}
+        self.joint(p,o,f);
+        // An adjoining opening can cut a return but must never cut track
+        // paving. The bedding of the arch precedes the final through bore.
+        for q in &mut self.out.prims[start..] {
+            if q.layer==8 && q.pos.y>f.p.y+0.14 {q.layer=6}
+        }
         self.leaf(p,o,f);
         let water = p.work.map_or(0.22,|w|w.state.water);
         let wear = p.work.map_or(0.45,|w|(1.-w.state.upkeep)*w.state.years as f32/98.);
@@ -229,7 +276,10 @@ impl Build<'_> {
         let d = if through {0.84} else if o.door == Door::Open {0.76} else {0.52};
         // Allow for the skew of the two returns at an unfitted mouth.
         let throat = if o.door == Door::Open {w+0.055} else {w};
-        self.out.add(f.block([0., h*0.5, 0.], [throat, h*0.5, d]).carve().layer(7).mat(CONC).seed(self.key));
+        let small_branch=o.door==Door::Open && p.spaces.iter().any(|s|o.pair.contains(&s.key) &&
+            s.usage=="Drift" && s.plan.axis.dot(o.normal).abs()<0.73);
+        let head=if small_branch {h-0.21}else{h};
+        self.out.add(f.block([0., head*0.5, 0.], [throat, head*0.5, d]).carve().layer(7).mat(CONC).seed(self.key));
         if o.door==Door::Open && (through || p.spaces.iter().filter(|s|o.pair.contains(&s.key)).all(|s|s.shape==Shape::Run)) {return}
         let metal = matches!(o.door, Door::Sealed|Door::Steel);
         let m = if metal {5} else if o.door==Door::Ordinary {WOOD} else {CONC};
@@ -240,8 +290,9 @@ impl Build<'_> {
                 self.bx(f, [side*w, h*0.5, -depth], [0.05, h*0.5, 0.018], IRON)
             }
         }
-        self.bx(f, [0., h+0.054, 0.], [w+0.14, 0.072, depth], m);
+        // No square head across the springing of a through arch.
         if o.door==Door::Open {return}
+        self.bx(f, [0., h+0.054, 0.], [w+0.14, 0.072, depth], m);
         self.bx(f, [0., 0.017, 0.], [w, 0.024, depth], IRON);
         // A leaf needs a full swing clear of the through route.
         let room = p.spaces.iter().find(|s|s.key==o.pair[1]);
@@ -266,6 +317,20 @@ impl Build<'_> {
             f.on(0., 0., 0., PI)
         } else {f};
         // Keep the inside return clear for a cross door beside the entry.
+        // Hinges are on the left return, opening into the reserved aisle.
+        // Keys precede the material and damage hashes. No static leaf is
+        // left in the field at either limit of the swing.
+        if swing && w>=0.61 && w<1.0 && h>=2. && room.is_some_and(|s|s.plan.half.y>w as f64+0.4)
+            && !p.openings.iter().any(|r| r.pair.contains(&o.pair[1]) && r.at!=o.at && (r.at-o.at).length()<2.15) {
+            let pivot=f.at(-w+0.058,0.046,depth+0.052);
+            let axis=f.q*Vec3::Z;
+            let key=((self.key as u64)<<32) | hash(&[self.key,117]) as u64;
+            self.out.things.push(crate::moving::Hinge{key,pivot,yaw:axis.x.atan2(axis.z),width:2.*w-0.107,height:h-0.061,metal});
+            for y in [0.34,h-0.31] {
+                self.bar(f,[-w+0.058,y-0.117,depth+0.052],[-w+0.058,y+0.117,depth+0.052],0.036,IRON);
+            }
+            return
+        }
         let mut k = if self.r.chance(0.5) {1.} else {-1.};
         if swing {
             for other in p.openings.iter().filter(|r|r.pair.contains(&o.pair[1]) && r.door!=Door::Bricked) {

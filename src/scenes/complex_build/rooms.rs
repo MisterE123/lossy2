@@ -52,14 +52,68 @@ impl Build<'_> {
         let feeder = if self.key & 256 == 0 {1.} else {-1.};
         let side = bay.doors.iter().filter(|(d,_)| d.x.abs()>w-0.28)
             .min_by(|a,b|a.0.z.total_cmp(&b.0.z)).map_or(feeder,|(d,_)|-d.x.signum());
-        let loss = (wear*0.88 + 0.37*water).clamp(0.07, 0.92);
+        use crate::scenes::complex_map::Exit;
+        let story=s.story;
+        let loss = (wear*0.52 + 0.27*water+story.map_or(0.12,|q|{
+            q.years as f32*0.0014+match q.exit{Exit::Orderly=>0.19,Exit::Abandoned=>0.07,Exit::InUse=>-0.2,Exit::Salvaged=>0.61}
+        })).clamp(0.03,0.96);
+        let power=p.work.is_some_and(|a|a.state.power);
+        let mut people=story.map_or(12,|t|t.crew.max(1)) as i32;
         let use_ = s.usage;
         let mut fitted = false;
         if water>0.26 && !matches!(use_,"Water"|"Reservoir"|"Flood basin") {
             let r = (0.38+water*0.57).min(w*0.46);
-            self.puddle(f.on(-side*(w-r-0.08),0.,l-r,0.29*side),r);
+            self.puddle(f.on(-side*(w-r-0.08),0.,l-r,0.29*side),r,h);
+        }
+        if let Some(t)=story {
+            let (z,run)=bay.side(side,1.12);
+            if run>1.39 && self.station(f.on(side*(w-0.039),0.,z,-side*FRAC_PI_2),run*0.5-0.09,h,t,power,loss) {
+                self.item(t.last);
+                if matches!(t.last,"Exchange"|"Command"|"Relay"|"Radio"|"Weather"|"Telephone"|"Lamp room"|"Chapel"|"Records"){
+                    let (z,other)=bay.side(-side,0.63);
+                    if other>1.64 {
+                        let q=f.on(-side*(w-0.39),0.,z,side*FRAC_PI_2);
+                        if t.last=="Chapel" || t.last=="Lamp room" {
+                            let length=(other*0.44).min(1.5);
+                            self.bx(q,[0.,0.433,0.],[length,0.036,0.192],WOOD);
+                            for k in [-1.,1.] {self.bx(q,[k*(length-0.151),0.21,0.],[0.049,0.219,0.18],WOOD)}
+                        }else if t.exit==Exit::Abandoned || t.last=="Records" {
+                            self.shelving(q,(other-0.12).min(2.7),0.58,loss,false);
+                        }else{
+                            self.board(q.on(0.,0.,-0.31,0.),(other*0.4).min(1.48),false,loss);
+                        }
+                    }
+                }
+                return
+            }
         }
         let room_end = f.on(0., 0., l, PI);
+        if use_=="Pump recess" {
+            // The bottom round is level. Both descending grades feed
+            // this trapped gully and the transverse covered culvert.
+            let pit=f.on(0.,0.,1.4,0.);
+            let fed=p.arrivals(s).iter().any(|arm|p.spaces.iter().any(|source|
+                source.key==arm.neighbour && source.fittings.iter().any(|t|t.kind=="Traction feeder")));
+            let mut takeoff=f.on(0.,-0.061,-0.86,0.);
+            takeoff.q*=Quat::from_rotation_x(0.009);
+            self.ditch(takeoff,2.35,true);
+            self.collector(pit,h,fed);
+            self.motor(f.on(-1.68,0.,0.34,0.),0.64,2.46,h,loss,fed);
+            self.bar(f,[-1.68,0.49,1.54],[0.,0.49,1.91],0.083,5);
+            self.board(f.on(w-0.08,0.,0.23,-FRAC_PI_2),0.92,fed,loss);
+            self.item("lift pump");
+            return
+        }
+        if use_=="Passing place" {
+            self.bench(f.on(0.,0.,l-0.58,PI),3.7,loss);
+            for x in [-3.6,3.6] {self.case(f.on(x,0.,0.,0.),0.51,0.69,0.63)}
+            return
+        }
+        if use_=="Side heading" {
+            self.bx(room_end,[0.,1.17,0.39],[w,1.21,0.171],WOOD);
+            for k in [-1.,1.]{self.bar(room_end,[k*w,0.,0.88],[0.,1.96,0.54],0.075,WOOD)}
+            return
+        }
         match use_ {
             "Bunks"|"Barracks"|"Rest"|"Ward"|"Infirmary"|"First aid"|"Aid"|"Shelter" => {
                 let ward = matches!(use_, "Ward"|"Infirmary"|"First aid"|"Aid");
@@ -93,7 +147,7 @@ impl Build<'_> {
                         }
                         continue
                     }
-                    let count = ((run-0.09)/(length+0.10)).floor() as i32;
+                    let count = (((run-0.09)/(length+0.10)).floor() as i32).min(people.max(0));
                     for i in 0..count {
                         let spare = run - (length+0.10)*count as f32;
                         // A return row backs up to the transverse bed.
@@ -102,13 +156,33 @@ impl Build<'_> {
                         let bed = f.on(k*(w-width*0.5-0.085), 0., at, if k>0. {PI} else {0.});
                         // The more accessible row was stripped first.
                         let exposed = k!=side && i==0;
-                        let second = !ward && h>2.54 && (!exposed || loss<0.29);
+                        if people<=0 {break}
+                        let second = !ward && people>1 && h>2.54 && (!exposed || loss<0.29);
+                        people-=if second {2}else{1};
                         self.item("cot"); self.cot(bed, width, length, second, loss, builder);
+                        if ward && self.r.chance(0.65) {
+                            let pole=bed.on(-0.31,0.,0.78,0.);
+                            self.bar(pole,[0.,0.,0.],[0.,1.84,0.],0.014,ZINC);
+                            self.bar(pole,[-0.12,1.82,0.],[0.12,1.82,0.],0.01,5);
+                            self.bar(pole,[0.089,1.57,0.],[0.089,1.76,0.],0.042,16);
+                        }
                         fitted = true;
                     }
                 }
                 if !fitted && bay.clear(0., l-0.58, length*0.5, width*0.5) {
                     self.item("cot"); self.cot(f.on(0., 0., l-0.58, FRAC_PI_2), width, length, !ward, loss, builder);
+                } else if !fitted {
+                    // A later cross passage may have taken the last bed
+                    // out of use. Fold its frame up against the blind wall.
+                    self.item("folded cot");
+                    let z=l-0.122;
+                    let len=length.min(w*1.6);
+                    for k in [-1.,1.] {
+                        self.bar(f,[k*len*0.5,0.26,z],[k*len*0.5,1.19,z],0.024,5);
+                        self.bx(f,[k*len*0.5,1.12,z+0.03],[0.053,0.071,0.11],IRON);
+                    }
+                    for y in [0.29,1.09] {self.bar(f,[-len*0.5,y,z],[len*0.5,y,z],0.021,5)}
+                    for j in -4..=4 {self.bx(f,[j as f32*len*0.108,0.69,z],[0.039,0.39,0.016],WOOD)}
                 } else if fitted && !turn && w>1.92 && bay.clear(0.,l-0.224,w-1.12,0.193) {
                     self.item("kit shelf");
                     // Kit shelf and a run of pegs between the heads of the beds.
@@ -134,7 +208,7 @@ impl Build<'_> {
                 let (mid, run) = bay.side(side, 1.85);
                 let lengthwise = l>w*1.16 && w>1.97 && run>3.3;
                 if lengthwise {
-                    let count = if run>5.3 {2} else {1};
+                    let count = if run>5.3 && people>5 {2} else {1};
                     let span = ((run-0.65)/count as f32).min(2.91);
                     for i in 0..count {
                         let z = mid+run*0.5-0.39-(i as f32+0.5)*span;
@@ -217,6 +291,15 @@ impl Build<'_> {
                         self.item("sink"); self.sink(a, (run*0.42).min(0.86));
                         fitted=true;
                     } else if use_=="Kitchen" {self.item("stove"); self.stove(a, h)}
+                    else if use_=="Wash" {
+                        self.item("boot brush");
+                        self.bx(a,[0.,0.071,0.],[0.54,0.07,0.3],5);
+                        for j in -6..=6 {self.bx(a,[j as f32*0.069,0.163,0.],[0.022,0.044,0.197],8)}
+                        self.bar(a,[-0.49,0.12,0.],[-0.49,1.08,0.],0.022,GRIP);
+                        self.bar(a,[-0.49,1.08,0.],[0.48,1.08,0.],0.022,GRIP);
+                        self.bar(a,[0.48,0.12,0.],[0.48,1.08,0.],0.022,GRIP);
+                        self.ditch(a.on(0.,0.,0.36,FRAC_PI_2),0.58,true);
+                    }
                     else {self.item("shelving"); self.shelving(a, (run-0.11).min(2.6), 0.55, loss, false)}
                 }
                 if !fitted {self.item("sink"); self.sink(room_end.on(0.,0.,0.45,0.), w.min(0.84))}
@@ -225,9 +308,17 @@ impl Build<'_> {
                 self.item("cistern"); self.cistern(f, w, l, h, water, side, &bay.doors);
             }
             "Engines"|"Pumps"|"Pump"|"Fuel"|"Cooling"|"Filter"|"Water gallery" => {
+                if matches!(use_,"Pumps"|"Water gallery") {
+                    let (z,run)=bay.side(-side,1.59);
+                    if run>1.91 && w>1.69 {
+                        self.collector(f.on(-side*(w-0.79),0.,z,0.),h,power);
+                        self.item("pump well");
+                    }
+                }
                 let tank = matches!(use_, "Fuel"|"Cooling"|"Filter");
                 let original = (w*0.31).min(self.r.range(0.51, 0.77));
                 for k in [side,-side] {
+                    if k != side && matches!(use_,"Pumps"|"Water gallery") && w>1.69 {continue}
                     // Later auxiliaries were smaller and set back for access.
                     let reserve = fitted && use_=="Engines";
                     let radius = if reserve {original*self.r.range(0.63,0.84)} else {original};
@@ -251,7 +342,7 @@ impl Build<'_> {
                     self.item("vessel"); self.vessel(f.on(0.,0.,l-radius-0.17,0.),radius,h,true);
                 }
             }
-            "Guard"|"Post"|"Command"|"Sentry"|"Orderly"|"Dispatch"|"Radio"|"Telephone"|
+            "Guard"|"Observation"|"Post"|"Command"|"Sentry"|"Orderly"|"Dispatch"|"Radio"|"Telephone"|
             "Exchange"|"Signals"|"Relay"|"Switch room"|"Battery"|"Receiving" => {
                 let width = (w-0.61).min(1.58);
                 if bay.clear(0., l-0.43, width, 0.39) {
@@ -263,7 +354,15 @@ impl Build<'_> {
                 for k in [side, -side] {
                     let (z, run) = bay.side(k, 0.74);
                     if run<0.96 {continue}
-                    if matches!(use_, "Cable"|"Cables") || k<0. && use_=="Spares" {
+                    if matches!(use_,"Magazine"|"Shells"|"Fuse store") && run>1.54 {
+                        let n=(run/1.06).floor() as i32;
+                        for i in 0..n {
+                            let q=f.on(k*(w-0.47),0.,z+(i as f32-(n-1) as f32*0.5)*1.06,0.);
+                            self.case(q,0.357,0.435,0.41);
+                            if self.r.chance(1.-loss) {self.case(q.on(0.,0.431,0.,0.),0.357,0.435,0.41)}
+                        }
+                        self.item("ammunition cases");
+                    }else if matches!(use_, "Cable"|"Cables") || k<0. && use_=="Spares" {
                         self.item("drum"); self.drum(f.on(k*(w-0.58), 0., z, FRAC_PI_2), run.min(1.6)*0.36);
                     } else {
                         let depth = self.r.range(0.4, 0.67);
