@@ -42,7 +42,7 @@ impl Hinge {
         crate::doors::leaf(self.style,self.width,self.height).into_iter().enumerate().map(move |(i,p)|{
             let roll=((s*p.roll*1000.).round() as i32+4000) as u32;
             Alive{pos:self.pivot,kind:LEAF,size:vec3(3.3,p.c.z+z,3.3),count:6,color:p.h,
-                seed:p.mat | (self.paint as u32)<<4 | roll<<8 | ((self.key as u32).wrapping_add(i as u32*7919)&0xfff)<<20,
+                seed:p.mat | (self.paint as u32)<<4 | roll<<8 | ((self.key as u32).wrapping_add(i as u32*7919)&0x7ff)<<21,
                 par:vec4(a,s*p.c.x,p.c.y,1000.)}
         })
     }
