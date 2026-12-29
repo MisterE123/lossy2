@@ -1,5 +1,12 @@
 # What is new
 
+## BP
+- The Complex is far larger: districts about 300 m wide with up to eleven levels, joined by freight tunnels over
+  kilometres. Hallways and rails lead somewhere: to halls, stations, shafts and stairs up to the desert.
+- Its rooms, walls and floors are new.
+- The falling screen waits until the open land can be drawn; The Salt Road could begin black before.
+- Rough: small rooms resemble each other, doors are plain, and the way from the works out into the desert.
+
 ## BO
 
 Water comes to rest, and runs on every storey.
