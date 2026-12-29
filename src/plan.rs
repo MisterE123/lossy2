@@ -67,12 +67,29 @@ impl Prim {
     /// free parameter handed to the material function (wear, paint number, age): 0..1 each
     pub fn tag(mut self, y: f32, z: f32) -> Self { self.par.y = if self.kind == Kind::Cone as u32 || self.kind == Kind::Torus as u32 || self.kind == Kind::Vault as u32 || self.kind == Kind::Stairs as u32 || self.kind == Kind::Cast as u32 { self.par.y } else { y }; self.par.w = z; self }
 
+    /// Limits of the loose pile in its own frame. The radial coordinate is
+    /// measured in metres along the shorter axis. See heapD in prim.wgsl.
+    pub fn heap_limits(&self) -> (f32, f32) {
+        let high = self.size.y - self.par.x;
+        let pad = (0.8 + 0.32 * self.round * high) / 0.7;
+        (1.6 * self.size.x.min(self.size.z) + pad, self.par.x + 1.2 * high - 1.4 * self.par.z + pad)
+    }
+    fn is_heap(&self) -> bool { self.kind == Kind::Ellipsoid as u32 && self.par.z < 0.0 && self.par.z >= -9.0 }
+
     /// world bounds, with room for blending
     pub fn fit(mut self) -> Self {
         let m = self.blend + 0.02;
         if self.kind == Kind::Bezier as u32 { let (a, b, c) = (self.pos, vec3(self.rot.x, self.rot.y, self.rot.z), self.size); let r = self.rot.w.max(self.round) + (self.par.z * 2.4).max(-self.par.z * 1.4); let q = if self.par.x > 0.0 { self.par.x } else { 1.0 }; let m = (self.blend / q.min(1.0)).min(self.blend + 1.3) + 0.02; let e = vec3(r + m, r * q.max(1.0) + m * q.max(1.0), r + m); self.lo = a.min(b).min(c) - e; self.hi = a.max(b).max(c) + e; return self; } // a flattened solid's distance is given short, so its melting reaches further
         let (c, h, q, m) = self.own(m); let k = Mat3::from_quat(q);
-        let e = vec3(k.x_axis.x.abs() * h.x + k.y_axis.x.abs() * h.y + k.z_axis.x.abs() * h.z, k.x_axis.y.abs() * h.x + k.y_axis.y.abs() * h.y + k.z_axis.y.abs() * h.z, k.x_axis.z.abs() * h.x + k.y_axis.z.abs() * h.y + k.z_axis.z.abs() * h.z);
+        // A pile has an elliptical footprint. Project its two radii together
+        // so a rotated pile does not include the empty corners of its box.
+        let e = if self.is_heap() {
+            let x = k.x_axis * h.x;
+            let z = k.z_axis * h.z;
+            (x * x + z * z).map(f32::sqrt) + k.y_axis.abs() * h.y
+        } else {
+            k.x_axis.abs() * h.x + k.y_axis.abs() * h.y + k.z_axis.abs() * h.z
+        };
         let w = self.pos + q * c; self.lo = w - e - m; self.hi = w + e + m; self
     }
     /// the box that turns with it: its middle and half sizes in its own frame, the way it is turned, and the room for blending round it
@@ -83,7 +100,17 @@ impl Prim {
         /* a bent sheet of ice, with its lumps */ if self.kind == Kind::Block as u32 && self.par.z < 0.0 { h += vec3(1.0, 1.0, 1.0) * -self.par.z * 0.6 + Vec3::Y * self.par.w.abs() * 1.35; }
         if self.kind == Kind::Box as u32 && self.par.z < 0.0 { h += vec3(0.02, 0.014, 0.022); }
         if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }
-        if self.kind == Kind::Ellipsoid as u32 && self.par.z < 0.0 { let up = if self.par.z < -9.0 { (-self.par.z - 10.0) * 0.85 } else { -self.par.z * 1.4 + 0.5 * self.round * (h.y - self.par.x) }; h = vec3(h.x * 1.6, h.y * 1.15 + up, h.z * 1.6); }
+        if self.is_heap() {
+            let (radius, top) = self.heap_limits();
+            let bottom = -(h.y - self.par.x).min(0.6);
+            let scale = (radius + m) / h.x.min(h.z);
+            c.y = 0.5 * (top + bottom);
+            h = vec3(h.x * scale, 0.5 * (top - bottom) + m, h.z * scale);
+            return (c, h, q, 0.0);
+        }
+        if self.kind == Kind::Ellipsoid as u32 && self.par.z < -9.0 {
+            h = vec3(h.x * 1.6, h.y * 1.15 + (-self.par.z - 10.0) * 0.85, h.z * 1.6);
+        }
         if self.kind == Kind::Cylinder as u32 { h += vec3(1.0, 0.0, 1.0) * self.par.z * 2.4; }
         if self.kind == Kind::Vault as u32 { c = vec3(0.0, self.size.y * 0.5, 0.0); h = vec3(self.size.x, self.size.y * 0.5, self.size.z); }
         if self.kind == Kind::Stairs as u32 { c = vec3(0.0, self.size.y * 0.5, self.size.z * 0.5); h = vec3(self.size.x, self.size.y * 0.5 + 0.6, self.size.z * 0.5 + 0.4); }
