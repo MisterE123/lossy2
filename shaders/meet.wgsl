@@ -87,6 +87,19 @@ fn daylight(p:vec3f,n:vec3f,albedo:vec3f)->vec3f {
     }
     return lit;
 }
+// From under the ground the land and the sky are seen through an opening or
+// not at all, however the plain heights of the land lie.
+fn through(d:vec3f)->bool {
+    if mt.info.w<0.5 {return true;}
+    for(var j=0u;j<u32(mt.info.x);j++) {
+        let lip=mt.lips[j];
+        let t=(lip.y-mt.eye.y)/d.y;
+        if t<=0. {continue;}
+        let q=mt.eye.xyz+d*t-lip.xyz;
+        if abs(q.x)<lip.w+0.3 && q.z<0.6 && q.z> -mt.dims[j].x-0.3 {return true;}
+    }
+    return false;
+}
 @fragment fn fs(@builtin(position) pix:vec4f)->@location(0) vec4f {
     let at=vec2i(pix.xy);
     let uv=pix.xy/mt.info.yz*2.-1.;
@@ -99,7 +112,7 @@ fn daylight(p:vec3f,n:vec3f,albedo:vec3f)->vec3f {
     if depth>0. {land=0.035/(depth*max(1e-4,dot(d,mt.forward.xyz)));}
     // the land seen from beneath is the ground itself: nothing to show
     let under=depth>0. && dot(textureLoad(land_normal,at,0).xyz,d)>0.02;
-    if !under && (land<far-0.02 || none) {
+    if !under && (land<far-0.02 || none) && through(d) {
         return vec4f(textureLoad(land_light,at,0).rgb,min(land,60000.));
     }
     if none {return near;}

@@ -98,7 +98,22 @@ pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan:
         let h=(hi-lo)*0.5+0.02;
         sky.push(Prim::cuboid(vec3(c.x,floor+30.,c.y),Quat::IDENTITY,vec3(h.x,30.,h.y),0.004).mat(1).carve().fit());
     }}
+    // A large room that stands higher than the land is a building there: its
+    // walls and roof stand in the air, and the room is cut into them after.
+    let mut stands=vec![];
+    for p in out.prims.iter().filter(|p|p.op==crate::plan::Op::Carve as u32) {
+        let (lo,hi)=(p.lo,p.hi);
+        if hi.x-lo.x<3. || hi.z-lo.z<3. {continue;}
+        let c=(lo+hi)*0.5;
+        let ground=land.floor(glam::dvec2(c.x as f64,c.z as f64)) as f32;
+        if hi.y<ground+0.25 || lo.y>ground {continue;}
+        if works.iter().any(|w|{let l=w.lip.as_vec3(); (c.x-l.x).abs()<w.half_width+1. && c.z<l.z && c.z>l.z-w.run-w.length}) {continue;}
+        let bottom=ground-1.;
+        let half=vec3((hi.x-lo.x)*0.5+0.35,(hi.y+0.35-bottom)*0.5,(hi.z-lo.z)*0.5+0.35);
+        stands.push(Prim::cuboid(vec3(c.x,bottom+half.y,c.z),Quat::IDENTITY,half,0.02).mat(1).fit());
+    }
     // First of all: what is built afterwards stands in this air.
+    sky.append(&mut stands);
     out.prims.splice(0..0,sky);
 }
 fn box_sd(q:Vec3,h:Vec3)->f32 {

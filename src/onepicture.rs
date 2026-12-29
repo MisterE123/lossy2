@@ -52,7 +52,8 @@ impl Meet {
             data[18+n]=Vec4::new(w.run,w.drop,w.length,0.);
             n+=1;
         }
-        data[9]=Vec4::new(n as f32,size.0 as f32,size.1 as f32,0.);
+        let under=(cam.eye.y as f64)<land.land.floor(glam::dvec2(cam.eye.x as f64,cam.eye.z as f64))-0.2;
+        data[9]=Vec4::new(n as f32,size.0 as f32,size.1 as f32,under as u32 as f32);
         g.queue.write_buffer(&self.numbers,0,bytemuck::cast_slice(&data));
         use wgpu::BindingResource::{TextureView as V,Sampler};
         let entries=[self.numbers.as_entire_binding(),V(light),V(near[0]),V(near[1]),V(near[2]),V(light_land),V(normal),V(depth),V(maps),Sampler(&self.compare)]
