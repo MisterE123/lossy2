@@ -295,7 +295,7 @@ fn push(s: &Sea) -> f64 { let mut p = 0.0; for j in 0..s.nz { for i in 0..s.nx {
 #[test] fn every_drop_lands_once() { use crate::plan::*; for (period, phase, h, dt) in [(1.6f32, 0.0f32, 4.905f32, 0.02f32), (2.0, 0.37, 3.0, 1.0 / 60.0), (7.3, 0.9, 11.0, 0.1), (0.7, 0.5, 1.2, 1.0 / 144.0)] { let d = Drip { tip: glam::Vec3::Y * h, floor: glam::Vec3::NEG_Y, bare: Lands::Rock, land: glam::Vec3::ZERO, on: Lands::Deep, depth: 1.0, period, phase, size: 1.0, seed: 0 }; for from in [0.0f32, 3000.0] { let (mut t, mut last, mut n) = (from, f32::MIN, 0); while t < from + 300.0 { let was = t; t += dt; let l = d.next_landing(was); assert!(l > was); if l <= t { assert!(l - last > period * 0.9, "{l} {last}"); last = l; n += 1; } } let want = (t - from) / period; assert!((n as f32 - want).abs() <= 1.01, "{n} drops, {want} expected"); } } assert!({ let d = Drip { tip: glam::Vec3::Y * 4.905, floor: glam::Vec3::NEG_Y, bare: Lands::Rock, land: glam::Vec3::ZERO, on: Lands::Deep, depth: 1.0, period: 1.6, phase: 0.0, size: 1.0, seed: 0 }; d.next_landing(2.6) > 2.6 }); }
 /// what the plan says about the current arrives in the water: the shader's own way of finding the water over a place and what it says there (ALIKE=1)
 #[test] fn the_current_arrives() {
-    if std::env::var("ALIKE").is_err() { return; } use crate::plan::*; use glam::*; let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let probe = "\n@compute @workgroup_size(8, 8) fn probe(@builtin(global_invocation_id) g: vec3u) { let c = flowCellOf(g); let r = restAt((vec2f(c) + 0.5) * WD); wsa[wvAt(c)] = vec4f(r, 0.0, 0.0); wsa[wvAt(c) + DRIFT] = driftAt(); }\n"; let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true) + probe; let p = g.compute(&src, "probe").unwrap(); let st = wgpu::BufferUsages::STORAGE;
+    if std::env::var("ALIKE").is_err() { return; } use crate::plan::*; use glam::*; let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; let own = crate::scenes::get("forms").unwrap().source(); let probe = "\n@compute @workgroup_size(8, 8) fn probe(@builtin(global_invocation_id) g: vec3u) { let c = flowCellOf(g); let r = courseRest(0,(vec2f(c) + 0.5) * WD); wsa[wvAt(c)] = vec4f(r, 0.0, 0.0); wsa[wvAt(c) + DRIFT] = driftAt(); }\n"; let src = crate::gpu::compose("flow", &own, &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], true) + probe; let p = g.compute(&src, "probe").unwrap(); let st = wgpu::BufferUsages::STORAGE;
     /* twelve cells of 25 cm along x and z: water in the middle under open air (x 4 to 7) and under rock (x 8, 9), round it only a height, at the edge nothing */ let e = 12usize; let mut cells = vec![0u32; e * e]; let mut go = vec![0u32; e * e]; for z in 1..11 { for x in 1..11 { let wet = (4..10).contains(&x) && (3..9).contains(&z); cells[x + e * z] = wet_cell(0.0, 0.5, x < 8, 0.0, wet); if wet { go[x + e * z] = current(vec2(1.0, -0.5), 0.0); } } } cells.extend(go);
     let w = Water { lo: vec3(2.0, -1.0, 3.0), level: 0.5, hi: vec3(5.0, 0.5, 6.0), murk: 0.1, tint: Vec3::ONE, flow: 0.0, mask: [1, e as u32, e as u32, 0] }; let mut u: super::Wu = bytemuck::Zeroable::zeroed(); u.org = [0, 0, 0, 1]; u.at = [0.5, DT, 0.0, 1.0]; let fld: [[u32; 4]; 5] = [[0; 4], [0; 4], [0, 0, 1, 0], [0; 4], [0; 4]]; let n = (N * N) as usize; let a = g.zeros(n as u64 * 64, st);
     let (f, idx, ws, ub) = (g.buf(&fld, wgpu::BufferUsages::UNIFORM), g.buf(&cells, st), g.buf(&[w], st), g.buf(&[u], wgpu::BufferUsages::UNIFORM)); let b0 = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(0), entries: &[(0, &f), (3, &idx), (5, &ws)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) }); let b1 = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &p.get_bind_group_layout(1), entries: &[(0, &ub), (1, &a)].map(|(i, b)| wgpu::BindGroupEntry { binding: i, resource: b.as_entire_binding() }) });
@@ -317,18 +317,41 @@ fn push(s: &Sea) -> f64 { let mut p = 0.0; for j in 0..s.nz { for i in 0..s.nx {
 /// a shore that murky water keeps running up on and seeping into: the film on it is never murkier than the water it came from
 #[test] fn no_mud_piles_up_on_the_shore() { let mut s = Sea::new(60, 8, |i, _| (if i < 40 { -0.3 } else { -0.3 + (i - 40) as f32 * D * 0.4 }, 0.0)); for c in &mut s.a { c.m[0] = c.h * 2.0; } let mut most = 0.0f32; for k in 0..7200 { for j in 0..8 { for i in 0..10 { let c = s.at(i, j).unwrap(); s.a[c].u = 0.35 * (k as f32 * DT * 3.0).sin(); } } s.step(); if k % 120 == 0 { most = most.max(s.a.iter().filter(|c| c.h > 0.003).map(|c| c.m[0] / c.h).fold(0.0, f32::max)); } } println!("murky water (2 per m) laps at a shore for a minute: the film at most {most:.2} per m"); assert!(most < 2.3); }
 /// the real thing in a cave made for it: solids, the plan of its waters, and `Flow` as the game runs it (ALIKE=1)
-struct Cave { g: crate::gpu::Gpu, f: super::Flow, field: wgpu::BindGroup, w: Vec<crate::plan::Water>, wb: wgpu::Buffer, time: f32, feet: glam::Vec3 }
+struct Cave { plan: crate::plan::Plan, g: crate::gpu::Gpu, f: super::Flow, field: wgpu::BindGroup, w: Vec<crate::plan::Water>, wb: wgpu::Buffer, time: f32, feet: glam::Vec3 }
 impl Cave {
-    fn new(prims: Vec<crate::plan::Prim>, mut w: Vec<crate::plan::Water>, cells: &[Vec<u32>]) -> Option<Cave> {
-        if std::env::var("ALIKE").is_err() { return None; } use crate::plan::*; use glam::*; let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; /* a scene without broad shapes of its own, and mud on every floor */ let own = crate::scenes::get("dark").unwrap().source(); let of = "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 0u; }"; assert!(own.contains(of)); let src = crate::gpu::compose("flow", &own.replace(of, "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 1u; }"), &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], false);
+    fn new(prims: Vec<crate::plan::Prim>, w: Vec<crate::plan::Water>, cells: &[Vec<u32>]) -> Option<Cave> {
+        Self::with_ground(prims,w,cells,None)
+    }
+    fn with_ground(prims: Vec<crate::plan::Prim>, mut w: Vec<crate::plan::Water>, cells: &[Vec<u32>], ground: Option<&str>) -> Option<Cave> {
+        if std::env::var("ALIKE").is_err() { return None; } use crate::plan::*; use glam::*; let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; /* a scene without broad shapes of its own, and mud on every floor */ let own = crate::scenes::get("pools").unwrap().source(); let of = "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 0u; }"; assert!(own.contains(of)); let src = crate::gpu::compose("flow", &own.replace(of, "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 1u; }"), &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], false);
+        let src = match ground {
+            None => src,
+            Some(field) => src.replace("fn map(p: vec3f) -> Hit {", &format!("{field}\nfn fullScene(p: vec3f) -> Hit {{")),
+        };
         let mut p = Plan { prims, ..Default::default() }; let a = Aabb { lo: vec3(-18.0, -4.0, -18.0), hi: vec3(18.0, 10.0, 18.0) }; p.finish(&a); let grid = crate::grid::Grid::build(&p.prims, &a); let mut idx = grid.idx.clone(); for (w, c) in w.iter_mut().zip(cells) { w.mask[0] = idx.len() as u32 + 1; idx.extend(c); }
         let fld: [[u32; 4]; 5] = [[grid.org[0] as u32, grid.org[1] as u32, grid.org[2] as u32, 0], [grid.dim[0], grid.dim[1], grid.dim[2], 1], [p.prims.len() as u32, 0, w.len() as u32, 0], [0; 4], [0; 4]]; let st = wgpu::BufferUsages::STORAGE; let bufs = [(0u32, g.buf(&fld, wgpu::BufferUsages::UNIFORM)), (1, g.buf(&p.prims, st)), (2, g.buf(&grid.cells, st)), (3, g.buf(&idx, st)), (5, g.buf(&w, st | wgpu::BufferUsages::COPY_DST))];
         let en: Vec<_> = bufs.iter().map(|b| wgpu::BindGroupLayoutEntry { binding: b.0, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: if b.0 == 0 { wgpu::BufferBindingType::Uniform } else { wgpu::BufferBindingType::Storage { read_only: true } }, has_dynamic_offset: false, min_binding_size: None }, count: None }).collect(); let l = g.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &en }); let field = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &l, entries: &bufs.iter().map(|b| wgpu::BindGroupEntry { binding: b.0, resource: b.1.as_entire_binding() }).collect::<Vec<_>>() });
-        let m = g.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(src.into()) }); let f = super::Flow::new(&g, &m, &l, true); let wb = bufs.into_iter().last().unwrap().1; Some(Cave { g, f, field, w, wb, time: 10.0, feet: Vec3::ZERO }) }
+        let m = g.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(src.into()) }); let f = super::Flow::new(&g, &m, &l, true); let wb = bufs.into_iter().last().unwrap().1; p.marks = idx;
+        p.waters = w.clone();
+        Some(Cave { plan: p, g, f, field, w, wb, time: 10.0, feet: Vec3::ZERO }) }
     /// one picture: the walker goes at `v` if they go
-    fn go(&mut self, dt: f32, v: Option<glam::Vec3>, more: u32) { use glam::*; self.time += dt; if let Some(v) = v { self.feet += v * dt; } self.f.legs = super::Legs { feet: self.feet, vel: v.unwrap_or(Vec3::ZERO), wet: v.is_some() }; /* as Engine::begin does */ self.f.hear(); self.g.queue.write_buffer(&self.wb, 0, bytemuck::cast_slice(&self.w)); self.f.go(&self.g, None, &self.field, &crate::plan::Plan::default(), true, self.feet + Vec3::Y * 1.6, (Vec3::ZERO, 0.0, Vec3::X), None, dt, self.time, more); let _ = self.g.dev.poll(wgpu::PollType::wait_indefinitely()); }
+    fn go(&mut self, dt: f32, v: Option<glam::Vec3>, more: u32) { use glam::*; self.time += dt; if let Some(v) = v { self.feet += v * dt; } self.f.legs = super::Legs { feet: self.feet, vel: v.unwrap_or(Vec3::ZERO), wet: v.is_some() }; /* as Engine::begin does */ self.f.hear(); self.g.queue.write_buffer(&self.wb, 0, bytemuck::cast_slice(&self.w)); self.plan.waters.clone_from(&self.w); self.f.go(&self.g, None, &self.field, &self.plan, true, self.feet + Vec3::Y * 1.6, (Vec3::ZERO, 0.0, Vec3::X), None, dt, self.time, more); let _ = self.g.dev.poll(wgpu::PollType::wait_indefinitely()); }
     /// what lies in each cell of the square: x and z of its middle, its bed (ground, rest, key, kind), its water, its silt and depth
-    fn look(&self) -> Vec<([f32; 2], [f32; 4], [f32; 4], [f32; 4])> { let (a, b) = (self.g.read(&self.f.a), self.g.read(&self.f.bed)); let (a, b): (&[[f32; 4]], &[[f32; 4]]) = (bytemuck::cast_slice(&a), bytemuck::cast_slice(&b)); let o = self.f.lay.unwrap(); (0..N).flat_map(|j| (0..N).map(move |i| (i, j))).map(|(i, j)| { let (x, z) = (o.x + i, o.y + j); let k = ((x & (N - 1)) + N * (z & (N - 1))) as usize; ([(x as f32 + 0.5) * D, (z as f32 + 0.5) * D], b[k], a[k], a[k + (N * N) as usize]) }).collect() }
+    fn look(&self) -> Vec<([f32; 2], [f32; 4], [f32; 4], [f32; 4])> { let (a, b) = (self.g.read(&self.f.a), self.g.read(&self.f.bed)); let (a, b): (&[[f32; 4]], &[[f32; 4]]) = (bytemuck::cast_slice(&a), bytemuck::cast_slice(&b)); let n = (N*N) as usize;
+        let pages: &[super::pages::Page] = bytemuck::cast_slice(&b[n..]);
+        let mut out = Vec::new();
+        for (slot,page) in pages.iter().enumerate() {
+            if page.water<0 {continue;}
+            for local in 0..256 {
+                let k = 256*slot+local;
+                if b[k][3]<0.5 {continue;}
+                let x = page.origin[0]+(local%16) as i32;
+                let z = page.origin[1]+(local/16) as i32;
+                out.push(([(x as f32+0.5)*D,(z as f32+0.5)*D],b[k],a[k],a[k+n]));
+            }
+        }
+        out
+    }
 }
 /// a sheet of water over x -16 to 16 and z -4 to 4 whose cells `f` knows by their middle: how deep, whether one sees its surface
 fn sheet(level: f32, low: f32, f: impl Fn(f32, f32) -> Option<(f32, bool)>, go: glam::Vec2) -> (crate::plan::Water, Vec<u32>) { use crate::plan::*; use glam::*; let (nx, nz) = (128usize, 32usize); let mut c = vec![0u32; nx * nz]; let mut v = vec![0u32; nx * nz]; for z in 0..nz { for x in 0..nx { let q = f(-16.0 + (x as f32 + 0.5) * WET, -4.0 + (z as f32 + 0.5) * WET); c[x + nx * z] = match q { Some((d, o)) => wet_cell(0.0, d, o, 0.0, true), None => wet_cell(0.0, 0.0, false, 0.0, false) }; if q.is_some() { v[x + nx * z] = current(go, 0.0); } } } c.extend(v); (Water { lo: vec3(-16.0, low - 0.2, -4.0), level, hi: vec3(16.0, level + 0.02, 4.0), murk: 0.1, tint: Vec3::ONE, flow: 0.0, mask: [0, nx as u32, nz as u32, 0] }, c) }
@@ -340,11 +363,73 @@ fn hollow(lo: glam::Vec3, hi: glam::Vec3) -> crate::plan::Prim { crate::plan::Pr
     let see = |s: &Cave| s.look().into_iter().filter(|c| c.0[0].abs() < 7.95 && c.0[1].abs() < 0.77).collect::<Vec<_>>(); let v = see(&s); let bad = v.iter().filter(|c| c.1[0].abs() > 0.01).count(); let far = |shaft: bool| v.iter().filter(|c| (4.0..6.0).contains(&c.0[0]) == shaft).map(|c| c.3[2]).fold((9.0f32, 0.0f32), |a, d| (a.0.min(d), a.1.max(d))); let (deep, open) = (far(false), far(true)); let mean = v.iter().map(|c| c.2[1]).sum::<f32>() / v.len() as f32; let f = s.f.felt; println!("drowned passage{}: {} cells, {bad} without their ground, {:.3} to {:.3} m of water in it, in the shaft {:.3} to {:.3}, current {mean:.3} m/s (map -0.35), felt {f:?}", if flood { " in a flood" } else { "" }, v.len(), deep.0, deep.1, open.0, open.1);
     /* a metre up to the roof, though the level is two metres up */ assert!(bad == 0 && deep.0 > 0.97 && deep.1 < 1.03 && open.0 > 1.8 && open.1 < 2.2); assert!((mean + 0.35).abs() < 0.03, "{mean}"); let f = f.expect("nothing is felt there"); assert!((f.level - 2.0).abs() < 0.05 && (f.vel - go).length() < 0.05 && (f.deep - 2.0).abs() < 0.1); /* the walls of it are closed */ assert!(s.look().iter().filter(|c| c.0[1].abs() > 0.9).all(|c| c.3[2] == 0.0));
     let cloud = |s: &Cave| { let v = s.look(); let m: f32 = v.iter().map(|c| c.3[0]).sum(); (m * D * D, v.iter().map(|c| c.3[0] * c.0[0]).sum::<f32>() / m.max(1e-9)) }; s.feet = vec3(-0.5, 0.0, 0.0); for _ in 0..60 { s.go(1.0 / 60.0, Some(vec3(1.2, 0.0, 0.0)), 0); } let a = cloud(&s); for _ in 0..240 { s.go(1.0 / 60.0, None, 0); } let b = cloud(&s); println!("  walked against it for a second: mud {:.4} m2 at x {:.2}, four seconds later {:.4} at {:.2}", a.0, a.1, b.0, b.1); assert!(a.0 > 0.01 && b.0 > a.0 * 0.95 && b.0 <= a.0 * 1.001 && (b.1 - a.1 + 1.4).abs() < 0.35, "{a:?} {b:?}"); } }
-/// two storeys, a pool in each: who has stirred up the upper one and goes down finds the lower one clear and at rest, while the square goes over from one to the other too; and where the lower one is a drowned passage under the same level, its own ground. But a flood that rises in a pool leaves the mud in it
+/// A rising upper pool keeps its mud while the passage beneath stays clear.
 #[test] fn storeys_do_not_mix() { use glam::*; for drowned in [false, true] { let r = |x: f32, z: f32| x.abs() < 6.0 && z.abs() < 3.0; let rock = vec![hollow(vec3(-6.0, 0.0, -3.0), vec3(6.0, 2.0, 3.0)), hollow(vec3(-6.0, 3.0, -3.0), vec3(6.0, 5.5, 3.0))]; let low = if drowned { 3.4 } else { 0.4 }; let (a, b) = (sheet(3.4, 3.0, |x, z| r(x, z).then_some((0.4, true)), Vec2::ZERO), sheet(low, 0.0, |x, z| r(x, z).then_some((low, !drowned)), Vec2::ZERO));
-    let Some(mut s) = Cave::new(rock, vec![a.0, b.0], &[a.1, b.1]) else { return }; s.feet = vec3(-1.0, 3.0, 0.0); s.go(1.0 / 60.0, None, 1); for _ in 0..90 { s.go(1.0 / 60.0, Some(vec3(1.2, 0.0, 0.0)), 0); } let inside = |c: &&([f32; 2], [f32; 4], [f32; 4], [f32; 4])| c.0[0].abs() < 5.8 && c.0[1].abs() < 2.8; let v = s.look(); let mud = v.iter().map(|c| c.3[0]).sum::<f32>() * D * D; assert!(mud > 0.05 && v.iter().filter(inside).all(|c| (c.1[0] - 3.0).abs() < 0.01), "{mud}");
+    let Some(mut s) = Cave::new(rock, vec![a.0, b.0], &[a.1, b.1]) else { return }; s.feet = vec3(-1.0, 3.0, 0.0); s.go(1.0 / 60.0, None, 1); for _ in 0..90 { s.go(1.0 / 60.0, Some(vec3(1.2, 0.0, 0.0)), 0); } let inside = |c: &&([f32; 2], [f32; 4], [f32; 4], [f32; 4])| c.0[0].abs() < 5.8 && c.0[1].abs() < 2.8 && c.1[0] > 2.5; let v = s.look(); let mud = v.iter().map(|c| c.3[0]).sum::<f32>() * D * D; assert!(mud > 0.05 && v.iter().filter(inside).all(|c| (c.1[0] - 3.0).abs() < 0.01), "{mud}");
     /* the flood: 24 cm in four seconds, sixty times as fast as they come */ if !drowned { for _ in 0..240 { s.w[0].level += 0.001; s.w[0].hi.y += 0.001; s.go(1.0 / 60.0, None, 0); } let v = s.look(); let now = v.iter().map(|c| c.3[0]).sum::<f32>() * D * D; let d = v.iter().filter(inside).map(|c| c.3[2]).fold((9.0f32, 0.0f32), |a, d| (a.0.min(d), a.1.max(d))); println!("mud {mud:.4} m2 in the upper pool; it rises by 24 cm: {now:.4}, depth {:.3} to {:.3}", d.0, d.1); assert!(now > mud * 0.97 && now <= mud * 1.0001); assert!(d.0 > 0.42 && d.1 < 0.66); }
-    s.feet.y = 0.0; let (mut mixed, mut worst) = (0, (0.0f32, 0.0f32, 0.0f32)); for _ in 0..70 { s.go(1.0 / 60.0, None, 0); let v = s.look(); let lower: Vec<_> = v.iter().filter(inside).filter(|c| c.1[0] < 1.0).collect(); mixed += (!lower.is_empty() && lower.len() < v.iter().filter(inside).count()) as i32; for c in lower { worst = (worst.0.max(c.3[0] + c.3[1]), worst.1.max(c.2[1].hypot(c.2[2])), worst.2.max((c.3[2] - low.min(2.0)).abs())); } } let v = s.look(); let left = v.iter().filter(inside).filter(|c| (c.1[0]).abs() > 0.01).count(); println!("down to the lower {}: {mixed} pictures with both in the square; in the lower mud at most {:.6}, speed {:.6} m/s, depth off by {:.6} m; {left} cells still of the upper", if drowned { "drowned passage" } else { "pool" }, worst.0, worst.1, worst.2); assert!(mixed > 20 && left == 0 && worst.0 == 0.0); /* the ground is found to 3 mm */ assert!(worst.1 < 1e-3 && worst.2 < 0.006); } }
+    s.feet.y=0.0;
+    s.go(1.0/60.0,None,0);
+    let cells=s.look();
+    let lower:Vec<_>=cells.iter().filter(|c| c.0[0].abs()<5.8 && c.0[1].abs()<2.8 && c.1[0]<1.0).collect();
+    assert!(!lower.is_empty());
+    for c in lower {
+        assert!(c.3[0]+c.3[1]==0.0 && c.2[1].hypot(c.2[2])<1e-3);
+        assert!((c.3[2]-low.min(2.0)).abs()<0.006);
+    }
+    assert!(cells.iter().filter(inside).any(|c| c.3[0]>0.0));
+} }
+/// Both storeys at once, across x=z=0 (a four-page corner).
+/// The eye crosses a page boundary and back without moving the water.
+#[test]
+fn still_rims_and_two_storeys() {
+    use glam::*;
+    let room = |y| hollow(vec3(-3.0,y,-2.0),vec3(3.0,y+2.0,2.0));
+    let pool = |y| sheet(y+0.4,y,|x,z| (x.abs()<3.0 && z.abs()<2.0).then_some((0.4,true)),Vec2::ZERO);
+    let (a,b) = (pool(3.0),pool(0.0));
+    // Exact interior distance of the two rectangular rooms. Keep the
+    // production ground search, including walls, drying and slot reuse.
+    // Compiling the whole scene traversal here stalls the software driver.
+    let field = r#"fn map(p: vec3f) -> Hit {
+        var h: Hit;
+        let head = max(1.0-abs(p.y-1.0),1.0-abs(p.y-4.0));
+        h.d = min(head,min(3.0-abs(p.x),2.0-abs(p.z)));
+        return h;
+    }"#;
+    let Some(mut s) = Cave::with_ground(vec![room(0.0),room(3.0)],vec![a.0,b.0],&[a.1,b.1], Some(field)) else {return};
+    let mass = |s:&Cave| {
+        let mut litres = [0.0f64;2];
+        for (_,bed,_,m) in s.look() {
+            litres[(bed[1]>2.0) as usize] += m[2] as f64 * (D*D*1000.0) as f64;
+        }
+        litres
+    };
+    s.go(0.025,None,1);
+    let initial = mass(&s);
+    eprintln!("Initial litres {initial:?}");
+    for x in [1.4,9.0,0.0] {
+        s.feet.x = x;
+        s.go(0.025,None,0);
+        assert!(s.look().iter().all(|(_,_,a,m)| m[2]<0.001 || a[0].abs()+a[1].abs()+a[2].abs()<0.0001));
+    }
+    for (a,b) in initial.into_iter().zip(mass(&s)) {
+        assert!(a>8000.0 && (a-b).abs()<0.001*a,"{a} -> {b}");
+    }
+    for y in [0.4,3.4] {
+        s.f.drops.push((vec3(-0.04,y,-0.04),0.00001,4.0,s.time));
+    }
+    s.go(0.05,None,0);
+    let mut moving = [false;2];
+    for (p,bed,a,m) in s.look() {
+        if p[0]>0.0 && p[1]>0.0 && m[2]>0.1 && a[0].abs()>1e-7 {
+            moving[(bed[1]>2.0) as usize] = true;
+        }
+    }
+    eprintln!("Waves across the corner {moving:?}");
+    assert_eq!(moving,[true,true]);
+    for (a,b) in initial.into_iter().zip(mass(&s)) {
+        assert!((b-a-0.01).abs()<0.001,"{a} -> {b}");
+    }
+}
 /// Under rock mud is mixed into the water that stands between ground and roof, wherever its level would be in the open: a metre high under six metres of level. It goes with the current as fast as that, sinks as in a metre of water, and at the mouth of the passage into a pool none is lost
 #[test] fn mud_under_rock_fills_the_passage() {
     let mean = |s: &Sea| { let m: f32 = s.a.iter().map(|c| c.m[0]).sum(); (0..s.a.len()).map(|k| s.a[k].m[0] * (k as i32 % s.nx) as f32 * D).sum::<f32>() / m }; let tube = |pool: bool| { let mut s = Sea::new(200, 14, |_, j| (if j == 0 || j == 13 { 0.2 } else { -6.0 }, 0.0)); for (k, c) in s.a.iter_mut().enumerate() { let lid = !pool || k as i32 % 200 >= 80; if c.b < 0.0 { c.go = [-0.35, 0.0, lid as i32 as f32]; if lid { c.h = 1.0; } c.u = -0.35; } } s };

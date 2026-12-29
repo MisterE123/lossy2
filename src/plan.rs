@@ -146,7 +146,6 @@ impl Prim {
 pub struct Light { pub pos: Vec3, pub radius: f32, pub color: Vec3, pub kind: u32, pub dir: Vec3, pub cone: f32, pub reach: f32, pub flicker: f32, pub seed: u32, pub _p: u32 }
 impl Light {
     /// A spot under a sky disc. Its seed is otherwise unused (no flicker).
-    pub const CANOPY: u32 = 0x41435155;
     pub const SKY: u32 = 0x534b5900;
     /// First and one past last sky spot, in the actual uploaded order. Most plans
     /// have none. No material lookups through the lists of show-cave lamps then.
@@ -234,8 +233,6 @@ impl Water {
 /// a living or streaming thing made of `count` soft splats that scene_alive() places anew every frame, or (in `tufts`) of leaves placed by scene_leaf(). size = how far its splats may reach from pos (used to leave out what is not in view). For tufts par.w = distance to which all leaves are drawn
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct Alive { pub pos: Vec3, pub kind: u32, pub size: Vec3, pub count: u32, pub color: Vec3, pub seed: u32, pub par: Vec4 }
-/// For kind 2, glow stores the slab thickness in metres. The surrounding
-/// media are looked up in the water map at each face. Otherwise this is
 /// a flat sheet of glass: centre, two half axes at right angles; what lies behind it is seen through `murk` per metre of water coloured `tint`, which itself shines with `glow`; dirt 0..1
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct Pane { pub c: Vec3, pub murk: f32, pub x: Vec3, pub dirt: f32, pub y: Vec3, pub glow: f32, pub tint: Vec3, pub kind: f32 }
@@ -280,40 +277,7 @@ impl Drip {
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
 pub const SIGHTS: usize = 2000;
-/// A leak into a bund with a float-operated return. Addresses are offsets
-/// into marks, which survive culling even if only one end is in the field.
-#[derive(Clone)]
-pub struct Sump {
-    pub phase: f32,
-    pub capacity: f32, // cubic metres between the float switches
-    pub inflow: f32,   // cubic metres per second
-    pub pump: f32,
-    pub sheets: Vec<(u32, f32, f32)>, // mark, rest level, signed inverse area
-}
-impl Sump {
-    /// The world is at rest unless the player disturbs it: what leaks out is
-    /// pumped back as fast, and the level stands still.
-    fn volume(&self) -> f32 { self.capacity * self.inflow / self.pump }
-}
-impl Plan {
-    pub fn balance(&mut self) -> bool {
-        let mut changed = false;
-        for sump in &self.sumps {
-            let volume = sump.volume();
-            for &(mark, rest, share) in &sump.sheets {
-                let Some(w) = self.waters.iter_mut().find(|w| w.mask[0] == mark) else { continue };
-                let level = rest + volume * share;
-                if level != w.level {
-                    w.level = level;
-                    w.hi.y = level + 0.02;
-                    changed = true;
-                }
-            }
-        }
-        changed
-    }
-}
-#[derive(Default, Clone)] pub struct Plan { pub things: Vec<crate::moving::Hinge>, pub waves: Option<std::sync::Arc<crate::waves::Chart>>, pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
+#[derive(Default, Clone)] pub struct Plan { pub waves: Option<std::sync::Arc<crate::waves::Chart>>, pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
     pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
     pub sets: Vec<Set>, /// for the finder: what was built, where, and how big
@@ -330,7 +294,6 @@ impl Plan {
     pub falls: Vec<crate::fall::Fall>, pub supplies: Vec<crate::fall::Supply>,
     /// the waters as they stand without a flood, once there has been one (surge)
     pub calm: Vec<Water>,
-    pub sumps: Vec<Sump>,
     pub mist: Option<crate::mist::Mist>,
     /// Optional world-space rock map, appended after the water and mist in idx.
     pub geology: Vec<u32> }
@@ -374,12 +337,7 @@ impl Plan {
         })
     }
     /// the waters of another plan, with their outlines
-    pub fn pour(&mut self, o: &Plan) { if self.waves.is_none() { self.waves = o.waves.clone(); } let at = self.marks.len() as u32; self.marks.extend(&o.marks);
-        self.sumps.extend(o.sumps.iter().cloned().map(|mut s| {
-            for (mark, _, _) in &mut s.sheets { *mark += at; }
-            s
-        }));
-        self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
+    pub fn pour(&mut self, o: &Plan) { if self.waves.is_none() { self.waves = o.waves.clone(); } let at = self.marks.len() as u32; self.marks.extend(&o.marks); self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
     /// how fast the plan lets this water run over a place (m/s): the most in the nine cells round it, for the current changes from one to the next. Where no currents are kept it is at rest
     pub fn drift(&self, w: &Water, p: Vec3) -> f32 { let n = w.mask[1] as i32 * w.mask[2] as i32; if !w.celled() { return 0.0; } let (i, j) = (((p.x - w.lo.x) / WET).floor() as i32, ((p.z - w.lo.z) / WET).floor() as i32); let mut most = 0.0f32; for (x, z) in (-1..=1).flat_map(|z| (-1..=1).map(move |x| (i + x, j + z))) { if x < 0 || z < 0 || x >= w.mask[1] as i32 || z >= w.mask[2] as i32 { continue; } let c = self.marks.get((w.mask[0] as i32 - 1 + n + x + w.mask[1] as i32 * z) as usize).copied().unwrap_or(0); most = most.max(vec2(((c << 20) as i32 >> 20) as f32, ((c << 8) as i32 >> 20) as f32).length() * 0.004); } most }
     /// the highest water this place lies in at rest, for all that is made before anybody is there: which, and how high its surface stands here. `slack`: how far under its bottom still counts (m)
@@ -396,9 +354,6 @@ impl Plan {
     }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
-        self.things.retain(|h|a.grow(3.5).has(h.pivot));
-        self.things.sort_by_key(|h|h.key);
-        self.things.dedup_by_key(|h|h.key);
         self.prims.retain(|p| a.hits(p.lo, p.hi)); ordered(&mut self.prims);
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); /* a round one is a table for others too: open_seas has said whether it is needed (caverns_basin.rs) */ self.waters.retain(|w| w.round() || a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
         let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d)); let mut had = std::collections::HashSet::new(); self.bodies.retain(|b| had.insert(b.key));

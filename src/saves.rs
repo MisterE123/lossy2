@@ -6,7 +6,7 @@ use crate::{play::{CRAWL, STAND}, stay::{Care, Goal, Stand}};
 use std::{collections::VecDeque, fs::File, io::{self, Write}, path::{Path, PathBuf}, sync::{mpsc, Arc, Condvar, Mutex}, time::Duration};
 use glam::*;
 #[derive(Clone, Debug, PartialEq)] pub struct Point { /// set by the game itself
-    pub kit: crate::kit::Kit, pub mode: crate::mode::Mode, pub word: String, pub auto: bool, pub id: String, pub seed: u32, pub stand: Stand, pub torch: bool, /// seconds since 1970
+    pub mode: crate::mode::Mode, pub word: String, pub auto: bool, pub id: String, pub seed: u32, pub stand: Stand, pub torch: bool, /// seconds since 1970
     pub when: u64, /// worth trying when the air has run out. One set by hand may well hang in a shaft or lie under water: it stays in the list, but nobody is woken there. Old files do not say: then it is tried
     pub safe: bool, /// what he calls this spot (F6): then it is a named place and lies in a file of its own. `gone`: he has forgotten it again; the line stays, for nothing is ever taken out of these files
     pub name: String, pub gone: bool }
@@ -18,7 +18,6 @@ fn hex(t: &str) -> String { t.bytes().map(|b| format!("{b:02x}")).collect() }
 fn unhex(w: &str) -> Option<String> { if !w.is_ascii() || w.len() % 2 != 0 { return None; } String::from_utf8((0..w.len()).step_by(2).map(|i| u8::from_str_radix(&w[i..i + 2], 16).ok()).collect::<Option<Vec<_>>>()?).ok() }
 impl Point {
     fn words(&self) -> String { let s = &self.stand; let q = s.turn; format!("1 {} {} {} {:.3} {:.3} {:.3} {:.4} {:.4} {} {}{} turn={:.6},{:.6},{:.6},{:.6} safe={}", if self.auto { "auto" } else { "own" }, self.id, self.seed, s.feet.x, s.feet.y, s.feet.z, s.yaw, s.pitch, self.torch as u8, self.when, s.high.map_or(String::new(), |h| format!(" high={h:.3}")), q.x, q.y, q.z, q.w, self.safe as u8)
-        + &format!(" kit={}",self.kit.words())
         + if self.mode.free() { " creative=1" } else { "" }
         + &if self.word.is_empty() { String::new() } else { format!(" word={}", self.word.bytes().map(|b| format!("{b:02x}")).collect::<String>()) }
         + &if self.name.is_empty() { String::new() } else { format!(" name={}", hex(&self.name)) } + if self.gone { " gone=1" } else { "" } }
@@ -34,7 +33,7 @@ impl Point {
         }).unwrap_or_default();
         let name = more("name").and_then(unhex).unwrap_or_default(); let gone = more("gone") == Some("1");
         let mode = if more("creative")==Some("1") { crate::mode::Mode::Creative } else { Default::default() };
-        Some(Point { kit: more("kit").map_or_else(crate::kit::Kit::start,crate::kit::Kit::read), mode, word, auto: v[1] == "auto", id: v[2].into(), seed: v[3].parse().ok()?, stand, torch: v[9] == "1", when: v[10].parse().ok()?, safe: more("safe") != Some("0"), name, gone }) }
+        Some(Point { mode, word, auto: v[1] == "auto", id: v[2].into(), seed: v[3].parse().ok()?, stand, torch: v[9] == "1", when: v[10].parse().ok()?, safe: more("safe") != Some("0"), name, gone }) }
     /// The same one, though it has been written down and read again, which rounds it? Then it says the same, word for word: two that were set in one second, with the torch on and off, are two. Only the first versions left out all that comes after the eleventh word
     fn same(&self, o: &Point) -> bool { if self.when != o.when || self.seed != o.seed || self.auto != o.auto || self.id != o.id { return false; } let (a, b) = (self.words(), o.words()); let first = |w: &str| w.split(' ').take(11).map(String::from).collect::<Vec<_>>(); a == b || (self.stand.high.is_none() || o.stand.high.is_none()) && first(&a) == first(&b) }
     pub fn ago(&self, now: u64) -> String { let s = now.saturating_sub(self.when); if s < 90 { "just now".into() } else if s < 5400 { format!("{} min ago", (s + 30) / 60) } else if s < 129600 { format!("{} h ago", (s + 1800) / 3600) } else { format!("{} days ago", (s + 43200) / 86400) } }
@@ -149,7 +148,7 @@ impl Due {
     pub fn calm(&mut self) { self.safe = 0.0; }
 }
 #[cfg(test)] mod tests { use super::*; use std::time::Instant;
-    fn at(x: f32, auto: bool, when: u64) -> Point { Point { kit:crate::kit::Kit::start(), mode:Default::default(), word:String::new(), auto, id: "caves".into(), seed: 7, stand: Stand { feet: vec3(x, -2.5, 3.25), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: Some(0.75) }, torch: true, when, safe: true, name: String::new(), gone: false } }
+    fn at(x: f32, auto: bool, when: u64) -> Point { Point { mode:Default::default(), word:String::new(), auto, id: "caves".into(), seed: 7, stand: Stand { feet: vec3(x, -2.5, 3.25), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: Some(0.75) }, torch: true, when, safe: true, name: String::new(), gone: false } }
     /// a folder of its own under the computer's temporary ones: never beside the game
     fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("lossy2-saves-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
     fn open(f: &Path) -> Saves { let mut s = Saves::at(f.into()); assert_eq!(told(&mut s), Word::Read(0)); s }
