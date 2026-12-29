@@ -8,7 +8,7 @@ pub const MUSEUM: bool = true;
 const LIST: &[(&str, &str, &str)] = &[
     ("caves", "Grottos", "Memories of water and time"),
     ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"),
-    ("bunker", "The Complex", "Preservations of a past"),
+    ("complex", "The Complex", "Preservations of a past"),
     ("sewers", "The Underworks", "All that best forgotten"),
     ("dark", "The Rooms", ""),
     ("aquarium", "Aquarius", "Wonders of the deep"),
