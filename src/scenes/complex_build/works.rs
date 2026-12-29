@@ -147,9 +147,6 @@ impl Build<'_> {
                         self.bar(a, [-k*0.11, 1.51, 0.], [-k*0.123, 1.56, 0.], 0.01, IRON);
                     }
                     if self.r.chance(water) {
-                        if water>0.19 && hash(&[self.key,i as u32,59])%3==0 {
-                            self.source(a.at(-k*0.25,1.19,0.),"drip",0.73,59+i as u32);
-                        }
                         for _ in 0..6 {
                             let z = self.r.range(-0.16, 0.16);
                             let len = self.r.range(0.11, 0.66);
@@ -167,8 +164,7 @@ impl Build<'_> {
                 self.add(Prim::cone(a.at(0., -0.32, 0.), a.q, 0.146, 0.054, 0.055, 0.004), 10);
                 self.add(Prim::ellipsoid(a.at(0., -0.425, 0.), a.q, vec3(0.057, 0.089, 0.057)), if lit {9} else {16});
                 if lit {
-                    self.out.lights.push(Light::point(a.at(0., -0.55, 0.), 0.05, vec3(1.86, 1.19, 0.67)));
-                    self.source(a.at(0.,-0.57,0.),"choke",0.42+0.32*(1.-work.state.upkeep),31);
+                    self.out.lights.push(Light::point(a.at(0., -0.55, 0.), 0.05, vec3(6., 3.7, 1.86)))
                 }
             }
         }

@@ -367,7 +367,8 @@ impl Scene for Museum {
     fn plan(&self, _: u32, a: &Aabb, o: &mut Plan) {
         map(o);
         let off = self.off.lock().unwrap().clone();
-        let end = self.gallery(a, o);
+        self.gallery(a, o);
+        let end = gallery::X;
         cut(o, vec3(end * 0.5, 1.85, 11.), vec3(end * 0.5 + HALF, 1.85, 2.35));
         for j in -1..=(end/6.) as i32 + 1 {
             let p = vec3(j as f32 * 6., 3.48, 11.);

@@ -1,7 +1,7 @@
 // View prefix shared with the hall. The geometry pass owns the depth buffer.
 struct View {
     vp: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f,
-    px: vec4f, torch: vec4f, tpos: vec4f,
+    px: vec4f, torch: vec4f, tpos: vec4f, tvp: mat4x4f,
 }
 struct Light {
     pos: vec3f, radius: f32, color: vec3f, kind: u32, dir: vec3f, cone: f32,
@@ -19,6 +19,13 @@ fn column(xz: vec2f) -> u32 {
     return cell.x + 128u * cell.y;
 }
 
+fn planted() -> bool { return obj.sizes.w==0xffffffffu; }
+fn canopyCell(p: vec3f) -> u32 {
+    let uv = (p.xz-obj.center.xz)/(2.*obj.extent.xz)+0.5;
+    let a = vec2u(clamp(uv*768.,vec2f(0.),vec2f(767.)));
+    return 2u*(a.y*768u+a.x);
+}
+
 // Cut bindings
 // Five consecutive words of four scalars each. Preserve the raw file layout.
 struct Knot { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec3f, links: u32 }
@@ -33,6 +40,7 @@ struct Totals { draw: vec4u, bins: array<u32,256> }
 @group(1) @binding(0) var<uniform> level: vec4u;
 
 // Stable ranks within one block, independent of the order lanes arrive in.
+@group(2) @binding(0) var shadowMap: texture_depth_2d;
 var<workgroup> mask: array<atomic<u32>,2048>;
 @compute @workgroup_size(256)
 fn cut(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
@@ -59,9 +67,11 @@ fn cut(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lan
             down = weight * open;
             if (z > 0.001 && abs(dot(p,v.right.xyz)) < z*v.right.w+4.*radius && abs(dot(p,v.up.xyz)) < z*v.up.w+4.*radius) {
                 share = weight * (1.-open);
+                if (planted()) { share *= 1.-smoothstep(17.,25.,length(p)); }
                 if (share>0.) {
                     let span = max(0.0001,dot(abs(v.fwd.xyz),obj.extent.xyz));
                     bin = u32(clamp(128. + 128.*(obj.center.w-z)/span,0.,255.));
+                    if (planted()) { bin = u32(255./(1.+0.46*z)); }
                     atomicOr(&mask[bin*8u + word],bit);
                 }
             }
@@ -121,11 +131,36 @@ fn base(@builtin(local_invocation_index) lane: u32) {
 fn turn(q: vec4f, a: vec3f) -> vec3f {
     return a+2.*cross(q.xyz,cross(q.xyz,a)+q.w*a);
 }
+fn torchShadow(p: vec3f) -> f32 {
+    let c = v.tvp * vec4f(p,1.);
+    if (c.w <= 0.05) { return 1.; }
+    let uv = c.xy/c.w * vec2f(0.5,-0.5) + 0.5;
+    if (any(uv<=vec2f(0.)) || any(uv>=vec2f(1.))) { return 1.; }
+    let depth = textureLoad(shadowMap, vec2i(uv*vec2f(textureDimensions(shadowMap))),0);
+    return 1.-0.94*smoothstep(0.009,0.048,c.w-0.05/max(depth,0.00001));
+}
+
+fn daylight(l: Light, p: vec3f, n: vec3f, through: f32) -> vec3f {
+    let delta = l.pos + vec3f(0.,1.4,0.) - p;
+    let d = max(length(delta),0.01);
+    let r = l.radius/0.6;
+    let down = max(delta.y,0.);
+    let rim = (length(delta.xz)-0.65*r)/(0.28*down+0.6*r);
+    let sky = (1.-smoothstep(0.12,1.28,rim))*(1.-smoothstep(l.reach-4.,l.reach,distance(l.pos,p)));
+    let disc = r*r/(d*d+r*r)*min(1.,(down+0.28*r)/d);
+    let cosA = dot(n,delta)/d;
+    let f = sky*disc*smoothstep(0.,0.6,down)*clamp(0.12+max(cosA,-through*cosA),0.,1.);
+    return vec3f(5.1,6.3,7.6)*f*(1.+2.6*smoothstep(0.025,0.24,f));
+}
 fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> vec3f {
     var light = vec3f(obj.extent.w);
     for (var j=0u; j<obj.sizes.z; j++) {
         let lamp = obj.lights[j];
+        if (planted() && lamp.seed==0x534b5900u) {
+            light += daylight(lamp,p,n,through);
+        }
         let d = lamp.pos-p;
+        if (planted() && length(d)>lamp.reach) { continue; }
         let r2 = max(dot(d,d),0.0001);
         var l = d*inverseSqrt(r2);
         var e = 1./(r2+lamp.radius*lamp.radius);
@@ -144,7 +179,16 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
     let beam = exp(-90.*q*q)+0.34*exp(-ring*ring)+0.26*(1.-smoothstep(0.25,0.42,q))+0.03*(1.-smoothstep(0.4,1.15,q));
     let c = dot(n,l);
     let gloss = max(dot(n,normalize(toward+l)),0.);
-    light += v.torch.rgb*(v.torch.w*beam/(r2+0.02))*(max(c,0.)+through*max(-c,0.)+0.12*(1.-rough)*pow(gloss,24.));
+    var visibility = 1.;
+    if (planted()) { visibility = torchShadow(p); }
+    light += visibility*v.torch.rgb*(v.torch.w*beam/(r2+0.02))*(max(c,0.)+through*max(-c,0.)+select(0.12,0.036,planted())*(1.-rough)*pow(gloss,24.));
+    if (planted()) {
+        let cell = canopyCell(p);
+        let mass = density[cell];
+        let above = density[cell+1u]-p.y;
+        let shade = exp(-0.61*mass*smoothstep(-0.018,0.038,above));
+        return (0.14+0.86*shade)*light*(0.27/(1.+1.85*through));
+    }
     let uvw = (p-obj.center.xyz)/(2.*obj.extent.xyz)+0.5;
     let y = u32(clamp(32.*uvw.y+0.36,0.,31.));
     let trans = density[column(uvw.xz)+16384u*y];
@@ -179,8 +223,26 @@ fn scatter(@builtin(global_invocation_id) id: vec3u) {
     let toward = normalize(-delta);
     let normal = vec3f(k.d.zw,k.e.x);
     let n = select(-normal,normal,dot(normal,toward)>=0.);
-    let rgb = vec3f(k.c.zw,k.d.x)*irradiance(p,n,k.e.y,k.e.z,toward);
+    var rgb = vec3f(k.c.zw,k.d.x)*irradiance(p,n,k.e.y,k.e.z,toward);
+    if (planted()) {
+        let thick = smoothstep(0.065,0.42,axes.z/max(axes.x,0.001));
+        let mineral = 1.-smoothstep(0.01,0.12,k.e.y);
+        rgb *= (1.-0.33*mineral)*(1.-0.18*thick);
+    }
     let slot = state[i].slot;
     let j = totals.bins[slot/obj.sizes.y]+hist[slot]+state[i].rank;
-    output[j] = Ellipse(v.vp*vec4f(p,1.),vec4f(xx,yx,yy,2.0+0.45*alpha),vec4f(rgb,alpha));
+    let radius = 2.0+0.45*alpha;
+    var profile = radius;
+    if (planted()) {
+        // Resolve the incident direction along the two projected axes.
+        // Three unorm bytes fit exactly in the spare float of the basis.
+        let ex = dx/xx;
+        let ey = (dy-yx*ex)/yy;
+        let t = v.tpos.xyz-p;
+        let sky = normalize(obj.lights[0].pos-p);
+        let l = turn(q,mix(sky,normalize(t),v.torch.w/(v.torch.w+dot(t,t)+0.001)));
+        let relief = smoothstep(0.04,0.49,axes.z/max(axes.y,0.0001));
+        profile = f32(pack4x8unorm(vec4f(0.5+0.5*vec2f(dot(l,ex),dot(l,ey)),relief,0.)));
+    }
+    output[j] = Ellipse(v.vp*vec4f(p,1.),vec4f(xx,yx,yy,profile),vec4f(rgb,alpha));
 }

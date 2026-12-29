@@ -17,9 +17,7 @@ fn addresses_and_destinations() {
     for (row, new) in rows(LIST).zip(rows(&larger).filter(|r| r.i != next)) {
         let mut seek = m.seeker(7, row.i).unwrap();
         let e = row.e;
-        // The public copy comes without docs/.
-        let here = !e.note.starts_with("docs/") || std::path::Path::new("docs").is_dir();
-        if !e.note.is_empty() { assert!(!here || std::path::Path::new(e.note).is_file()); }
+        if !e.note.is_empty() { assert!(std::path::Path::new(e.note).is_file()); }
         else { assert_eq!([e.made, e.fact, e.measure, e.capture], [""; 4]); }
         for s in 1..=5 {
             assert_eq!(row.at(s), new.at(s));

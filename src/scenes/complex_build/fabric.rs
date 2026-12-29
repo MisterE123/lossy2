@@ -17,68 +17,40 @@ impl Build<'_> {
             .mat(m).layer(8));
     }
 
-    // Split the side of the cut at joints and then along the bedding.
-    // Only the tongue facing the opening shows. The back stays in the hill.
-    fn scarp(&mut self, f: Frame, w: f32, l: f32, h: f32, k: f32) {
-        let mut z = -l+0.09;
-        while z<l-0.28 {
-            let span = self.r.range(0.74,1.68).min(l-z);
-            let at = z+span*0.5;
-            let base = f.at(k*w,0.,at);
-            let q = strata::height(base);
-            let dip = (strata::height(base+f.q*Vec3::Z)-q).clamp(-0.15,0.15);
-            let joint = self.r.range(-0.21,0.21);
-            // Leave the tight beds intact between partings.
-            let mut lo = 0.018;
-            while lo<h-0.19 {
-                let bed = strata::bed(q+lo+0.017);
-                let hi = (bed.hi-q).min(lo+0.45+0.45*bed.h).min(h-0.035);
-                let height = hi-lo;
-                if height>0.17 && self.r.chance(0.62) {
-                    let y = lo+0.5*height;
-                    let batter = if y>h*0.72 {0.46} else {-0.08};
-                    let pitch = batter+self.r.range(-0.25,0.25);
-                    let rot = f.q*Quat::from_rotation_x(dip)
-                        * Quat::from_rotation_y(k*joint)*Quat::from_rotation_z(k*pitch);
-                    let split = self.r.chance((0.41-1.7*bed.r).clamp(0.14,0.75));
-                    let bite = if split {0.114} else {0.042};
-                    let x = w + 0.211 - bed.r*0.42 - (y-h*0.72).max(0.)*0.53;
-                    let skin = vec3(0.204,height*0.49,span*0.49);
-                    if split {
-                        let c = f.at(k*(x-0.082),y,at);
-                        let cut = Prim::cuboid(c,rot,skin,0.014).seed(self.r.u());
-                        self.out.add(cut.carve().mat(FRACTURE).layer(4));
-                    } else {
-                        let c = f.at(k*x,y,at);
-                        let rock = Prim::block(c,rot,skin,3,self.r.u(),0.009);
-                        self.out.add(rock.mat(23).layer(4));
-                    }
-                    // Lumps fall below the parted bed. The small stuff
-                    // reaches farther towards the worn centre than slabs.
-                    let chips = (span*height*bite*48. + self.r.f()) as i32;
-                    for _ in 0..chips {
-                        let r = 0.008+bite*0.81*self.r.f().powi(3);
-                        let dx = w+0.032-r-self.r.range(0.,0.35)*self.r.f();
-                        let u = z+self.r.range(0.,span);
-                        self.fragment(f,k*dx,-0.004,u,r,if split {FRACTURE} else {23});
-                    }
-                }
-                lo=hi.max(lo+0.055)+0.003;
-            }
-            z+=span;
-        }
-    }
-
     pub(super) fn breakage(&mut self, f: Frame, w: f32, l: f32, h: f32, bare: bool, low: bool) {
+        let strata = strata::strata(f.p);
+        let step = (strata.hi-strata.lo).clamp(0.3, 0.85);
+        let dip = 0.25 + strata.h*0.35;
         for k in [-1., 1.] {
-            if bare && low {
-                self.scarp(f,w,l,h,k);
-                continue
+            if bare {
+                let mut z = -l+0.8;
+                while z < l-0.6 {
+                    // Hew back to two oblique joint sets. The exposed
+                    // arris is an intersection of planes across the bed.
+                    let dz = self.r.range(0.29, 0.71);
+                    let depth = self.r.range(0.13, 0.28);
+                    let y = self.r.range(0.18, h*0.76);
+                    let lean = if self.r.chance(0.61) {dip} else {dip-1.01};
+                    let q = f.q * Quat::from_rotation_z(lean*k)
+                        * Quat::from_rotation_y(k*self.r.range(-0.38, 0.4))
+                        * Quat::from_rotation_x(-0.13 + 0.11*strata.h);
+                    let c = f.at(k*(w+depth+0.035), y, z);
+                    let rock = Prim::block(c, q, vec3(depth, step*0.62, dz),
+                        self.r.int(5, 9) as u32, self.r.u(), 0.003);
+                    self.out.add(rock.mat(23).layer(4));
+                    let cut = f.at(k*(w+0.032), y+step*0.55, z+dz*0.61);
+                    self.out.add(Prim::block(cut, q, vec3(depth, 0.19, dz*0.74),
+                        7, self.r.u(), 0.005).carve().mat(23).layer(6));
+                    if self.r.chance(0.34) {
+                        let x = k*(w+0.074);
+                        self.out.add(Prim::pipe(f.at(x, y, z-dz), f.at(x, y+0.033, z+dz),
+                            0.027, 0., 0.003).carve().mat(23).layer(6));
+                    }
+                    z += 2.*dz + self.r.range(0., 0.43);
+                }
             }
-            let bed = strata::strata(f.at(k*w, h*0.42, 0.));
-            let rate = if bare {3.4 - 8.*bed.r} else {1.4};
-            for _ in 0..(l*rate) as i32 {
-                let r = 0.009 + self.r.f().powi(3) * (0.084 + 0.044*bed.h);
+            for _ in 0..(l*2.6) as i32 {
+                let r = 0.015 + self.r.f().powi(3) * 0.113;
                 let x = k*(w-self.r.range(0.01, 0.28));
                 let z = self.r.range(-l, l);
                 self.fragment(f, x, -0.003, z, r, 23);
@@ -99,29 +71,6 @@ impl Build<'_> {
                     let dz = self.r.range(-0.15, 0.15);
                     self.fragment(f, x, y-0.003, z+dz, r, 23);
                 }
-            }
-        }
-    }
-
-    // Boots sweep the middle clear. Larger flakes stop at the join
-    // between the skirting and slab, grit travels under the fittings.
-    pub(super) fn sweepings(&mut self, f: Frame, w: f32, l: f32, damage: u32) {
-        let mut r = Rng::new(&[self.key, 112]);
-        for k in [-1.,1.] {
-            let z = r.range(-l*0.33,l*0.79);
-            let reach = (0.32+0.05*damage as f32).min(w*0.5);
-            for i in 0..6+damage.min(4) {
-                let dz = r.range(-0.9,0.9);
-                let v = (z+dz).clamp(-l+0.14,l-0.14);
-                let d = 0.12+reach*(0.36+r.f())+0.08*dz;
-                let x = k*(w-d).max(0.42);
-                let scale = r.range(0.019,0.068);
-                let (thick,m) = if i%3==0 {(scale*0.33,CONC)} else {(0.006,29)};
-                let q = f.q*Quat::from_rotation_y(r.range(-PI,PI))
-                    *Quat::from_rotation_x(r.range(-0.21,0.21));
-                let half = vec3(scale,thick,scale*r.range(0.39,0.91));
-                let c = f.at(x,thick*0.8+0.004,v);
-                self.out.add(Prim::block(c,q,half,3,r.u(),0.001).layer(6).mat(m));
             }
         }
     }

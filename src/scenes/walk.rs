@@ -8,41 +8,17 @@ thread_local! { static FAR: std::cell::RefCell<Vec<Vec3>> = const { std::cell::R
 pub struct Spot { pub at: Vec3, pub high: f32 }
 /// (places one can fall into and not leave, rooms one cannot enter), each with its size in square metres
 pub fn flood(s: &dyn Scene, seed: u32, start: Vec3, half: f32) -> (Vec<(Vec3, f32)>, Vec<(Vec3, f32)>, usize) {
-    survey(s, seed, start, half, None)
-}
-
-/// Floor samples one can reach and leave again, from the same collision flood.
-pub(super) fn round_trip(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
-    let mut both = vec![];
-    survey(s, seed, eye, half, Some(&mut both));
-    both
-}
-
-fn survey(s: &dyn Scene, seed: u32, start: Vec3, half: f32, both: Option<&mut Vec<Vec3>>)
-    -> (Vec<(Vec3, f32)>, Vec<(Vec3, f32)>, usize) {
-    let a = Aabb::around(start, vec3(half, if both.is_some() { 2.7 } else if matches!(s.id(), "sewers" | "caverns" | "caves") { 14.0 } else { 9.0 }, half)); let ps = crate::trace::plan(s, seed, &a.grow(2.0)).prims; let g = crate::grid::Grid::build(&ps, &a.grow(2.0)); let f = F { ps, g, solid: s.env().solid, thin: 0.0, relief: if matches!(s.id(), "caverns" | "caves") { Some(caverns::relief) } else { None } }; let n = (half * 2.0 / H) as usize; let mut cols: Vec<Vec<u32>> = vec![vec![]; n * n]; let mut v: Vec<Spot> = vec![];
-    for z in 0..n { for x in 0..n { let (px, pz) = (a.lo.x + x as f32 * H, a.lo.z + z as f32 * H); let mut y = a.lo.y; let mut floor: Option<f32> = None; while y < a.hi.y { let d = f.d(vec3(px, y, pz)); if d < 0.012 { if let Some(b) = floor.take() { let fits = if both.is_some() {
-                    // The foot can lift onto a sill before the torso crosses it.
-                    y-b>1.75 && [0.36,0.64,0.92,1.20,1.49].iter().all(|dy|f.d(vec3(px,b+dy,pz))>=0.25)
-                } else { y - b > 0.55 && (f.d(vec3(px, b + 0.27, pz)) > 0.17 || (y - b > 1.5 && f.d(vec3(px, b + 0.63, pz)) > 0.21 && f.d(vec3(px, b + 1.04, pz)) > 0.21)) }; if fits { cols[z * n + x].push(v.len() as u32); v.push(Spot { at: vec3(px, b, pz), high: y - b }); } } y += (-d).max(0.03).min(0.4) * 0.9; } else { if floor.is_none() { floor = Some(y); } y += (d * 0.95).max(0.03); } } if let Some(b) = floor { if !f.solid { cols[z * n + x].push(v.len() as u32); v.push(Spot { at: vec3(px, b, pz), high: 9.0 }); } } } }
+    let a = Aabb::around(start, vec3(half, if matches!(s.id(), "sewers" | "caverns" | "caves") { 14.0 } else { 9.0 }, half)); let ps = crate::trace::plan(s, seed, &a.grow(2.0)).prims; let g = crate::grid::Grid::build(&ps, &a.grow(2.0)); let f = F { ps, g, solid: s.env().solid, thin: 0.0, relief: if matches!(s.id(), "caverns" | "caves") { Some(caverns::relief) } else { None } }; let n = (half * 2.0 / H) as usize; let mut cols: Vec<Vec<u32>> = vec![vec![]; n * n]; let mut v: Vec<Spot> = vec![];
+    for z in 0..n { for x in 0..n { let (px, pz) = (a.lo.x + x as f32 * H, a.lo.z + z as f32 * H); let mut y = a.lo.y; let mut floor: Option<f32> = None; while y < a.hi.y { let d = f.d(vec3(px, y, pz)); if d < 0.012 { if let Some(b) = floor.take() { if y - b > 0.55 && (f.d(vec3(px, b + 0.27, pz)) > 0.17 || (y - b > 1.5 && f.d(vec3(px, b + 0.63, pz)) > 0.21 && f.d(vec3(px, b + 1.04, pz)) > 0.21)) { cols[z * n + x].push(v.len() as u32); v.push(Spot { at: vec3(px, b, pz), high: y - b }); } } y += (-d).max(0.03).min(0.4) * 0.9; } else { if floor.is_none() { floor = Some(y); } y += (d * 0.95).max(0.03); } } if let Some(b) = floor { if !f.solid { cols[z * n + x].push(v.len() as u32); v.push(Spot { at: vec3(px, b, pz), high: 9.0 }); } } } }
     let pos = |i: u32| { let p = v[i as usize].at; (((p.x - a.lo.x) / H + 0.5) as i32, ((p.z - a.lo.z) / H + 0.5) as i32) }; let near = |i: u32| -> Vec<(u32, f32)> { let (x, z) = pos(i); let mut o = vec![]; for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)] { let (q, r) = (x + dx, z + dz); if q < 0 || r < 0 || q >= n as i32 || r >= n as i32 { continue; } for &j in &cols[r as usize * n + q as usize] { o.push((j, v[j as usize].at.y - v[i as usize].at.y)); } } o };
-    // On a room survey the whole route has to work standing up.
-    let standing = both.is_some();
-    let can = |i: u32, up: f32| { let h = v[i as usize].high; up <= 0.38 || (!standing && up <= 0.80 && h > 0.95 + up) }; // from i, a rise of `up`
-    let fits = |i: u32, j: u32| { let (a, b) = (&v[i as usize], &v[j as usize]); (a.at.y + a.high).min(b.at.y + b.high) - a.at.y.max(b.at.y) > if standing {1.75} else {0.52} };
+    let can = |i: u32, up: f32| { let h = v[i as usize].high; up <= 0.38 || (up <= 0.80 && h > 0.95 + up) }; // from i, a rise of `up`
+    let fits = |i: u32, j: u32| { let (a, b) = (&v[i as usize], &v[j as usize]); (a.at.y + a.high).min(b.at.y + b.high) - a.at.y.max(b.at.y) > 0.52 };
     let run = |back: bool, seen: &mut Vec<bool>, from: u32| { let mut st = vec![from]; seen[from as usize] = true; while let Some(i) = st.pop() { for (j, up) in near(i) { if seen[j as usize] || !fits(i, j) { continue; } let ok = if back { can(j, -up) } else { can(i, up) }; if ok { seen[j as usize] = true; st.push(j); } } } };
     let Some(from) = (0..v.len() as u32).min_by(|i, j| { let q = |i: u32| (v[i as usize].at - (start - Vec3::Y * 1.5)).length(); q(*i).total_cmp(&q(*j)) }) else { return (vec![], vec![], 0) };
     let (mut out, mut home) = (vec![false; v.len()], vec![false; v.len()]); run(false, &mut out, from); run(true, &mut home, from);
     if let Ok(q) = std::env::var("NEAR") { let q: Vec<f32> = q.split(',').map(|x| x.parse().unwrap()).collect(); let c = vec3(q[0], q[1], q[2]); // a little plan: heights in decimetres over c, * = reached
         for z in -16..=16 { let mut t = String::new(); for x in -22..=22 { let (px, pz) = (((c.x - a.lo.x) / H) as i32 + x, ((c.z - a.lo.z) / H) as i32 + z); if px < 0 || pz < 0 || px >= n as i32 || pz >= n as i32 { continue; } let k = cols[pz as usize * n + px as usize].iter().filter(|i| { let y = v[**i as usize].at.y - c.y; y > -0.3 && y < q.get(3).copied().unwrap_or(3.6) }).max_by(|i, j| v[**i as usize].at.y.total_cmp(&v[**j as usize].at.y)); t += &match k { Some(&i) => format!("{:3}{}", ((v[i as usize].at.y - c.y) * 10.0).round() as i32, if out[i as usize] { '*' } else { ' ' }), None => "  . ".into() }; } println!("{t}"); } }
     let groups = |want: &dyn Fn(usize) -> bool| { let mut seen = vec![false; v.len()]; let mut o = vec![]; for i in 0..v.len() { if seen[i] || !want(i) { continue; } let mut st = vec![i as u32]; seen[i] = true; let mut m = 0; let mut c = Vec3::ZERO; let mut edge = false; while let Some(k) = st.pop() { m += 1; let p = v[k as usize].at; c += p; if (p - start).abs().max_element() > half - 1.0 { edge = true; } for (j, up) in near(k) { if !seen[j as usize] && want(j as usize) && up.abs() < 0.8 { seen[j as usize] = true; st.push(j); } } } let area = m as f32 * H * H; if !edge { o.push((c / m as f32, area)); } } o.sort_by(|a, b| b.1.total_cmp(&a.1)); o };
-    if let Some(points) = both {
-        for (i, spot) in v.iter().enumerate() {
-            if out[i] && home[i] && spot.high > 1.75 {
-                points.push(spot.at);
-            }
-        }
-    }
     let traps = groups(&|i| out[i] && !home[i]); let shut = groups(&|i| !out[i] && v[i].high > 1.2); FAR.with(|w| *w.borrow_mut() = v.iter().zip(&out).filter(|(q, o)| **o && q.high > 1.0).map(|(q, _)| q.at).collect()); (traps.into_iter().filter(|q| q.1 > 0.12).collect(), shut.into_iter().filter(|q| q.1 > 0.9).collect(), out.iter().filter(|q| **q).count())
 }
 #[test] fn walk_all() { let e = |k: &str| std::env::var(k).ok(); let half = e("SIZE").and_then(|v| v.parse().ok()).unwrap_or(24.0f32); let only = e("SCENE"); for id in ["bunker", "sewers", "dark", "aquarium", "caverns", "caves", "lot", "trailer"] { if only.as_deref().map(|o| o != id).unwrap_or(false) { continue; } let s = get(id).unwrap(); let seeds: Vec<u32> = e("SEED").map(|v| vec![v.parse().unwrap()]).unwrap_or(vec![7, 18, 3]);

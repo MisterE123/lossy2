@@ -70,7 +70,7 @@ fn shaders() {
     use wgpu::naga::{ front::wgsl, valid::* };
     let src = crate::gpu::shader("trials.wgsl");
     let draw = format!("{}\n{}", src.split("// Cut bindings").next().unwrap(), crate::gpu::shader("trials_draw.wgsl"));
-    for code in [&src, &draw] {
+    for code in [&src, &draw, &crate::gpu::shader("ground_shadow.wgsl")] {
         let m = wgsl::parse_str(code).unwrap_or_else(|e|panic!("{}", e.emit_to_string(code)));
         Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&m).unwrap_or_else(|e|panic!("{}", e.emit_to_string(code)));
     }
@@ -85,7 +85,7 @@ fn cut_and_sort() {
     let target = |format|g.dev.create_texture(&wgpu::TextureDescriptor { label: None,
         size: wgpu::Extent3d { width: 32, height: 32, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, texture_binding_view_dimension: None, format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[] }).create_view(&Default::default());
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[] }).create_view(&Default::default());
     let color = target(wgpu::TextureFormat::Rgba16Float);
     let depth = target(wgpu::TextureFormat::Depth32Float);
     let p = fixture("cut");
@@ -102,9 +102,10 @@ fn cut_and_sort() {
             let mut v = vp.to_cols_array_2d().to_vec();
             v.extend([eye.extend(1.), Vec3::X.extend(1.), Vec3::Y.extend(1.), Vec3::NEG_Z.extend(0.),
                 Vec4::new(1. / 32., 1. / 32., 1. / 16., 1.), Vec4::ZERO, eye.extend(0.)].map(|v|v.to_array()));
+            v.extend(vp.to_cols_array_2d());
             let view = g.buf(&v, wgpu::BufferUsages::UNIFORM);
             let mut e = g.dev.create_command_encoder(&Default::default());
-            card.draw(&g, false, &mut e, &plan, &view, vp, eye, Vec3::NEG_Z, 0.1, &color, &depth, None);
+            card.draw(&g, false, &mut e, &plan, &view, vp, eye, Vec3::NEG_Z, 0.1, &color, &depth, &depth, &target(wgpu::TextureFormat::Rgba32Uint), None);
             g.queue.submit([e.finish()]);
             let (state, args, draw) = card.results(&g);
             let words: &[[f32; 4]] = bytemuck::cast_slice(&state);

@@ -52,9 +52,7 @@ impl Build<'_> {
         }
         self.deposit(a.on(-radius,0.,-l*0.62,0.),0.26,0.38,LIME);
         let axis = a.on(0.,r+0.375,0.,0.);
-        // Only the coupling and the tail project beyond the castings.
-        self.casting(axis,-0.356*l,0.11,l*0.142,IRON);
-        self.casting(axis,0.822*l,0.11,l*0.048,IRON);
+        self.casting(axis,0.,0.11,l*0.87,IRON);
         // Two load-bearing bands stand proud of the shallow cast cooling ribs.
         let drum = axis.on(0.,0.,l*0.28,0.);
         let ribs = if reserve {4.} else {7.};
@@ -72,7 +70,7 @@ impl Build<'_> {
         self.casting(axis,-l*0.88,r*0.35,l*0.07,CAST);
         let y = r+0.375;
         for (z,rad) in [(-0.62,if reserve {0.051} else {0.085}),(0.38,0.028)] {
-            self.bar(a,[0.,y+r-0.03,z*l],[0.,h,z*l],rad,5);
+            self.bar(a,[0.,y,z*l],[0.,h,z*l],rad,5);
             for u in [y+r+0.18,h-0.4] {
                 self.add(Prim::pipe(a.at(0.,u-0.024,z*l),a.at(0.,u+0.024,z*l),rad*1.57,0.,0.003),IRON);
             }
@@ -124,8 +122,7 @@ impl Build<'_> {
         for k in [-1.,1.] {
             self.bar(a,[k*x*0.79,0.,0.21],[k*x*0.79,y-0.22,0.21],0.027,IRON);
             let px = k*x*0.58;
-            // A wall union feeds the tap through the upstand.
-            self.bar(a,[px,y+0.207,-0.49],[px,y+0.207,-0.354],0.028,5);
+            self.bar(a,[px,0.,-0.385],[px,y+0.207,-0.385],0.021,5);
             self.bar(a,[px,y+0.207,-0.385],[px,y+0.207,-0.087],0.02,19);
             self.bar(a,[px,y+0.207,-0.087],[px,y+0.131,-0.087],0.02,19);
             self.bar(a,[px-0.066,y+0.265,-0.24],[px+0.066,y+0.265,-0.24],0.012,19);
