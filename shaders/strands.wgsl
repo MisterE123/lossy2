@@ -59,7 +59,7 @@ fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
   let diameter = select(sqrt(1.27324*l.flux*laneWidth(l)/max(speed,0.1)),p.diameter*0.001,p.state>=TORN_DROP);
   let reach = min(8.0,diameter*speed/0.32);
   let air = f32(amount)*gasRatio(p);
-  let c = cellOf(vec3u(u32(k)&255u,u32(k)>>8u,0u));
+  let c = flowCellOf(vec3u(u32(k)&255u,u32(k)>>8u,0u));
   let f = clamp(p.p.xz/WD-vec2f(c)-0.5,vec2f(-0.5),vec2f(0.5));
   let ticket = vec4f(f32(amount),v.x,v.z,down);
   var paid = vec4i(0);
@@ -161,7 +161,10 @@ fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
   // At a supplied opening the map sets the available head. Eddies
   // can turn this velocity but cannot increase its kinetic energy.
   v *= min(1.0,speed/max(length(v),1e-6));
-  if ((l.links&16u)!=0u) {v = vec3f(wsa[k].y,0.0,wsa[k].z);}
+  if ((l.links&16u)!=0u) {
+    v=vec3f(wsa[k].y,0.0,wsa[k].z);
+    x.y=b.y+wsa[k].x;
+  }
   let shear = 0.39*min(2.5,speed/sqrt(9.81*depth));
   return Parcel(x,amount,v,FREE,select(0.0,shear,(l.links&16u)!=0u),t|(cargo<<16u),0.0,0.0);
 }
@@ -176,24 +179,35 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let previous = p.p;
   p.p += DT*p.v;
   let c = vec2i(floor(p.p.xz/WD));
-  // A planned course may end on a dry shelf. Its last surveyed
-  // height is no receiver. Keep following the parcel to live water.
+  // The surveyed end can be a shelf on a different storey. In the
+  // live square only the swept crossing of actual water ends a flight.
   let wet = (l.links&4u)!=0u;
-  var k = poolCell(c,select(p.p.y,l.end.y,wet));
-  if (!wet && k>=0 && wbd[k].y>=l.p.y-0.04) { k = -1; }
   let cascade = (l.links&16u)!=0u;
-  if (cascade && k>=0 && (wbd[k].y>l.p.y-0.024 || distance(p.p.xz,l.p.xz)<0.09)) {k = -1;}
-  var top = l.end.y;
-  if (k >= 0) { top = wbd[k].y + wsa[k].x; }
-  if (p.v.y < 0.0 && p.p.y <= top && p.age > DT && (k >= 0 || wet)) {
+  var k = poolCell(c,p.p.y);
+  if (k>=0 && ((wbd[k].y>=l.p.y-0.04 && p.state!=SPLASH) ||
+      (cascade && (wbd[k].y>l.p.y-0.024 || distance(p.p.xz,l.p.xz)<0.09)))) {k=-1;}
+  var top=l.end.y;
+  if (k>=0) {top=wbd[k].y+wsa[k].x;}
+  let crossed=k>=0 && (previous.y>=top || p.p.y>=wbd[k].x-0.08);
+  if (p.v.y<0.0 && p.p.y<=top && p.age>DT && (crossed || (!wvIn(c) && wet))) {
+    let fraction=clamp((previous.y-top)/max(0.0001,previous.y-p.p.y),0.0,1.0);
+    p.p=mix(previous,p.p,fraction);
     let jump = p.state != SPLASH && speed>1.25 && r.z<0.84;
     let thrown = select(0,i32(f32(p.ul)*(0.025+0.065*r.y)),jump);
     let incident = p;
     p.ul = thrown;
     if (thrown > 0) {
       let a = r.x*6.28318;
-      p.p.y = top+0.012;
-      p.v = min(speed,11.0)*vec3f(cos(a)*0.15,0.09+0.34*r.y*r.y,sin(a)*0.15)+vec3f(p.v.x,0,p.v.z)*0.25;
+      // Start on the rising side of the cavity. The footprint used
+      // for the receipt extends 1.5 cells past its centre.
+      let wave=waveAt(p.p.xz);
+      let outward=normalize(wave.g+0.14*vec2f(cos(a),sin(a)));
+      let rim=p.p.xz+outward*min(1.5*WD,0.012*speed);
+      let edge=poolCell(vec2i(floor(rim/WD)),top);
+      if (edge>=0) {p.p=vec3f(rim.x,wbd[edge].y+wsa[edge].x,rim.y);}
+      p.p.y+=0.006;
+      let radial=outward*(0.09+0.13*r.x);
+      p.v=min(speed,11.0)*vec3f(radial.x,0.09+0.31*r.y*r.y,radial.y)+vec3f(p.v.x,0,p.v.z)*0.25;
       p.state = SPLASH;
       p.diameter = 0.4+3.4*r.z;
       p.age = 0.0;
@@ -302,7 +316,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let film = atomicExchange(&account[BOOK+32u+k],0);
   if (film>0) {
     let y = wu.at.x+f32((film&65535)-32768)*0.001;
-    wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,wvKey(cellOf(g)));
+    wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,wvKey(flowCellOf(g)));
   }
   let at = 7u*k;
   let ul = atomicExchange(&account[at],0);
@@ -320,7 +334,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let depth = max(0.0,h+f32(ul)*scale);
   let v = (h*a.yz+vec2f(f32(mx),f32(mz))*scale)/max(depth,1e-8);
   let lost = max(0.0,f32(energy)*10.0*scale + 0.5*(h*dot(a.yz,a.yz)-depth*dot(v,v)));
-  deposit(k,f32(j)*scale,lost,f32(moment)/max(1.0,f32(j)),depth);
+  waterReceipt(k,f32(j)*scale,lost,f32(moment)/max(1.0,f32(j)),depth);
   var bubbles = airOf(a.w);
   if (gas<0) {
     let keep = max(0.0,1.0+f32(gas)*scale/max(bubbles.x+bubbles.y,1e-9));

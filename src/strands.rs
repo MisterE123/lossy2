@@ -290,15 +290,38 @@ mod tests {
         assert!(flux<0.001);
     }
 
+    #[test] fn player_supply() {
+        let eye=vec3(-45.45,0.73,-494.65);
+        let caves=crate::scenes::get("caves").unwrap();
+        let p=crate::trace::plan(&*caves,593250511,&crate::plan::Aabb::around(eye,Vec3::splat(16.0)));
+        let lanes=lines(&p,eye);
+        let mut total=0.0;
+        let mut above=0.0;
+        for s in p.supplies.iter().filter(|s|s.end.distance(eye)<6.0) {
+            let j=s.jet;
+            let q=lanes.iter().filter(|l|l.seed==j.seed)
+                .map(|l|l.ds*l.flux*if l.links&3==3 {1.0} else {0.5}).sum::<f32>()*1000.0;
+            assert!((q-j.q).abs()<0.001);
+            total+=q;
+            if s.end.y>eye.y {above+=q;}
+        }
+        println!("player fall {total:.3} L/s, {above:.3} L/s with a higher surveyed end");
+        assert!((total-70.746).abs()<0.01 && (above-43.522).abs()<0.01);
+    }
+
     #[test] fn strand_programs() {
-        for id in ["caves","sewers"] {
-            let own=crate::scenes::get(id).unwrap().source();
+        for scene in crate::scenes::all() {
+            let id=scene.id();
+            if crate::scenes::BENCHES.contains(&id) {continue;}
+            let own=scene.source();
             for (name,parts) in [
                 ("flow", &["@","field.wgsl","wave.wgsl","flow.wgsl","parcels.wgsl","strands.wgsl"][..]),
                 ("sheets",&["@","field.wgsl","alive.wgsl","parcels.wgsl","sheets.wgsl"][..]),
                 ("shade",&["@","field.wgsl","wave.wgsl","shade.wgsl"][..]),
             ] {
-                let src=crate::gpu::compose(name,&own,parts,id=="caves");
+                if name!="flow" && !matches!(id,"caves"|"sewers") {continue;}
+                println!("validating {name} for {id}");
+                let src=crate::gpu::compose(name,&own,parts,scene.bodies());
                 use wgpu::naga::{front::wgsl,valid::*};
                 let m=wgsl::parse_str(&src).unwrap_or_else(|e|panic!("{id} {name}: {}",e.emit_to_string(&src)));
                 Validator::new(ValidationFlags::all(),Capabilities::all()).validate(&m)

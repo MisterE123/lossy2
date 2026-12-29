@@ -1,4 +1,4 @@
-// Moving water round the walker: a square of cells that goes with them (flow.wgsl moves it, shade.wgsl draws it). Both name the same buffers: wu, wsa (how much higher the surface stands than at rest, its speed along x and z at the far faces of the cell, two depths of entrained air), wbd (height of the ground, height at rest, which cell of the world, 1: water can be here), wcs (gathered light).
+// Moving water round the walker: a square of cells that goes with them (flow.wgsl moves it, shade.wgsl draws it). Both name the same buffers: wu, wsa (how much higher the surface stands than at rest, its speed along x and z at the far faces of the cell, two depths of entrained air), wbd (height of the ground, height at rest, which cell of the world, 0.75: shore, 1: water, 2: live film), wcs (gathered light).
 // Each step of the water has its own time, age of the splash and place of the feet (flow.rs, `moment`); what is not a step, the light among them, has those of the picture.
 struct Wu { org: vec4i, /* cell at the corner; pictures so far; 1: it runs */ at: vec4f, /* height the water is looked for at, length of a step, time, how strongly it goes back to rest */ body: vec4f, /* the walker's feet, how wide they are */ bvel: vec4f, /* how they move; 1: in the water */ torch: vec4f, /* where the lamp is; its power */ net: vec4f, /* the lamp's mirror image in the water looks up out of it: what it sees gets the light that the water throws */ splash: vec4f, /* where someone jumped in (x, z), seconds since, how hard */ mir: mat4x4f, rain: vec4f, /* 0 idle, else 1 + drops due, step number, fraction, wet contacts */ drops: array<vec4f,16>, entry: array<vec4f,4>, impacts: array<vec4f, 12>, eye: vec4f /* the walker's eye */ }
 const WN = 256;
@@ -17,7 +17,7 @@ const MIX = 393216u;
 const FILM = 0.0005;
 const CN = 384;
 const CL = 7;
-struct Wave { ok: bool, rest: f32, e: f32, g: vec2f, v: vec2f, gas: vec2f, deep: f32, moment: f32, short: f32 }
+struct Wave { ok: bool, rest: f32, e: f32, g: vec2f, v: vec2f, gas: vec2f, deep: f32, moment: f32, short: vec4f }
 // Two depths in metres. Bias the high half into the normal range
 // of the containing float. Empty cells always have the all-zero word.
 fn airOf(x: f32) -> vec2f {
@@ -26,19 +26,6 @@ fn airOf(x: f32) -> vec2f {
 fn airWord(gas: vec2f) -> f32 {
   if (gas.x + gas.y <= 0.00001) { return 0.0; }
   return bitcast<f32>(pack2x16float(gas * 16.0 + vec2f(0.0, 1.0)));
-}
-// Strength at the foot of a jet, in metres of entrained air. The reach
-// of the spray grows with the same normal impact power.
-fn wetRockAt(p: vec3f) -> f32 {
-  var gas = 0.0;
-  for (var i = 0u; i < u32(wu.rain.w); i++) {
-    let v = wu.impacts[i];
-    var x = (p - v.xyz) / (0.18 + 10.0 * abs(v.w));
-    x.y *= select(1.0,0.41,x.y>0.0);
-    let weight = max(1.0 - dot(x, x), 0.0);
-    gas += abs(v.w) * weight * weight;
-  }
-  return min(gas, 0.085);
 }
 // Apparent elevation is gas volume. It never enters pressure or flux.
 // Only air that has reached the top raises the visible interface.
@@ -81,7 +68,7 @@ fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { re
   o.ok = true; for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvInside(k); var s = m; var r = mid.y; var d = mid.x; if (b.w > 0.5 && abs(b.y - mid.y) < 0.3) { s = wsa[wvAt(k)]; r = b.y; d = b.x; } let w = wx[i + 1] * wz[j + 1]; if (wu.rain.x>0.0 && b.w>0.5 && abs(b.y-mid.y)<0.3) {
       let mix_ = wsa[wvAt(k)+MIX];
       o.moment += w*mix_.x;
-      o.short += w*dot(bands(mix_.zw),vec4f(1.0));
+      o.short += w*bands(mix_.zw);
     }
     o.e += w * s.x; o.rest += w * r; o.v += w * s.yz; var lift = 0.0;
     if (s.w != 0.0) {
@@ -91,7 +78,35 @@ fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { re
     }
     o.deep += w * max(r + s.x - d, 0.0); o.g += vec2f(dx[i + 1] * wz[j + 1], wx[i + 1] * dz[j + 1]) * (r + s.x + lift) / WD; } } return o; }
 // The variance of unresolved slope is k² E / (g + sigma k²/rho).
-// The light net traces resolved slopes only.
+// Reconstruct the four directional energies in local packets. Each
+// vertex owns a bearing within its quadrant and a wavelength near 10 cm.
+// Use a partition of energy (squared amplitude), including across the
+// two overlapping current histories. The light net sees the same slopes.
 fn roughWater(w: Wave) -> f32 {
-  return min(0.32,sqrt(370.0*max(w.short,0.0)));
+  return min(0.18,sqrt(370.0*dot(w.short,vec4f(1.0))));
+}
+fn waterSlope(w: Wave, q: vec2f) -> vec2f {
+  let power=dot(w.short,vec4f(1.0));
+  if (power<1e-9) {return w.g;}
+  let t=wu.at.z;
+  var slope=vec2f(0);
+  for(var j=0;j<2;j++) {
+    let u=fract(t*1.6+0.5*f32(j))-0.5;
+    let p=(q-w.v*(u*0.625))*3.2;
+    let base=floor(p);
+    for (var i=0;i<4;i++) {
+      let site=base+vec2f(f32(i&1),f32(i>>1));
+      let r=h33(vec3f(site,f32(j)+9.7));
+      let d=p-site;
+      let weight=(1.0-abs(d.x))*(1.0-abs(d.y))*(1.0-2.0*abs(u));
+      let bin=(i32(site.x)&1)+2*(i32(site.y)&1);
+      let a=1.50*(r.x-0.5);
+      let axis=vec2f(cos(a),sin(a))*select(1.0,-1.0,(bin&1)!=0);
+      let dir=select(axis,vec2f(-axis.y,axis.x),bin>1);
+      let k=51.0+23.0*r.y;
+      let phase=k*dot(dir,d)/3.2-sqrt(k*(9.81+0.000072*k*k))*t+6.283*r.z;
+      slope+=dir*cos(phase)*sqrt(weight*w.short[bin]);
+    }
+  }
+  return w.g+slope*sqrt(min(2680.0,0.235/power));
 }

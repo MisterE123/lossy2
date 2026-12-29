@@ -88,7 +88,9 @@ impl Flow {
         let (steps, rest) = due(self.rest + dt); self.rest = rest; let org = ((vec2(eye.x, eye.z) / D).floor().as_ivec2()) - N / 2; /* no cell of the old square is in the new one: then nothing of it may be taken for the new one's, whatever their keys say (wvKey comes round again after 84 km) */ let away = self.lay.is_some_and(|l| (org.as_i64vec2() - l.as_i64vec2()).abs().max_element() >= N as i64); self.lay = Some(org);
         let half = N as f32 * D * 0.5;
         self.drops.retain(|d| (d.0.x-eye.x).abs()<half && (d.0.z-eye.z).abs()<half && (d.0.y-feet.y).abs()<6.0);
-        if self.falling() || !self.drops.is_empty() || (self.splash.force>0.0 && time-self.splash.when<0.2) {
+        let running = plan.waters.iter().any(|w| !w.gone() && w.celled() && w.mask[3]&4095!=0
+            && w.lo.x<eye.x+half && w.hi.x>eye.x-half && w.lo.z<eye.z+half && w.hi.z>eye.z-half);
+        if running || self.falling() || !self.drops.is_empty() || (self.splash.force>0.0 && time-self.splash.when<0.2) {
             self.active_until=time+12.0;
         }
          let far = vec2(lamp.2.x, lamp.2.z).normalize_or(Vec2::ZERO) * (1.2 + 3.0 * (1.0 + lamp.2.y).clamp(0.0, 1.0)); let corner = ((vec2(eye.x, eye.z) + far) / NET).floor() * NET - CN as f32 * NET * 0.5;
