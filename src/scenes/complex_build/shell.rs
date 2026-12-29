@@ -10,6 +10,7 @@ impl Build<'_> {
             let flood = s.fittings.iter().any(|i| matches!(i.kind, "Water"|"Failed drain"));
             (contract, age, wear, if flood {0.9} else {0.12 + 0.29 * wear})
         };
+        let start = self.out.prims.len();
         let damage = ((wear*10.+water*5.+self.r.range(0., 3.)).min(15.)) as u32;
         let style = match s.usage {
             "Bunks"|"Barracks"|"Rest" => 2, "Mess"|"Pantry" => 12,
@@ -120,6 +121,32 @@ impl Build<'_> {
                 "Platform" => self.bx(Frame {p: c, q: f.q}, [0., 0.065, 0.], [0.85, 0.075, 3.5], CONC),
                 "Grated sump" => self.bx(Frame {p: c, q: f.q}, [0., t.height as f32, 0.], [1.5, 0.014, 2.], IRON),
                 _ => {}
+            }
+        }
+        // Height above standing water is independent of the part's rotation.
+        // Negative tags are reserved for stone piles.
+        let damp = (water.clamp(0.,1.)*15.).round() as u32;
+        for (i,part) in self.out.prims[start..].iter_mut().enumerate() {
+            if matches!(part.mat,LIME|TRACE|DUST) {
+                // Paint volumes replace the hit frame. Retain the slab frame
+                // so joints, grain and floor height continue right through.
+                let local = f.q.conjugate() * (part.pos-f.p);
+                let axis = f.q.conjugate() * (Quat::from_array(part.rot.to_array()) * Vec3::X);
+                let mut size = part.size;
+                if axis.z.abs()>axis.x.abs() {size = vec3(size.z,size.y,size.x)}
+                size.y = 0.024 + water.clamp(0.,1.)*0.012;
+                // Each tag holds a signed millimetre offset and a span in 5 cm units.
+                let pack = |x: f32, span: f32| {
+                    (x*1000.+16384.).round().clamp(0.,32767.)
+                        + (span*20.).round().min(511.)*32768.
+                };
+                *part = Prim::cuboid(part.pos,f.q,size,0.002).paint().layer(6)
+                    .tag(pack(local.x,w),pack(local.z,end)).mat(part.mat).seed(self.key);
+            }
+            if matches!(part.mat,5|IRON|SHEET|CAST|STOVE|ZINC|GRIP|BARREL) {
+                part.par.w = f.p.y.abs();
+                part.seed = (hash(&[self.key,i as u32]) & 0xffff_e000)
+                    | (u32::from(f.p.y<0.)<<12) | damp<<8 | (self.key & 255);
             }
         }
         if water>0.27&&p.work.is_some()&&s.shape!=Shape::Run {

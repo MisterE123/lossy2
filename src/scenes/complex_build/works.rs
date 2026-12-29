@@ -76,18 +76,20 @@ impl Build<'_> {
         if s.usage=="Drift" && s.lining=="Brick" {
             let side = if self.key&256!=0 {1.} else {-1.};
             let x = side*(w-0.161);
-            self.out.add(f.block([x,-0.042,0.],[0.063,0.074,l]).carve().mat(8).layer(7));
+            self.out.add(f.block([x,-0.042,0.],[0.063,0.074,l]).carve().mat(GUTTER).seed(self.key).layer(7));
             for k in [-1.,1.] {
-                self.out.add(f.block([k*(w-0.022),0.048,0.],[0.059,0.071,l]).mat(25).layer(6).seed(self.key));
+                self.out.add(f.block([k*(w-0.022),0.048,0.],[0.059,0.071,l]).mat(CONC).layer(6).seed(self.key));
             }
-            self.bx(f,[x-side*0.077,0.,0.],[0.022,0.018,l],IRON);
-            for _ in 0..(l*0.69) as i32 {
-                let z = self.r.range(0.37-l,l-0.37);
-                for _ in 0..5 {
-                    let at = self.r.range(-0.22,0.22)+z;
-                    let u = side*(self.r.range(0.12,0.21)-w);
-                    let r = self.r.range(0.014,0.046);
-                    self.fragment(f,u,0.,at,r,28);
+            // Broken lips at the ends of successive pours.
+            let n = (l*0.92).ceil() as i32;
+            let run = l/n as f32;
+            for i in 0..n {
+                let z = (2*i+1) as f32*run-l;
+                let step = self.r.range(0.006,0.024);
+                self.bx(f,[x-side*0.077,step-0.02,z],[0.026,0.02,run-0.006],CONC);
+                if self.r.chance(water+0.28) {
+                    self.out.add(Prim::block(f.at(x-side*0.09,0.,z+run),f.q,vec3(0.056,0.039,0.13),
+                        6,self.r.u(),0.003).carve().mat(GUTTER).layer(9));
                 }
             }
         }

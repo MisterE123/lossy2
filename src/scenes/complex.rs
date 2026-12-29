@@ -21,6 +21,16 @@ pub struct Complex;
 const CONC: u32 = 4;
 const IRON: u32 = 6;
 const WOOD: u32 = 7;
+const SHEET: u32 = 31;
+const CAST: u32 = 32;
+const STOVE: u32 = 33;
+const ZINC: u32 = 34;
+const GRIP: u32 = 35;
+const GUTTER: u32 = 36;
+const LIME: u32 = 37;
+const TRACE: u32 = 38;
+const DUST: u32 = 39;
+const BARREL: u32 = 40;
 
 fn world(p: V, y: f64) -> Vec3 {
     vec3(p.x as f32, y as f32, p.y as f32)
@@ -94,7 +104,7 @@ impl Scene for Complex {
     }
 
     fn ground(&self, m: u32, _: Vec3) -> Ground {
-        match m {3|23|27 => Ground::Rock, 5|6 => Ground::Plate, 7 => Ground::Wood, 17|24|25|28 => Ground::Brick, _ => Ground::Concrete}
+        match m {3|23|27 => Ground::Rock, 5|6|SHEET|CAST|STOVE|ZINC|GRIP|BARREL => Ground::Plate, 7 => Ground::Wood, 17|24|25|28 => Ground::Brick, _ => Ground::Concrete}
     }
 
     fn spawn(&self, seed: u32) -> (Vec3, f32) {

@@ -43,12 +43,13 @@ impl Build<'_> {
         for k in [-1.,1.] {
             for j in [-1.,1.] {
                 self.bx(f,[k*a,head*0.5,j*a],[0.058,head*0.5,0.058],5);
-                self.bx(f,[k*car,1.07,j*car],[0.042,1.07,0.042],5);
             }
-            self.bx(f,[k*a,head*0.5,0.],[0.047,head*0.5,0.082],5);
-            self.bx(f,[k*(a-0.086),head*0.5,0.],[0.062,head*0.5,0.024],IRON);
-            for y in [0.05,1.07,2.12] {
-                self.bx(f,[k*car,y,0.],[0.038,0.044,car],5);
+            // Solid guide shoes and folded sheet sides with a lookout slot.
+            self.bx(f,[k*(a-0.044),head*0.5,0.],[0.094,head*0.5,0.062],IRON);
+            self.bx(f,[k*car,0.695,0.],[0.037,0.67,car],SHEET);
+            self.bx(f,[k*car,2.,0.],[0.037,0.148,car],SHEET);
+            for j in [-1.,1.] {
+                self.bx(f,[k*car,1.61,j*(car-0.148)],[0.037,0.252,0.148],5);
             }
             self.bx(f,[0.,head,k*0.57],[a,0.112,0.064],IRON);
             self.bx(f,[k*0.26,head,0.],[0.048,0.083,a],IRON);
@@ -67,22 +68,16 @@ impl Build<'_> {
         for y in [0.025,2.16] {self.bx(f,[0.,y,0.],[car,0.047,car],5)}
         // Sheet kick panels keep loose cargo out of the shaft.
         self.bx(f,[0.,1.09,car],[car,1.05,0.029],WOOD);
-        for k in [-1.,1.] {self.bx(f,[k*car,0.54,0.],[0.019,0.52,car],5)}
-        for i in -2..=2 {
-            for k in [-1.,1.] {
-                self.bar(f,[k*car,1.07,i as f32*car*0.33],[k*car,2.14,i as f32*car*0.33],0.014,IRON);
-            }
-        }
         for stop in s.floor.iter().chain(&s.landings) {
             let y = (*stop-s.floor[0]) as f32;
             let gate = f.on(0.,y,-a,0.);
             for v in [0.07,2.04] {
                 self.bx(gate,[0.,v,0.],[a,0.047,0.042],5);
             }
-            for j in 0..4 {
-                let x = (j as f32/2.-1.)*a;
+            for j in 0..3 {
+                let x = (j as f32*2./3.-1.)*a;
                 for k in [-1.,1.] {
-                    self.bar(gate,[x,1.05+k*0.97,k*0.02],[x+a/2.,1.05-k*0.97,k*0.02],0.017,IRON);
+                    self.bar(gate,[x,1.05+k*0.97,k*0.02],[x+2.*a/3.,1.05-k*0.97,k*0.02],0.017,IRON);
                 }
             }
         }
@@ -90,30 +85,32 @@ impl Build<'_> {
             let q = f.on(0., i as f32*rise*n as f32, 0., -((i%4) as f32)*FRAC_PI_2);
             let top = rise*n as f32;
             self.bx(q, [mid, -0.105, -mid], [width*0.5, 0.105, width*0.5], CONC);
-            // Steel channels and precast treads with open risers.
-            let steel = Frame {p: q.at(b-0.049, top*0.5-0.08, 0.),
+            // Closed concrete flight. One raked waist carries all the treads.
+            // Its upper face meets the noses without crossing the walking line.
+            let length = well.hypot(top);
+            let waist = Frame {p: q.at(mid,top*0.5-0.095*length/well,0.),
                 q: q.q*Quat::from_rotation_x(-top.atan2(well))};
-            self.bx(steel, [0.; 3], [0.044, 0.138, well.hypot(top)*0.5], IRON);
-            self.bx(steel, [0.098-width, 0., 0.], [0.044, 0.138, well.hypot(top)*0.5], IRON);
+            self.bx(waist,[0.;3],[width*0.5,0.095,length*0.5],CONC);
             for j in 0..n {
                 let y = (j+1) as f32*rise;
-                self.bx(q, [mid, y-0.056, (j as f32+0.5)*g-a], [width*0.499, 0.056, g*0.5+0.016], CONC);
+                self.bx(q,[mid,y-rise*0.5,(j as f32+0.5)*g-a],
+                    [width*0.499,rise*0.5,g*0.5],CONC);
             }
-            self.bar(q,[a,0.95,-a],[a,top+0.95,a],0.026,IRON);
-            self.bar(q,[a,0.48,-a],[a,top+0.48,a],0.015,5);
+            self.bar(q,[a,0.95,-a],[a,top+0.95,a],0.026,GRIP);
+
             let x = b-0.05;
-            for k in 0..=2 {
-                let z = well*k as f32*0.5-a;
-                let y = top*k as f32*0.5;
+            for k in [0.,1.] {
+                let z = well*k-a;
+                let y = top*k;
                 self.bar(q, [x, y-0.06, z], [x, y+0.94, z], 0.021, IRON);
             }
             let railing = i%4!=0 || !s.landings.iter().chain([&s.floor[0]])
                 .any(|v|(*v-s.floor[0]-i as f64*top as f64).abs()<0.001);
             for y in [0.49, 0.94]{
-                self.bar(q, [x, y, -a], [x, y+top, a], 0.024, IRON);
+                self.bar(q, [x, y, -a], [x, y+top, a], 0.024, GRIP);
                 if railing {
-                    self.bar(q, [x, y, -a], [x, y, -x], 0.024, IRON);
-                    self.bar(q, [x, y, -x], [a, y, -x], 0.024, IRON);
+                    self.bar(q, [x, y, -a], [x, y, -x], 0.024, GRIP);
+                    self.bar(q, [x, y, -x], [a, y, -x], 0.024, GRIP);
                 }
             }
             if railing {self.bar(q, [x, -0.05, -x], [x, 0.94, -x], 0.022, IRON)}
@@ -133,13 +130,9 @@ impl Build<'_> {
                 self.bx(q, [(w+b)*0.5, -0.14, 0.], [(w-b)*0.5, 0.14, if i%2==0 {w} else {b}], CONC);
                 let lo = if i<=1 {-a} else {-b};
                 let hi = b;
-                for h in [0.5, 0.98]{
-                    self.bar(q, [b+0.045, h, lo], [b+0.045, h, hi], 0.024, IRON)
-                }
-                for k in 0..=3 {
-                    let z = lo+(hi-lo)*k as f32/3.;
-                    self.bar(q, [b+0.045, 0., z], [b+0.045, 0.98, z], 0.021, IRON)
-                }
+                // Solid apron at the stops catches tools dropped on the walk.
+                self.bx(q,[b+0.045,0.461,(lo+hi)*0.5],[0.035,0.47,(hi-lo)*0.5],5);
+                self.bar(q,[b+0.045,0.947,lo],[b+0.045,0.947,hi],0.026,GRIP);
             }
         }
     }

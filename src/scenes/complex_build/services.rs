@@ -73,8 +73,8 @@ impl Build<'_> {
         for k in [-1., 1.] {
             self.bx(a, [0., -0.018, k*0.17], [0.26, 0.023, 0.02], IRON);
         }
-        for i in -6..=6 {
-            self.bx(a, [i as f32*0.038, -0.016, 0.], [0.011, 0.019, 0.17], IRON);
+        for i in -4..=4 {
+            self.bx(a, [i as f32*0.055, -0.016, 0.], [0.017, 0.019, 0.17], IRON);
         }
     }
 
@@ -94,7 +94,7 @@ impl Build<'_> {
         let hand = if self.key & 256 == 0 {1.} else {-1.};
         let x = hand*(w*0.58).min(1.28);
         let crown = (h-0.51).min(2.55);
-        let feed = if electric {0.} else {x};
+        let feed = if electric {0.} else if s.usage=="Reservoir" {-hand*(w-0.67)} else {x};
         let top = h-0.34;
         if plant || electric || wet || beds || s.usage=="Mess" {
             let r = if wet {0.046} else {0.021};
@@ -128,10 +128,11 @@ impl Build<'_> {
                         self.bx(a, [px, y, 0.069], [0.037, 0.033, 0.094], IRON);
                     }
                 }
+                self.deposit(a.on(-x,0.,0.36,0.),0.34,0.36,LIME);
                 let valve = a.on(-x, 1.14, 0.175, 0.);
                 self.bar(valve, [0.; 3], [0., 0., 0.216], 0.026, IRON);
                 self.add(Prim::torus(valve.at(0., 0., 0.206),
-                    valve.q*Quat::from_rotation_x(FRAC_PI_2), 0.136, 0.012, PI), 5);
+                    valve.q*Quat::from_rotation_x(FRAC_PI_2), 0.136, 0.012, PI), GRIP);
                 for k in 0..3 {
                     let theta = k as f32*PI*2./3.;
                     self.bar(valve, [0., 0., 0.206],

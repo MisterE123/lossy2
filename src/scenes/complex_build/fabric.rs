@@ -1,6 +1,11 @@
 use super::*;
 
 impl Build<'_> {
+    // Floor relief clips the thin edges of the deposit.
+    pub(super) fn deposit(&mut self, f: Frame, x: f32, z: f32, m: u32) {
+        self.out.add(f.block([0.,0.,0.],[x,0.022,z]).paint().layer(6).mat(m).seed(self.key));
+    }
+
     // Fines occur much more frequently than whole pieces.
     pub(super) fn fragment(&mut self, f: Frame, x: f32, y: f32, z: f32, r: f32, m: u32) {
         let thin = if m == 29 {0.094} else {self.r.range(0.24, 0.64)};
@@ -75,9 +80,26 @@ impl Build<'_> {
         let brick = s.lining == "Brick";
         if !brick && matches!(self.key & 15, 0|5|6|9) {return}
         if l < 0.8 || spring < 0.54 {return}
+        if !brick && damage>0 && s.shape==Shape::Room && spring>=s.height as f32-0.01 {
+            // Debonding along the soffit of a damp pour.
+            let x = self.r.range(-0.61,0.61)*w;
+            let z = self.r.range(-0.43,0.64)*l;
+            let area = 0.16+damage as f32*0.015;
+            let a = f.on(x,0.,z,0.19);
+            self.out.add(Prim::block(a.at(0.,spring,0.),a.q,vec3(area,0.021,area*1.35),
+                8,self.r.u(),0.003).carve().layer(7).mat(CONC));
+            self.deposit(a,area*1.65,area*2.2,DUST);
+            for _ in 0..(area*118.) as i32 {
+                let r = 0.014+area*0.34*self.r.f().powi(2);
+                let reach = area*2.6-r*4.;
+                let u = self.r.range(-reach,reach);
+                let v = self.r.range(-reach,reach);
+                self.fragment(a,u,0.,v,r,29);
+            }
+        }
         for side in [-1., 1.] {
             for _ in 0..(l/4.2).ceil() as i32 {
-                let base = if s.shape==Shape::Room {0.38} else {0.13};
+                let base = if s.shape==Shape::Room {0.38} else if brick {0.53} else {0.13};
                 if !self.r.chance(base + damage as f32*0.049) {continue}
                 let z = self.r.range(0.45-l, l-0.45);
                 let a = f.on(side*w, 0., z, -side*FRAC_PI_2);
@@ -99,13 +121,13 @@ impl Build<'_> {
                     }
                 }
                 for _ in 0..(size*97.) as i32 {
-                    let x = self.r.range(-0.28, 0.28);
+                    let spread = (0.29+0.45*y).min(l-z.abs());
+                    let x = self.r.range(-spread, spread);
                     let gutter = s.usage=="Drift" && (side>0.)==(self.key&256!=0);
-                    let d = if gutter {self.r.range(0.27,0.36)} else {
-                        self.r.range(0.074, if s.shape==Shape::Room {0.69} else {0.34})
-                    };
+                    let d = self.r.range(0.09, (0.48+0.37*y).min(w));
                     let r = 0.01 + 0.41*size*self.r.f().powi(2);
-                    self.fragment(a, x, 0., d, r, m);
+                    let bottom = if gutter && d<0.226 {-0.11} else {0.};
+                    self.fragment(a, x, bottom, d, r, m);
                 }
             }
         }

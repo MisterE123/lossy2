@@ -46,19 +46,26 @@ impl Build<'_> {
         let x = length*0.5;
         let h = self.r.range(0.733,0.799);
         let seat = self.r.range(0.425,0.471);
-        let reach = self.r.range(0.623,0.704);
+        let reach = self.r.range(0.623,0.676);
+        // The loose bench slides towards the table to clear the aisle.
+        let loose = self.r.range(0.045,0.16)*loss;
+        let bench = a.on(-loose*1.56,0.,-reach+loose*0.47,-loose);
+        self.deposit(a.on(x-0.21,0.,reach,0.29),0.23,0.33,DUST);
+        self.deposit(bench.on(-x+0.21,0.,-0.098,0.),0.123,0.29,TRACE);
         for k in [-1.,1.] {
             let u = k*(x-0.23);
             self.bx(a,[u,h-0.083,0.],[0.046,0.042,0.355],5);
-            self.bx(a,[u,seat-0.082,0.],[0.046,0.043,reach+0.114],5);
+            self.bx(a,[u,seat-0.082,0.19],[0.046,0.043,reach-0.076],5);
             for b in [-1.,1.] {
-                self.bx(a,[u,0.017,b*reach],[0.091,0.017,0.091],IRON);
-                self.bar(a,[u,0.,b*reach],[u,seat-0.05,b*reach],0.034,5);
+                let foot = if b<0. {bench.on(0.,0.,reach,0.)} else {a};
+                self.bx(foot,[u,0.017,b*reach],[0.091,0.017,0.091],IRON);
+                self.bar(foot,[u,0.,b*reach],[u,seat-0.032,b*reach],0.034,5);
                 self.bar(a,[u,0.,b*0.37],[u,h-0.072,b*0.185],0.036,5);
             }
             if k<0. || !self.r.chance(loss*0.27) {
                 let edge = self.r.range(0.108,0.138);
-                self.bx(a,[0.,seat-0.022,k*reach],[x,0.027,edge],WOOD);
+                let plank = if k<0. {bench} else {a.on(0.,0.,reach,0.)};
+                self.bx(plank,[0.,seat-0.022,0.],[x,0.027,edge],WOOD);
             }
         }
         self.bx(a,[0.,seat-0.082,0.],[x-0.21,0.035,0.043],IRON);
@@ -103,7 +110,14 @@ impl Build<'_> {
         let mut planks = [true;4];
         for j in 1..3 {planks[j] = !locker && !self.r.chance(loss*0.37)}
         for (j,present) in planks.iter().enumerate() {
-            if *present {self.bx(a,[0.,0.16+(h-0.16)*j as f32/3.,0.],[length*0.5,0.021,z],WOOD)}
+            if !*present {continue}
+            let mut shelf = a.on(0.,0.16+(h-0.16)*j as f32/3.,0.,0.);
+            if j==1 && self.r.chance(loss*0.83) {
+                let drop = (h-0.16)/3.-0.057;
+                shelf.p.y-=drop*0.5;
+                shelf.q *= Quat::from_rotation_z(-drop.atan2(length));
+            }
+            self.bx(shelf,[0.;3],[length*0.5,0.021,z],WOOD);
         }
         for i in 0..=n {
             let x = i as f32*span-length*0.5;
@@ -115,7 +129,7 @@ impl Build<'_> {
             for j in 0..=3 {
                 if !planks[j] {continue}
                 let y = 0.16+(h-0.16)*j as f32/3.;
-                if locker || j==3 || self.r.chance(0.49+0.48*loss) {continue}
+                if locker || j==1 || j==3 || self.r.chance(0.49+0.48*loss) {continue}
                 let w = span*self.r.range(0.17,0.32);
                 let t = self.r.range(0.072,0.15);
                 let c = b.on(self.r.range(-0.13,0.13)*span,y+0.02+t,0.,self.r.range(-0.1,0.1));
@@ -133,12 +147,15 @@ impl Build<'_> {
                 self.bx(a,[k*(width-0.1),0.383,0.4],[0.037,0.383,0.308],WOOD);
             }
         }
+        if !desk {
+            self.bx(a,[0.,0.041,0.11],[width-0.026,0.042,0.095],IRON);
+        }
         let n = (width/0.31).ceil() as i32;
         let x = width/n as f32;
         for j in 0..n {
             let f = a.on((2*j+1) as f32*x-width,0.,0.113,0.);
             let base = if desk {1.12} else {0.08};
-            self.bx(f,[0.,1.+base*0.5,0.],[x-0.007,1.-base*0.5,0.117],5);
+            self.bx(f,[0.,1.+base*0.5,0.],[x-0.007,1.-base*0.5,0.117],SHEET);
             if j>0 && self.r.chance(loss*0.73) {
                 self.bx(f,[0.,1.62,0.119],[x*0.66,0.14,0.006],8);
                 continue

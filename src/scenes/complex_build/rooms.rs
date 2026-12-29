@@ -44,7 +44,10 @@ impl Build<'_> {
         let doors = p.openings.iter().filter(|o|o.pair.contains(&s.key) && o.door != Door::Bricked)
             .map(|o|(f.q.conjugate()*(world(origin(p)+o.at, o.sill)-f.p), o.width as f32*0.5)).collect();
         let bay = Bay {w, l, doors};
-        let side = if self.key & 256 == 0 {1.} else {-1.};
+        // Free the side of the entrance nearest the cross passage.
+        let feeder = if self.key & 256 == 0 {1.} else {-1.};
+        let side = bay.doors.iter().filter(|(d,_)| d.x.abs()>w-0.28)
+            .min_by(|a,b|a.0.z.total_cmp(&b.0.z)).map_or(feeder,|(d,_)|-d.x.signum());
         let loss = (wear*0.88 + 0.37*water).clamp(0.07, 0.92);
         let use_ = s.usage;
         let mut fitted = false;
@@ -62,7 +65,8 @@ impl Build<'_> {
                     let (z, run) = bay.side(k, width);
                     let count = ((run-0.09)/(length+0.10)).floor() as i32;
                     for i in 0..count {
-                        let at = z+(i as f32-0.5*(count-1) as f32)*(length+0.10);
+                        let spare = run - (length+0.10)*count as f32;
+                        let at = z + k*spare*0.36 + (i as f32-0.5*(count-1) as f32)*(length+0.10);
                         let bed = f.on(k*(w-width*0.5-0.085), 0., at, if k>0. {PI} else {0.});
                         self.cot(bed, width, length, !ward && h>2.54, loss, builder);
                         fitted = true;
@@ -87,10 +91,12 @@ impl Build<'_> {
             }
             "Mess" => {
                 let len = (w*1.35).min(self.r.range(1.92, 2.75));
-                let mut z = l-1.065;
+                let shift = side*((w-0.5*len-0.19)*0.68).clamp(0.06,0.46);
+                let mut z = l-1.135;
                 while z > 1.45-l {
-                    if bay.clear(0., z, len*0.5, 0.88) {
-                        self.refectory(f.on(0., 0., z, 0.), len, loss);
+                    let skew = side*(0.018+0.075*loss);
+                    if bay.clear(shift, z, len*0.5+0.08, 0.97) {
+                        self.refectory(f.on(shift, 0., z, skew), len, loss);
                         fitted = true;
                     }
                     z -= 2.44;
@@ -155,23 +161,27 @@ impl Build<'_> {
             }
             "Engines"|"Pumps"|"Pump"|"Fuel"|"Cooling"|"Filter"|"Water gallery" => {
                 let tank = matches!(use_, "Fuel"|"Cooling"|"Filter");
-                let radius = (w*0.31).min(self.r.range(0.51, 0.77));
+                let original = (w*0.31).min(self.r.range(0.51, 0.77));
                 for k in [side,-side] {
+                    // Later auxiliaries were smaller and set back for access.
+                    let reserve = fitted && use_=="Engines";
+                    let radius = if reserve {original*self.r.range(0.63,0.84)} else {original};
                     let (z, run) = bay.side(k, 2.*radius);
                     if run<2.*radius+0.08 {continue}
                     let service = if use_=="Engines" {(w-2.*radius-0.89).clamp(0.13,0.71)} else {0.13};
-                    let length = (run-0.16).min(2.72);
-                    let z = if use_=="Engines" {z.min(l-1.12-length*0.5).max(z-run*0.5+length*0.5)} else {z};
+                    let length = (run-0.16).min(if reserve {1.91} else {2.72});
+                    let z = if use_=="Engines" {(z+if reserve {0.84} else {-0.23}).min(l-1.12-length*0.5).min(z+run*0.5-length*0.5).max(z-run*0.5+length*0.5)} else {z};
                     let a = f.on(k*(w-radius-service), 0., z, 0.);
                     if tank || (fitted && use_!="Engines") {
                         self.vessel(a, radius, h, use_=="Filter");
                     } else {
-                        self.motor(a, radius, length, h, loss);
+                        self.motor(a, radius, length, h, loss, reserve);
                     }
                     fitted=true;
                 }
+                let radius = original;
                 if use_=="Engines" && w>2.58 && l>3. && bay.clear(0.,l-0.68,w-0.32,0.66) {
-                    self.gantry(room_end,w,h,loss);
+                    self.gantry(room_end,w,h,loss,side);
                 } else if !fitted && bay.clear(0.,l-radius-0.17,radius,radius) {
                     self.vessel(f.on(0.,0.,l-radius-0.17,0.),radius,h,true);
                 }
