@@ -49,7 +49,7 @@ fn fragment(f: Vertex) -> @location(0) vec4f {
     if (planted()) {
         // Tight margins on resolved grains. Blend back to a Gaussian
         // footprint as a pinnule approaches the size of a pixel.
-        let thick = unpack4x8unorm(u32(f.relief)).z;
+        let thick = unpack4x8unorm(u32(max(0.,f.relief))).z;
         let width = mix(max(0.29,filterWidth),max(0.57,filterWidth),thick);
         let core = 1.-smoothstep(1.62-width,1.62+width,r2);
         alpha = mix(alpha,min(1.,1.15*f.tint.w)*core,0.93-0.30*width-0.24*thick);
@@ -57,7 +57,13 @@ fn fragment(f: Vertex) -> @location(0) vec4f {
     // Roll the normal away from the light on the flanks of thick
     // grains. A thin lamina gets very little of this change.
     var lit = f.tint.xyz;
-    if (planted()) {
+    if (planted() && f.relief<0.) {
+        let outward=unpack4x8unorm(u32(-1.-f.relief)).xy*2.-1.;
+        let y=dot(outward,f.xy);
+        let width=0.045+filterWidth*0.43;
+        alpha*=1.-smoothstep(0.74-width,0.74+width,y);
+        lit*=1.-0.24*y;
+    } else if (planted()) {
         let roundness = min(1.,0.39*r2);
         let shape = unpack4x8unorm(u32(f.relief));
         let bevel = 1.24 - 0.94*roundness + 0.47*dot(f.xy,shape.xy*2.-1.);

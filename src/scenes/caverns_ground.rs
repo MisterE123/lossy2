@@ -146,7 +146,10 @@ fn under_sky(seed: u32, a: &Aabb, plan: &mut Plan) {
                 let trap=if wall {ramp_day(0.,0.025,hollow)} else {ramp_day(-0.022,0.061,0.16-f.d(at+x)-f.d(at-x)-f.d(at+y)-f.d(at-y))};
                 let wet=seep_water(p,drip);
                 let ledge=ramp_day(-0.03,0.32,n.y);
-                let support=trap.max(ledge).max(ramp_day(0.55,0.91,wet));
+                // A wet wall alone need not carry a shelf. Require a
+                // pocket, a lip or a wet path feeding it from above.
+                let feed=if wall {wet.min(seep_water(p+x*2.5,drip))} else {0.};
+                let support=trap.max(ledge).max(ramp_day(0.55,0.91,feed));
                 let niche=wall && wet>=0.35 && support>0.22 &&
                     r.chance(support*wet*ramp_day(0.001,0.003,light));
                 let off=flat(p-c).length();
