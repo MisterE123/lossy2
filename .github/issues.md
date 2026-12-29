@@ -336,21 +336,3 @@ A first version is in BC. What it still lacks stands in "The sea after the proto
 
 ## done: Ice is never clear as glass
 In BD glaciers have windows of clear ice with bubbles, cracks and stones at their true depth. Branches, leaves and bones are still to come.
-
-## done: Ice is never clear as glass
-Glaciers have windows of clear ice since BD, with bubbles, cracks and stones at their true depth.
-
-## done: Square black holes in ice walls
-A covering was left out where rock lay deep under a later smooth cut. In the measured view 423 uncovered rays of 10,000 became none (BD).
-
-## Fallen blocks are cubes, whatever rock they fell from [caves, realism]
-Since BD the blocks have the stone of their own cave. Their shape does not follow its beds and cracks yet.
-
-## A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
-821.24,1.54,455.72 1.186 0.454 in seed 7: the rock is there and can be stood on, pieces of its surface are not drawn. Not the cause that made holes in ice.
-
-## A brook with a gap of one and a half metres [water, caves]
-Seed 18 at -15.6,66.5,-494.2: the water ends above a step in the bed and begins again below it, 32 cm lower. The steps came with BD's steep beds (`riffle` in caverns_new.rs). The test `every_stream_goes_somewhere_18` fails because of this one place (6.6 % of the cells have no beginning or end, 4 % are allowed).
-
-## Some piles of rubble stick out into another passage [caves, realism]
-Where a second way was dug beside a pile, its body can hang out as a shelf, flat below. A rule that moved or left out such piles took the bed from under some springs and falls and left a dry spot below the sea, so it is not in BD. It stands in commit 78569a8 (`seated`): the water has to be asked first.

@@ -24,7 +24,7 @@ fn leafVertex(vi: u32, ii: u32, lamp: bool) -> LO {
   let q = tufts[ii]; let s = scene_leaf(q, vi / 6u, q.count, vw.misc.w); let c = QQ[vi % 6u]; var o: LO; let r = distance(s.p, vw.eye.xyz); let wide = max(1.0 / sqrt(many(q)), vw.px.z * r * 0.6 / max(length(s.a), 1e-5)); var width = s.a * min(wide, 6.0);
   // The rachis is round. A ribbon fixed in the plane of the pinnae
   // disappears almost completely when viewed edge on.
-  if (s.shape == 4u || s.shape == 5u || s.shape == 8u) {
+  if (s.shape == 4u || s.shape == 5u) {
     let view = select(vw.eye.xyz, vw.tpos.xyz, lamp) - s.p;
     width = normalize(cross(view, s.b) + vec3f(1e-10)) * max(length(s.a), 0.68 * r * vw.px.z);
   }
@@ -37,32 +37,12 @@ fn leafVertex(vi: u32, ii: u32, lamp: bool) -> LO {
     let minWidth = min(length(width), 0.15 * length(width) + 0.50 * r * vw.px.z);
     width += across * select(-1.0, 1.0, projected >= 0.0) * max(0.0, minWidth - abs(projected));
   }
-  var p = s.p + width * c.x + s.b * c.y;
-  var uv = c;
-  var index = vi / 6u;
-  if (s.shape == 7u) {
-    // Two folded halves between turned-down rims. End and side curl
-    // meet along a sunken rib. The shadow uses these same vertices.
-    let panel = (index - 4u) % 12u;
-    index -= panel;
-    let x = f32(panel % 4u) - 1.5 + c.x * 0.5;
-    let y = (2.0 * f32(panel / 4u) + 1.0 + c.y) / 3.0 - 1.0;
-    let rim = max(abs(x) - 1.0, 0.0);
-    uv = vec2f(clamp(x, -1.0, 1.0), y);
-    let turn = h33(vec3f(f32(q.seed & 65535u), f32(index), 71.0));
-    let taper = (1.0 - y * y * 0.957) * (1.0 - 0.21 * y);
-    let side = uv.x * taper;
-    let lift = length(s.a) * (abs(side) * (0.26 + turn.x * 0.41) +
-        side * y * (turn.y - 0.5) + y * y * (0.19 + 0.55 * turn.z));
-    let sweep = y * y * (turn.x - 0.5) * 0.76 + y * (turn.z - 0.5) * side;
-    p = s.p + s.a * (side + sweep) + s.b * y + s.n * (lift - 0.00042 * rim);
-    if (f32(index + 12u) > f32(q.count) * many(q)) { p = s.p; }
-  }
+  let p = s.p + width * c.x + s.b * c.y;
   o.pos = vw.vp * vec4f(p, 1.0);
   if (lamp) { o.pos = vw.tvp * vec4f(p, 1.0); }
-   o.q = uv; var n = normalize(s.n); var fl = 1.0; if (dot(n, vw.eye.xyz - p) < 0.0) { n = -n; fl = -1.0; }
+   o.q = c; var n = normalize(s.n); var fl = 1.0; if (dot(n, vw.eye.xyz - p) < 0.0) { n = -n; fl = -1.0; }
   var irr = scene_sky(vec3f(0.0, 1.0, 0.0)) * 3.14159 * (0.5 + 0.5 * abs(n.y)) * s.open; if (!lamp) { irr += scene_lit(s.p, n, vw.misc.w); }
-  o.alb = vec4f(s.alb, s.rough); o.n = vec4f(n, s.thru); o.irr = vec4f(irr, r); o.p = vec4f(p, s.open); let id = h33(vec3f(f32(q.seed % 9973u), f32(index), 7.0)).x; o.x = vec4f(s.a, fl * id + select(0.0, -0.001, fl < 0.0)); o.y = vec4f(s.b, f32(s.shape)); return o;
+  o.alb = vec4f(s.alb, s.rough); o.n = vec4f(n, s.thru); o.irr = vec4f(irr, r); o.p = vec4f(p, s.open); let id = h33(vec3f(f32(q.seed % 9973u), f32(vi / 6u), 7.0)).x; o.x = vec4f(s.a, fl * id + select(0.0, -0.001, fl < 0.0)); o.y = vec4f(s.b, f32(s.shape)); return o;
 }
 // the outline of a blade: a little uneven, on some leaves nibbled or torn
 // A pinna is one strip in both passes. Its two combs meet on a rib.
@@ -72,14 +52,6 @@ fn fernCover(q: vec2f, footprint: vec2f, shape: f32, id: f32, len: f32) -> f32 {
   let t = 0.5 * (q.y + 1.0);
   let x = abs(q.x);
   let dx = max(footprint.x, 0.001);
-  if (shape == 8.0) {
-    let width = 0.93 - t * 0.38 + 0.09 * sin(t * 23.0 + 5.0 * id);
-    return sat(0.5 + (width - x) / dx);
-  }
-  if (shape == 7.0) {
-    let gap = smoothstep(0.76, 1.0, sin(q.y * 26.0 + q.x * 3.8 + id * 31.0));
-    return sat(0.5 + (1.02 - x - 0.13 * gap * gap) / dx);
-  }
   if (shape == 6.0) {
     let torn = 0.85 + 0.09 * sin(32.0 * t + 4.0 * id) - 0.29 * smoothstep(0.72, 0.99, sin(23.0 * t + q.x * 2.0 + id * 11.0));
     return sat(0.5 + (torn * sqrt(max(0.0, 1.0 - q.y * q.y)) - x) / dx);
@@ -126,13 +98,6 @@ fn inleaf(v: LO) -> bool {
   let lb = length(v.y.xyz); let e = gn(vec3f(q.y * lb / la * 2.3, select(0.0, 5.0, q.x > 0.0), id * 90.0)); if (abs(q.x) > w * (0.95 + 0.16 * e)) { return false; }
   if (id > 0.80) { let g = gn(vec3f(q.x * 2.6, q.y * lb / la * 2.6, id * 300.0)); if (g > 0.40 - 0.10 * abs(q.x)) { return false; } } return true; }
 @fragment fn fs_leaf_solid(v: LO) { if (!inleaf(v)) { discard; } }
-// Reserve a low-bit pattern in the Depth32Float shadow texel. It moves
-// the blocker by less than 0.13 mm per metre. The ray through the rock
-// cannot resolve these blades, which have no signed distance field.
-@fragment fn fs_frond_shadow(v: LO) -> @builtin(frag_depth) f32 {
-  if (!inleaf(v)) { discard; }
-  return bitcast<f32>((bitcast<u32>(v.pos.z) & 0xfffff800u) | 0x435u);
-}
 struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f, @location(3) d: vec4f }
 // a leaf from near: midrib and side veins, the skin arched between them, a fold along the middle, blotches, brown edges; and the flecks of sun that fall through the leaves above
 @fragment fn fs_leaf(v: LO) -> FO { if (!inleaf(v)) { discard; } var o: FO; let id = abs(v.x.w); let fl = select(1.0, -1.0, v.x.w < 0.0); let la = length(v.x.xyz); let lb = length(v.y.xyz); let A = v.x.xyz / max(la, 1e-6); let B = v.y.xyz / max(lb, 1e-6); let X = v.q.x * la; let Y = v.q.y * lb; let px = v.irr.w * vw.px.z;
@@ -142,24 +107,6 @@ struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f,
     let fold = sign(X) * fl;
     n += A * (0.17 * fold - 0.21 * fold * vein);
     alb *= 0.77 + 0.21 * abs(v.q.x) + 0.11 * v.q.y + 0.38 * vein;
-    if (v.y.w == 8.0) {
-      let bark = gn(vec3f(X * 680.0, Y * 98.0, id * 47.0));
-      n = normalize(v.n.xyz) + fl * A * (1.48 * v.q.x + 0.35 * bark);
-      alb *= max(0.10, 0.59 + 0.64 * bark + 0.15 * sin(17.0 * v.q.x + 2.3 * bark));
-    }
-    if (v.y.w == 7.0) {
-      let u = abs(v.q.x);
-      let ribs = 5.7 * v.q.y - u * (0.89 + 0.40 * v.q.y + 0.37 * u) +
-        id + 0.18 * sign(X) + 0.09 * sin(14.0 * v.q.y + id * 36.0);
-      let fade = 1.0 - smoothstep(0.00045, 0.0022, px);
-      let rib = 1.0 - smoothstep(0.0, 0.082, abs(fract(ribs) - 0.5));
-      let speck = gn(vec3f(X * 320.0, Y * 250.0, id * 89.0));
-      let rot = gn(vec3f(X * 63.0, Y * 49.0, id * 53.0));
-      n = normalize(v.n.xyz) - A * fold * (0.46 - 0.31 * vein) -
-        fl * B * (0.51 * v.q.y + fade * (0.12 * sin(ribs * 6.283) + 0.23 * speck));
-      alb *= max(0.10, 0.82 + 0.85 * rot + fade * (0.31 * rib + 0.62 * speck) + vein * 0.57);
-      alb *= 1.0 - 0.56 * smoothstep(0.81, 1.02, u + 0.25 * rot);
-    }
     if (v.y.w == 5.0) {
       let tip = smoothstep(-0.35, 0.98, v.q.y);
       alb *= mix(vec3f(0.13, 0.18, 0.10), vec3f(2.05, 1.54, 0.54), tip);
