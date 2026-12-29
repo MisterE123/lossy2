@@ -713,8 +713,8 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
             dn += sway.g + ringed(p.xz, sway.rest, sway.deep, 2.0 * wt * vw.px.z);
           }
           let bank = select(50.0, s.r - wt, s.ok && s.r >= wt && abs(s.p.y - w.level) < 0.65);
-          cover = washSea(p.xz, T0, amp, sea.w, wt, bank) * select(1.0, 0.22, sunk_);
-          if (cover > 0.0) { froth = 0.95 + 0.22 * gn(vec3f(p.xz * 5.0, T0 * 0.3)); }
+          // The wash along the rock is air in the water like all other white.
+          gas += vec2f(0.009, 0.018) * washSea(p.xz, T0, amp, sea.w, bank) * select(1.0, 0.22, sunk_);
         } else {
         let foot = wt * vw.px.z * sqrt(max(wt / max(vw.eye.y - w.level, 0.4), 1.0)); let sea = swell(p.xz, T0, amp, foot); let wind = vec2f(0.94, 0.34) * T0; var fine = vec2f(0.0); var a = 0.055; var f = 2.6; for (var k = 0; k < 4; k++) { let kp = keepw(foot / vw.px.z, 0.8 / f); let q = p.xz * f - wind * (0.5 + 0.28 * f32(k)) * sqrt(f) + f32(k) * 7.7; fine += vec2f(gn(vec3f(q, T0 * 0.5 + f32(k))), gn(vec3f(q.yx + 31.0, T0 * 0.5))) * a * kp; seaV_ += a * a * 0.35 * (1.0 - kp * kp); a *= 0.80; f *= 2.3; }
         dn = sea.yz + fine * smoothstep(0.0, 0.4, shoreD(p.xz)) * min(0.45 + amp * 2.2, 1.3); sig = sqrt(seaV_) * min(0.45 + amp * 2.2, 1.3); rough = pow(0.00003 + 2.0 * sig * sig * 0.5, 0.25); crest = max(sea.x / max(amp, 0.02), 0.0); if (sway.ok) { dn += sway.g + ringed(p.xz, sway.rest, sway.deep, 2.0 * wt * vw.px.z); }
@@ -735,14 +735,11 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
         let across = select(path, min(path, max(0.0, wv.deep) / max(0.42, abs(d.y))), wv.ok);
         let m = airLayer(p, velocity, gas, T0, wt, across, d.y);
         dn += m.xy;
-        // The wash of the sea along its rock lies there already.
-        if (m.z >= cover) {
-          cover = m.z;
-          froth = m.w;
-          // Fresh air scatters the incident spectrum, independently of the bed.
-          scum = vec3f(0.91);
-          rough = mix(rough, 0.24, cover);
-        }
+        cover = m.z;
+        froth = m.w;
+        // Fresh air scatters the incident spectrum, independently of the bed.
+        scum = vec3f(0.91);
+        rough = mix(rough, 0.24, cover);
       }
       n = normalize(vec3f(-dn.x, 1.0, -dn.y)); /* does the sight line come from under the surface? On a level one it does if it goes up. A stream that runs down a slope is met from the front by lines that go up: taken for one seen from below, it was a dark mirror over the height of the eye */ if (d.y > 0.0) { var lean = vec2f(0.0); if ((w.mask.w & 0xffffu) > 0u) { let e = 0.12; lean = vec2f(wetUp(w, p.xz + vec2f(e, 0.0)) - wetUp(w, p.xz - vec2f(e, 0.0)), wetUp(w, p.xz + vec2f(0.0, e)) - wetUp(w, p.xz - vec2f(0.0, e))) / (2.0 * e); } if (d.y > dot(lean, d.xz)) { n = -n; } else { n = normalize(n - d * max(dot(n, d) + 0.05, 0.0)); } }
       optical = splitRay(crossing(vw.eye.xyz, d, wt, n, u32(wi), select(1.0, 1.333, sunk_), select(1.333, 1.0, sunk_)), d);
@@ -986,8 +983,8 @@ fn windSea(x: vec2f, t: f32, d: vec3f, px: f32, slope: vec2f, amp: f32) -> vec2f
 }
 // The last crest and the water draining back through it. Distance comes
 // from the solid at the contact, so even a stack far from the shore breaks it.
-// What a wader stirs up is air in the water like everywhere else (airLayer).
-fn washSea(x: vec2f, t: f32, amp: f32, wave: f32, r: f32, bank: f32) -> f32 {
+// How much air the swell beats into the water along the rock, 0 to 1. What it looks like, airLayer says for all water
+fn washSea(x: vec2f, t: f32, amp: f32, wave: f32, bank: f32) -> f32 {
   let D = max(min(shoreD(x), bank), 0.0);
   if (D > 2.5) { return 0.0; }
   let wind = vec2f(0.933, 0.36);
@@ -1004,7 +1001,7 @@ fn washSea(x: vec2f, t: f32, amp: f32, wave: f32, r: f32, bank: f32) -> f32 {
   let tail = smoothstep(0.12, 0.54, thread + 0.4 * torn) * (1.0 - smoothstep(0.0, 2.5, D));
   let foam = sat((rim * (0.46 + hit * 0.58 + 0.70 * torn) + 0.71 * tail) * smoothstep(0.025, 0.18, amp));
   if (foam < 0.09) { return 0.0; }
-  return lace(q, foam, t, r) * smoothstep(0.09, 0.62, foam);
+  return foam * smoothstep(0.09, 0.62, foam);
 }
 fn swell(x: vec2f, t: f32, amp: f32, foot: f32) -> vec4f {
   //CAST if (seaHere()) { return basinSwell(x, t, amp); }
