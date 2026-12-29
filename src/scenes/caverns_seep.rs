@@ -75,15 +75,15 @@ impl Field {
             w *= 0.63;
         }
         let rot = Quat::from_mat3(&Mat3::from_cols(side, axis, out));
-        let radii = vec3(w, a.distance(b) * 0.83, depth);
+        let radii = vec3(w, a.distance(b) * 0.90, depth);
         let rise = (vec3(side.y, axis.y, out.y) * radii).length();
         // Keep the front proud of the wall. Shift the first lobe down
         // its tangent, so even its uppermost point lies below the inlet.
-        let mut c = mid - out * (back - depth * 0.12);
+        let mut c = mid - out * (back + depth * 0.055);
         c += axis * ((c.y + rise + 0.003 - source.y).max(0.0) / (-axis.y).max(0.01));
         if c.y + rise > source.y || c.distance(mid) > depth + 0.55 * a.distance(b) ||
             self.d(c).abs() > depth * 0.69 || self.d(c - out * depth * 0.65) >= -0.002 { return None; }
-        let body = Prim::ellipsoid(c, rot, radii).mat(FLOW).layer(L_GROWN).blend(depth * 0.72);
+        let body = Prim::ellipsoid(c, rot, radii).mat(FLOW).layer(L_GROWN).blend(depth * 0.49);
         Some(Runlet { a, b, normal: out, body })
     }
 }
@@ -135,20 +135,39 @@ impl Dress {
         };
         let water = self.water(root);
         let scale = (0.84 + fed * 0.83).min(free * 0.70);
-        // A cast has a level root. Follow the strike on a steep ceiling
-        // and bury the entire crest, including its two outer folds.
+        // The thread runs down the dip. On a steep shoulder it follows
+        // the ledge obliquely before the drop lets go.
         let n = self.f.n(root);
-        let strike = n.cross(Vec3::Y).normalize_or(axis);
-        let axis = if n.dot(axis).abs() > 0.25 { strike * axis.dot(strike).signum() } else { axis };
-        let mut top = root.y;
-        for x in [-0.55, -0.27, 0.27, 0.55] {
-            let p = root + axis * (scale * x) - Vec3::Y * 0.46;
-            if let Some(hit) = self.f.cast(p, Vec3::Y, 0.96) { top = top.max(hit.y); }
-        }
-        let seat = vec3(root.x, top + 0.075, root.z);
+        let down = flat(-n).normalize_or(axis);
+        let side = Vec3::Y.cross(down);
+        let across = side * axis.dot(side).signum();
+        let axis = if n.y < -0.985 { axis } else {
+            (down * (-n.y).clamp(0.16, 1.0) + across * (1.12 + n.y)).normalize_or(axis)
+        };
+        let seat = root + Vec3::Y * 0.055;
         let why = [(b'q', water.past), (b'N', water.now), (b'h', free), (b'j', 1.0)];
         self.grow(name, &why, seat, yawq((-axis.z).atan2(axis.x)), scale, self.o.prims.len());
     }
+    // Roof ordinates at 20 cm intervals in the cast's own coordinates.
+    // A missing contact ends that side of the crack.
+    fn curtain_roof(&self, seat: Vec3, rot: Quat, scale: f32) -> [f32; 11] {
+        let mut line = [f32::NAN; 11];
+        line[5] = 0.0;
+        for sign in [-1, 1] {
+            let mut y = seat.y - 0.055;
+            for j in 1..=5 {
+                let x = j * sign;
+                let p = seat + rot * Vec3::X * (x as f32 * 0.2 * scale);
+                let o = vec3(p.x, y - 0.49, p.z);
+                let Some(q) = self.f.cast(o, Vec3::Y, 0.98) else { break };
+                if self.f.n(q).y > -0.20 { break; }
+                y = q.y;
+                line[(5 + x) as usize] = (y + 0.055 - seat.y) / scale;
+            }
+        }
+        line
+    }
+
     // Water emerging in the shoulder of a passage follows one parting.
     // Thread it through measured roof contacts, keeping each tooth plumb.
     fn drip_edge(&mut self, o: Vec3, dir: Vec3, head: f32, age: f32, free: f32, r: &mut Rng) {
@@ -285,8 +304,8 @@ impl Dress {
             for i in 0..14 {
                 let t = 1.0 - left / length;
                 let spread = fan * (1.0 - t).powi(2) + r.about(0.0, 0.07);
-                let w = width * (0.32 + 2.58 * t - 2.59 * t * t) * r.range(0.87, 1.13);
-                let thick = depth * (0.86 - 0.33 * t) * if branch == 0 { 1.0 } else { 0.78 };
+                let w = width * (0.34 + 2.74 * t - 2.85 * t * t) * r.range(0.87, 1.13);
+                let thick = depth * (0.92 - 0.49 * t) * if branch == 0 { 1.0 } else { 0.78 };
                 let stride = left.min(if rich { 0.96 } else { 0.66 })
                     .min(if normal.y < -0.24 { 0.38 } else if i == 0 { 0.56 } else { 1.0 });
                 if total >= 26 || (i > 0 && i % 4 == 0 && !self.takes(a, 3)) { break; }
@@ -304,7 +323,9 @@ impl Dress {
                 if self.scoured(b, seg.body.size.z) { break; }
                 let lip = seg.normal.y < -0.38 || m.y < -0.50;
                 if lip && !self.takes(b, 5) { break; }
-                self.add(seg.body.seed(key));
+                // Local +Y goes downstream and +Z faces the air. The
+                // negative marker distinguishes runnels from pool deposits.
+                self.add(seg.body.seed(key).tag(-10.0 - t, water.tag));
                 total += 1;
                 if lip {
                     if branch == 0 { self.fringe(seg.a, b, key); }

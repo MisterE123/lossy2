@@ -64,7 +64,12 @@ impl Field {
     /// the same, and which solid it is that one meets there
     fn who(&self, w: Vec3, not: &dyn Fn(usize) -> bool) -> (f32, Option<&Prim>) { let mut d = -50.0f32; let mut m: Option<&Prim> = None; let mut based = false; let mut amp = 1.0f32; let mut mac: Option<f32> = None; let (near, split) = self.parts(w); /* first the rock and what was hewn out of it, then what lies and grows on it */
         for grown in [false, true] { if grown { if let (true, Some(q)) = (d.abs() < 0.5, m) { let v = macro_of(q, w, amp); d += v; mac = Some(v); based = true; } } for &i in if grown { &near[split..] } else { &near[..split] } { let b = &self.bx[i as usize]; let bd = (b.lo - w).max(w - b.hi).max(Vec3::ZERO); if bd.max_element() > 1.5 { continue; } let bd = bd.length(); if bd > 0.0 && (b.op == 0 && bd > d + 0.35 || b.op == 1 && 0.35 - bd < d || b.op == 2) { continue; } /* what the engine leaves out */ if b.op == 0 && d + b.thick < 0.0 { /* deeper in the rock than this body is thick: it changes nothing */ continue; } if not(i as usize) { continue; }
-            let p = &self.ps[i as usize]; let mut e = if p.kind == 9 && p.op < 2 && !shaped(p) {
+            let p = &self.ps[i as usize];
+            // A cover marks the surface without becoming its substrate
+            // (as in field.wgsl). Otherwise mud under a coat acquires
+            // the rock's displacement a second time in contact queries.
+            if p.op == Op::Paint as u32 && p.mat == SKIN && p.par.y >= 10.0 { continue; }
+            let mut e = if p.kind == 9 && p.op < 2 && !shaped(p) {
                 let limit = if p.op == 0 { d } else { -d };
                 let v = crate::sdf::curve_d(p, w, limit + p.blend.max(0.30) + 0.001);
                 if v == f32::INFINITY { continue; }

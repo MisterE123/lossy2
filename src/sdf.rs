@@ -168,7 +168,20 @@ pub fn prim(p: &Prim, w: Vec3) -> f32 {
         0 => bx(l, s, p.round),
         1 if p.par.z < -9.0 => stack_d(p, l),
         1 if p.par.z < 0.0 => heap_d(p, w, l),
-        1 => { let k0 = (l / s).length(); let k1 = (l / (s * s)).length(); if k1 < 1e-6 { -s.min_element() } else { k0 * (k0 - 1.0) / k1 } }
+        1 => {
+            let u = l / s;
+            let k0 = u.length();
+            let k1 = (l / (s * s)).length();
+            let d = if k1 < 1e-6 { -s.min_element() } else { k0 * (k0 - 1.0) / k1 };
+            if p.mat != 8 || p.par.y > -10.0 { return d; }
+            // Flowstone is backed by the old rock. Its outer face dies
+            // tangent to it. A young inlet flares out below the crack.
+            let inlet = if p.par.y == -10.0 { (0.70 - u.y).clamp(0.0, 1.0) } else { 0.0 };
+            let x = u.x * (1.0 + 1.65 * inlet);
+            let f = (1.0 - x * x - u.y * u.y).max(0.0);
+            let front = f * f * (1.0 - inlet * 0.74);
+            d.max((l.z - s.z * front) * 0.78)
+        }
         2 => { let t = ((l.y + s.y) / (2.0 * s.y).max(1e-5)).clamp(0.0, 1.0); vec3(l.x, l.y + s.y - t * 2.0 * s.y, l.z).length() - (s.x + (p.par.x - s.x) * t) }
         3 => { let r = len2(l.x, l.z); let dr = if p.par.x > 0.0 { let m = (s.x + p.par.x) * 0.5; (r - m).abs() - (s.x - p.par.x) * 0.5 } else { r - s.x }; let dr = if p.par.z > 0.0 { ledge(p, w, s.y - l.y, dr) } else { dr }; let (a, b) = (dr + p.round, l.y.abs() - s.y + p.round); a.max(b).min(0.0) + len2(a.max(0.0), b.max(0.0)) - p.round }
         4 => { let t = ((l.y + s.y) / (2.0 * s.y)).clamp(0.0, 1.0); let r = p.par.x + (p.par.y - p.par.x) * t; let sl = (p.par.x - p.par.y) / (2.0 * s.y); let (a, b) = ((len2(l.x, l.z) - r) / (1.0 + sl * sl).sqrt() + p.round, l.y.abs() - s.y + p.round); a.max(b).min(0.0) + len2(a.max(0.0), b.max(0.0)) - p.round }

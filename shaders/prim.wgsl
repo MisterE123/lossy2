@@ -113,7 +113,16 @@ fn sdPrim(p: Prim, w: vec3f) -> f32 {
   let l = unrot(w - p.pos, p.rot); let s = p.size;
   switch (p.kind) {
     case 0u: { if (p.par.z < 0.0) { return boardD(p, l); } return sdBox(l, s, p.round); }
-    case 1u: { if (p.par.z < -9.0) { return stackD(p, w, l); } if (p.par.z < 0.0) { return heapD(p, w, l); } let k0 = length(l / s); let k1 = length(l / (s * s)); if (k1 < 1e-6) { return -min(s.x, min(s.y, s.z)); } return k0 * (k0 - 1.0) / k1; }
+    case 1u: { if (p.par.z < -9.0) { return stackD(p, w, l); } if (p.par.z < 0.0) { return heapD(p, w, l); } let u = l / s; let k0 = length(u); let k1 = length(l / (s * s));
+      if (k1 < 1e-6) { return -min(s.x, min(s.y, s.z)); }
+      let d = k0 * (k0 - 1.0) / k1;
+      if (p.mat != 8u || p.par.y > -10.0) { return d; }
+      // The runnel profile in sdf.rs. +Y is downhill, +Z faces out.
+      let inlet = select(0.0, clamp(0.70 - u.y, 0.0, 1.0), p.par.y == -10.0);
+      let x = u.x * (1.0 + 1.65 * inlet);
+      let f = max(1.0 - x * x - u.y * u.y, 0.0);
+      let front = f * f * (1.0 - inlet * 0.74);
+      return max(d, (l.z - s.z * front) * 0.78); }
     case 2u: { let t = clamp((l.y + s.y) / max(2.0 * s.y, 1e-5), 0.0, 1.0); return length(vec3f(l.x, l.y + s.y - t * 2.0 * s.y, l.z)) - mix(s.x, p.par.x, t); }
     case 3u: { let r = length(l.xz); var dr = r - s.x; if (p.par.x > 0.0) { dr = abs(r - (s.x + p.par.x) * 0.5) - (s.x - p.par.x) * 0.5; } if (p.par.z > 0.0) { dr = ledge(p, w, s.y - l.y, dr); } return capEnd(dr + p.round, abs(l.y) - s.y + p.round, p.round); }
     case 4u: { let t = clamp((l.y + s.y) / (2.0 * s.y), 0.0, 1.0); let sl = (p.par.x - p.par.y) / (2.0 * s.y); return capEnd((length(l.xz) - mix(p.par.x, p.par.y, t)) / sqrt(1.0 + sl * sl) + p.round, abs(l.y) - s.y + p.round, p.round); }

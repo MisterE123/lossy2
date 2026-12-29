@@ -116,6 +116,11 @@ fn blendsoil(m0: Mat, b: vec3f, a: f32, f: f32) -> Mat { var m = m0; let k = smo
 fn isSoot(h: Hit) -> bool { return h.mat == 16u && h.tag.x < 0.5; } // a wick: a thing, not a mark
 fn isRock(m: u32) -> bool { return m == 1u || m == 9u || m == 10u || m == 15u || m == 16u || (m >= 22u && m <= 27u); }
 fn scene_rock(m: u32, y: f32) -> bool { return isRock(m) && m != 10u && (m != 16u || y >= 0.5) && !(m >= 26u && y > 0.5 && y < 10.0); }
+// A cleavage plane shared by the relief and its reflectance.
+fn crystalCell(p: vec3f) -> vec3f {
+  let plane = vec3f(0.36, 0.48, 0.80);
+  return (p - 2.0 * dot(plane, p) * plane) * 91.0;
+}
 fn scene_macro(p: vec3f, h: Hit) -> f32 {
   // only what is hewn out of the living rock is shaped here: where two solids of different macro meet, the field would jump and the surface tear
   if (!isRock(h.mat) || isSoot(h)) { return 0.0; }
@@ -250,6 +255,12 @@ fn microOf(m: u32, p: vec3f, n: vec3f, h: Hit) -> f32 {
       let e = abs(ph - 0.5) * 2.0; if (rk == 9u) { let k = sqrt(max(pebble(c[0]), 0.0)); let gone = step(0.90, tone(c[0].z * 0.57)); let sand = 0.0022 * (c[1].z - 0.5) + 0.0025 * B[7]; d = 0.35 * d * (1.0 - k) + mix(sand - 0.010, 0.017 * (0.5 + 0.5 * tone(c[0].z * 0.31)) * k - 0.006 + 0.10 * d, smoothstep(0.0, 0.2, k)) - gone * 0.024 * k; } else if (rk != 12u) { if (ph > 0.5) { d += gr * e * (0.021 * (min(c[0].x * c[0].x, 0.75) - 0.3) + 0.0030 * (0.5 - abs(B[6]) * 1.8)); } else { d += gr * e * (0.024 * (c[0].z - 0.5) * smoothstep(0.0, 0.16, c[0].y) * smoothstep(-0.3, 0.25, B[3] + B[13]) + 0.0030 * clamp(B[6] * 3.0, -1.0, 1.0) + 0.0020 * clamp(B[7] * 3.0, -1.0, 1.0)); } }
       let dome = select(select(0.0, 0.10 * (c[0].x * c[0].x), rk == 12u), marbleFold(p, B[14], B[3], B[13]), rk == 15u); let lm = lamina(p, LAMT[rk], dome); d += FLT * lm.x * array<f32, 18>(0.0, 0.0030, 0.0008, 0.0024, 0.0026, 0.0010, 0.0030, 0.0, 0.0, 0.0, 0.0030, 0.0, 0.0040, 0.0, 0.0040, 0.0012, 0.0, 0.0)[rk];
       if (rk == 15u) {
+        let cell = crystalCell(p);
+        let grain = cp(floor(cell));
+        let facet = dot(fract(cell) - 0.5, vec3f(grain.yz, fract(grain.y * 8.7)) - 0.5);
+        let inside = fract(cell) - 0.5;
+        let edge = smoothstep(0.25, 0.04, dot(inside, inside));
+        d += facet * edge * 0.007 * smoothstep(0.78, 0.99, grain.x) * (1.0 - smoothstep(0.002, 0.008, FOOT_));
         // Only the broken faces show the cleavage of the crystals.
         d += 0.0026 * (c[1].z - 0.5) * smoothstep(0.0, 0.13, c[1].y) * smoothstep(0.02, 0.32, B[3]);
       }
@@ -441,20 +452,25 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       let a1 = min(Q - LYB.lo, LYB.hi - Q); let seam = smoothstep(0.022, 0.002, a1 + 0.008 * B[14] + 0.003 * B[8]); a = mix(a, srgb(vec3f(0.40, 0.335, 0.25)), seam * 0.45 * fz * FLT * smoothstep(-0.05, 0.55, B[18] + 0.5 * B[13] + 0.35 * B[23])); var rough = 0.88 - 0.14 * ph;
       if (rk >= 14u) { let z0 = p.y - table(p); let dust = smoothstep(0.55, 0.95, n.y + 0.3 * f); if (rk == 14u) { let e = cellsn((p + 0.004 * vec3f(B[14], B[20], B[6])) / 0.021); let gl = tone(e.z); a *= 0.85 + 0.3 * gl; a = mix(a, srgb(vec3f(0.42, 0.37, 0.30)), smoothstep(0.30, 0.42, lm.x) * 0.55); rough = mix(0.75, 0.16, step(0.86, gl)); a = mix(a, srgb(vec3f(0.50, 0.42, 0.32)), dust * 0.7); return wetten(mat0(max(a, vec3f(0.03)), rough), 0.25 * smoothstep(0.0, 0.3, B[17])); }
         if (rk == 15u) {
-          let x = (Q - dome) * 139.0 + 0.45 * B[7];
+          // Cleaved packets of thin laminae slip across one another.
+          let slip = smoothstep(-0.055, 0.045, B[12] - 0.51 * B[13] + 0.18 * B[8]);
+          let x = (Q - dome) * 171.0 + 0.78 * B[7] + 0.64 * B[9] + 2.28 * slip;
           let i = floor(x);
           let fine = mix(cp(vec3f(i, 8.0, 1.0)).x, cp(vec3f(i + 1.0, 8.0, 1.0)).x, smoothstep(0.18, 0.96, fract(x))) - 0.5;
           let resolve = 1.0 - smoothstep(0.002, 0.010, FOOT_);
           let face = smoothstep(-0.25, 0.28, B[12] + 0.55 * B[13]);
-          let value = sat(0.50 + (0.82 * lm.x + 0.54 * fine * resolve) * (0.42 + 0.72 * face) + 0.25 * B[13] + 0.16 * B[7]);
+          let value = sat(0.50 + (0.82 * lm.x + 0.88 * fine * resolve * (0.49 + 0.83 * slip)) * (0.42 + 0.72 * face) + 0.25 * B[13] + 0.16 * B[7]);
           let clean = mix(vec3f(0.145, 0.152, 0.169), vec3f(0.51, 0.505, 0.48), value);
           let silt = smoothstep(0.14, 0.65, c.cav * 0.85 + 0.27 * dust + B[12] * 0.52 - 0.38 * lm.x + 0.12 * f);
-          let crystal = tone(dot(floor((p + 0.002 * B[8]) * 142.0), vec3f(0.73, 9.81, 3.15)));
-          let glint = smoothstep(0.84, 0.97, crystal) * resolve * (1.0 - silt);
-          a = mix(clean * (1.0 + 0.32 * f + 0.18 * B[9] + 0.23 * glint), vec3f(0.235, 0.158, 0.095) * (1.0 + 0.45 * f), silt * 0.78);
+          // Crystal facets stay in the rock. Their specular response
+          // follows the light and eye and vanishes below a pixel.
+          let grain = cp(floor(crystalCell(p)));
+          let clear = smoothstep(0.78, 0.99, grain.x) * (1.0 - silt);
+          let glint = clear * (1.0 - smoothstep(0.002, 0.008, FOOT_));
+          a = mix(clean * (1.0 + 0.32 * f + 0.18 * B[9]), vec3f(0.235, 0.158, 0.095) * (1.0 + 0.45 * f), silt * 0.78);
           let crack = joint(p, B[18], B[19], B[20] + 0.8 * B[14], B[21], LYB.m);
           a *= 1.0 - 0.45 * crack.y * smoothstep(0.009, 0.0, crack.x);
-          return wetten(mat0(a, mix(0.48 - 0.35 * glint, 0.88, silt)), (1.0 - silt) * smoothstep(-0.12, 0.36, B[17]) * 0.55);
+          return wetten(mat0(a, mix(0.48 - 0.385 * glint, 0.88, silt)), (1.0 - silt) * smoothstep(-0.12, 0.36, B[17]) * 0.55);
         }
         if (rk == 16u) { a = mix(a, srgb(vec3f(0.36, 0.27, 0.215)), smoothstep(0.05, 0.45, B[12] + 0.3 * f) * 0.5); a = mix(a, srgb(vec3f(0.36, 0.345, 0.32)), smoothstep(0.25, 0.45, B[13] + 0.3 * B[14]) * 0.35); return wetten(mat0(a, mix(0.62, 0.34, smoothstep(0.0, 0.3, B[3]))), 0.3 * smoothstep(0.0, 0.3, B[17])); }
         return mat0(a, rough); }
@@ -471,10 +487,26 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       let water = mineralWater(h.tag.y);
       let base = select(vec3f(0.46, 0.416, 0.35), water.rgb, h.tag.y > 1024.0);
       let age = f32(u32(h.tag.y) >> 21u) / 7.0;
-      let layer = sin(p.y * 49.0 + 6.9 * B[0] + 3.3 * B[1] + 1.2 * B[3]);
+      let layer = sin(p.y * 49.0 + 6.9 * B[0] + 3.3 * B[1] + 3.2 * B[3] + 4.7 * B[4]);
       let wet = water.w * smoothstep(-0.5, 0.18, B[8] + 0.23 * B[1]);
       let pale = smoothstep(0.15, 0.46, B[4] + 0.12 * layer) * (0.08 + 0.12 * wet);
       var a = mix(base, vec3f(0.77, 0.74, 0.68), pale) * (1.0 + 0.065 * layer + 0.14 * B[5] + 0.11 * B[6] + 0.42 * B[2] + 0.20 * B[10]);
+      if (h.tag.x <= -10.0) {
+        // The exposed skin is iron-rich at the fissure. Fresh ridges
+        // bury that first stain, with thin windows between runnels.
+        let u = h.lp / h.dim;
+        let runAt = -10.0 - h.tag.x;
+        let thickness = max(0.0, h.lp.z - 0.004);
+        let run = 0.35 * B[0] + 0.32 * B[3] + 0.18 * B[10];
+        let fresh = smoothstep(0.003, 0.12, thickness + run * 0.055);
+        let inlet = select(0.0, smoothstep(0.50, -0.51, u.y), runAt < 0.001);
+        let chalk = vec3f(0.72, 0.66, 0.56);
+        let skin = mix(vec3f(0.235, 0.178, 0.133), base, 0.58 + 0.22 * inlet);
+        let margin = smoothstep(-0.012, 0.042, thickness + 0.05 * run);
+        a = mix(skin, a, margin);
+        a = mix(a, chalk, fresh * sat(0.29 + 0.34 * wet + 0.065 * layer + 0.80 * run) * (1.0 - 0.52 * age));
+        a *= 1.0 - 0.22 * inlet + 0.22 * run;
+      }
       a = mix(a, mud, age * smoothstep(0.58, 0.95, ng.y + 0.2 * B[7]) * 0.42);
       return wetten(mat0(a * (1.0 - 0.36 * c.cav), 0.62 + 0.21 * age), wet);
     }
