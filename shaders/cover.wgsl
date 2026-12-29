@@ -5,6 +5,7 @@ struct CovHead { ready: f32, cell: f32, lo: f32, hi: f32, slope: f32, sign: f32,
 @group(0) @binding(15) var covC: texture_2d_array<f32>; // colour, wetness
 @group(0) @binding(16) var covS: sampler;
 @group(0) @binding(17) var<uniform> covH: array<CovHead, 14>;
+const COVER_DEPTH = 0.45;
 const COVMOST = 0.36; // nothing stands out or goes in farther (covers::MOST, and some room)
 // what the last map() met: up to three coverings and how strong each is here; the solid that is the wall, the one it melts into and by how much; then how much of the rock's own face is hidden, and how high the grain of the covering is
 var<private> covN_: i32 = 0; var<private> covK_: array<u32, 3>; var<private> covF_: array<f32, 3>; var<private> covW_: i32 = -1; var<private> covO_: i32 = -1; var<private> covB_: f32 = 0.0; var<private> covA_: f32 = 0.0; var<private> covG_: f32 = 0.0;
@@ -84,7 +85,11 @@ fn coverMid(i: i32) -> f32 { return select(0.0, SWING, covK_[i] == 3u); }
 fn coverLift(p: vec3f, d: f32, rock: f32) -> f32 { let t = coverLift1(p, d, rock); if (covL_ == 0) { liftT_ = t; } return t; }
 fn coverLift1(p: vec3f, d: f32, rock: f32) -> f32 { if (covL_ == 0) { mudT_ = -1.0; }
   if (rough_) { var t = 0.0; for (var i = covL_; i < covN_; i++) { t = min(t, (covH[covK_[i]].lo + coverMid(i)) * covF_[i]); } return -t; }
-  let v = d + rock; var most = 0.0; for (var i = covL_; i < covN_; i++) { most = max(most, covH[covK_[i]].top + coverMid(i)); } if (covL_ == 0) { liftM_ = most; } if (v > most + min(0.12, care_) || (v > most + 0.03 && covN_ - covL_ == 1 && covK_[covL_] == 4u)) { return -most; } if (care_ < 1.0) { var least = 0.0; for (var i = covL_; i < covN_; i++) { least = min(least, covH[covK_[i]].lo); } if (v < least - care_) { return 0.0; } } if (v < -0.45) { return 0.0; }
+  let v = d + rock; var most = 0.0; for (var i = covL_; i < covN_; i++) { most = max(most, covH[covK_[i]].top + coverMid(i)); } if (covL_ == 0) { liftM_ = most; } if (v > most + min(0.12, care_) || (v > most + 0.03 && covN_ - covL_ == 1 && covK_[covL_] == 4u)) { return -most; }
+  // A later smooth cut can bring this wall back to the surface. Even a
+  // buried coating changes the blend. Use the same substrate depth for
+  // generation, tracing and shading, independent of the voxel spacing.
+  if (v < -COVER_DEPTH) { return 0.0; }
   // A washed surface loses both the thickness and the colour of the
   // old sheet. Keep one strength for coverStands, coverGrain and coverSkin.
   if (fld.more.w != 0u) {
