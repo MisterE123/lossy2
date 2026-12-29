@@ -35,7 +35,11 @@ fn firm(f: &Field, p: &Prim, not: &dyn Fn(usize) -> bool) -> bool { let sh = sha
 fn stands_at(f: &Field, p: &Prim, not: &dyn Fn(usize) -> bool) -> (f32, i32, Vec3, Vec3) { let sh = shape(p); let q = Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w); let Some(down) = (0..sh.faces.len()).max_by(|x, y| { let k = |i: usize| -(q * sh.faces[i].0).y * sh.faces[i].2.powf(0.25); k(*x).total_cmp(&k(*y)) }) else { return (9.0, 0, p.pos, Vec3::Y) }; let (mut gap, mut touch, mut at) = (0f32, 0, p.pos); for s in sh.sole(down, 0.08) { let w = p.pos + q * s; let d = f.but(w, not); if d <= 0.004 { touch += 1; } if d > gap { gap = d; at = w; } } (gap, touch, at, q * sh.faces[down].0) }
 
 /// some point inside a solid (thin ones are hardly ever hit by chance)
-fn within(p: &Prim, r: &mut Rng) -> Vec3 { if p.kind == 9 { return p.lo + (p.hi - p.lo) * vec3(r.f(), r.f(), r.f()); } let u = vec3(r.f(), r.f(), r.f()) * 2.0 - 1.0; let s = p.size; let l = match p.kind { 1 => u * s / u.length().max(1.0), 2 => { let t = u.y * 1.02; let w = (s.x + (p.par.x - s.x) * (t.clamp(-1.0, 1.0) * 0.5 + 0.5)) * 0.95; vec3(u.x * w, t.clamp(-1.0, 1.0) * s.y, u.z * w * (1.0 - u.x * u.x).sqrt()) } _ => u * s }; p.pos + Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w) * l }
+fn within(p: &Prim, r: &mut Rng) -> Vec3 { if p.kind == 9 { return p.lo + (p.hi - p.lo) * vec3(r.f(), r.f(), r.f()); } let u = vec3(r.f(), r.f(), r.f()) * 2.0 - 1.0; let s = p.size;
+    // A talus patch is axis-aligned. Its rotation slot holds four
+    // packed height rows, not a quaternion.
+    if p.kind == crate::plan::Kind::Talus as u32 { return p.pos + u*s; }
+    let l = match p.kind { 1 => u * s / u.length().max(1.0), 2 => { let t = u.y * 1.02; let w = (s.x + (p.par.x - s.x) * (t.clamp(-1.0, 1.0) * 0.5 + 0.5)) * 0.95; vec3(u.x * w, t.clamp(-1.0, 1.0) * s.y, u.z * w * (1.0 - u.x * u.x).sqrt()) } _ => u * s }; p.pos + Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w) * l }
 
 impl Dress {
     /// the ground right under a place, looked for from `up` above it; None if that is inside something
