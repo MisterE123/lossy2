@@ -64,7 +64,7 @@ Breakers and swell of the scene The Shore are drawn by other rules than cave wat
 ## Waterfalls and rimstone dams are hardly ever built [caves, feature]
 
 ## Thin slivers of rock stand between the hollows dug at a spring [caves, water]
-Where the diggings of a spring or a sink nearly meet, a sheet of mud or rock a few centimetres thick stays between them. A pool should be one hollow. Places (x, y, z): seed 18: -677.62,8.85,438.38; -680.38,8.76,449.62; 29.62,24.83,-531.62; seed 7: 8.12,36.22,-478.12; 45.88,18.89,-463.62; -10.38,26.34,-505.12; -690.88,25.03,451.62; -674.78,1.17,524.72. Test: `nothing_thin_is_left`.
+Where the diggings of a spring or a sink nearly meet, a sheet of mud or rock a few centimetres thick stays between them. A pool should be one hollow. Places (x, y, z): seed 18: -677.62,8.85,438.38; -680.38,8.76,449.62; 29.62,24.83,-531.62; seed 7: 8.12,36.22,-478.12; 45.88,18.89,-463.62; -10.38,26.34,-505.12; -690.88,25.03,451.62; -674.78,1.17,524.72. Test: `nothing_thin_is_left`. On 28 December it counted 285 thin places at 78 openings (seeds 7, 18, 3); it was 207 before springs got a hollow where the water wells up and before their bed took the rock of its place. Worst: seed 7, -697.88,24.49,468.12.
 
 ## Rimstone dams are written and switched off [caves, water, realism]
 Low dams of flowstone along the edges of pools (caverns_dams.rs, `DAMS`). The one picture taken so far, at 59.28,4.00,-75.59 1.571 -0.714, shows white lobes with hard dark lines and no water behind them. They stay off until pictures speak for them; otherwise take them out.
@@ -333,3 +333,18 @@ In BC, with settings for the picture.
 
 ## done: The open sea, ringed by sea caves
 A first version is in BC. What it still lacks stands in "The sea after the prototype".
+
+## done: Ice is never clear as glass
+In BD glaciers have windows of clear ice with bubbles, cracks and stones at their true depth. Branches, leaves and bones are still to come.
+
+## done: Ice is never clear as glass
+Glaciers have windows of clear ice since BD, with bubbles, cracks and stones at their true depth.
+
+## done: Square black holes in ice walls
+A covering was left out where rock lay deep under a later smooth cut. In the measured view 423 uncovered rays of 10,000 became none (BD).
+
+## Fallen blocks are cubes, whatever rock they fell from [caves, realism]
+Since BD the blocks have the stone of their own cave. Their shape does not follow its beds and cracks yet.
+
+## A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
+821.24,1.54,455.72 1.186 0.454 in seed 7: the rock is there and can be stood on, pieces of its surface are not drawn. Not the cause that made holes in ice.

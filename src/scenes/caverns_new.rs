@@ -170,7 +170,7 @@ fn joint_cave(v: &mut Vec<Prim>, a: &Pt, b: &Pt, mat: u32, key: u32, r: &mut Rng
         /* the flare over the water, and the slit that goes on up from it: together the hollow curve of a cleft */ for (wide, from, to) in [(0.92 * k, foot, foot + (h - foot) * 0.46 * top), (0.46 * k, foot, foot + (h - foot) * top)] { let half_ = vec3(w * wide * 0.5 + 0.06, (to - from) * 0.5, half); /* its upright face lies in the middle, a hand over it, so that the two halves join */ let c = m + Vec3::Y * from + across * Vec3::Y * half_.y; v.push(Prim::prism(c + across * Quat::from_rotation_y(side) * Vec3::X * (half_.x - 0.12), across * Quat::from_rotation_y(side), half_, (0.03 * w).clamp(0.04, 0.16)).mat(mat).carve().blend(0.16)); } }
     /* a block that fell out of one of the faces, along the beds */ if r.chance(0.45) { let s = if r.chance(0.5) { 1.0 } else { -1.0 }; let t = r.range(0.12, 0.5); let e = vec3(w * r.range(0.15, 0.32), (up * r.range(0.05, 0.11)).min(0.9), l * r.range(0.15, 0.4)); scar(v, m + Vec3::Y * (foot + (h - foot) * t) + across * Vec3::X * s * w * 0.75 * (1.0 - t).powf(1.5), across, e, 2, mat); }
 }
-fn body_piece(seed: u32, pc: &Piece, rooms: &[&Hall], lands: &Lands, o: &mut Plan) {
+fn body_piece(seed: u32, pc: &Piece, discharge: &[(Vec3, i8)], rooms: &[&Hall], lands: &Lands, o: &mut Plan) {
     let mut r = Rng::new(&[seed, pc.key, 0x501]); let v = &mut o.prims; let c = lands.at(pc.pts[pc.pts.len() / 2].p).a; let rm = walls(&c); let ks = knots(&pc.pts); let ps: Vec<Pt> = ks.iter().map(|k| { let mut q = pc.pts[*k]; /* where a stream runs it has carried off all but the largest */ if q.water > 0.0 && q.lake > 0.03 { q.pile *= 0.35; } q }).collect(); let lava = c.kind == Prov::Lava;
     // a point that hangs in the air of a hall has no floor of its own there
     let air = |p: Vec3| rooms.iter().any(|h| p.y > h.p.y + 1.0 && p.y < h.p.y + h.h && flat(p - h.p).length() < h.r * 0.9);
@@ -196,7 +196,63 @@ fn body_piece(seed: u32, pc: &Piece, rooms: &[&Hall], lands: &Lands, o: &mut Pla
     if !lava && rm != ICE { for q in ps.windows(2) { let (a, b) = (&q[0], &q[1]); let w = (a.w + b.w) * 0.5; if w < 0.9 || steep(a.p, b.p).abs() > 0.5 || !r.chance(0.6) || air(a.p) { continue; } let p = a.p.lerp(b.p, r.f()); let sd = flat(b.p - a.p).normalize_or(Vec3::X).cross(Vec3::Y) * if r.chance(0.5) { 1.0 } else { -1.0 }; let hy = r.range(0.8, 1.1); f.push(Prim::ellipsoid(p + sd * w * r.range(0.45, 0.9) - Vec3::Y * (hy - r.range(0.05, 0.10 + 0.12 * w.min(3.0))), yawq(facing(sd) + r.range(-0.5, 0.5)), vec3(w * r.range(0.35, 0.7), hy, w * r.range(0.7, 1.5))).mat(floor_of(&c, p)).layer(L_FILL).blend(0.35)); } }
     v.extend(f);
     // the bed a stream has cut into the floor, as wide as its water, with banks that feet can climb
-    { for (k, q) in pc.pts.windows(2).enumerate() { let (a, b) = (&q[0], &q[1]); if !(pc.runs[k] || pc.runs[k + 1]) || a.lake <= 0.0 || b.lake <= 0.0 || a.water <= 0.0 || b.water <= 0.0 { continue; } /* down a steep place it runs over the steps as they are: the floors there stand over the line, and a bed would be a tunnel under them */ let fall = steep(a.p, b.p).abs(); if fall > RAPID { continue; } let bed = |q: &Pt| { let w = (q.water * 0.5).max(0.3); if w > q.w * 0.85 { q.w * 0.97 } else { w } }; let (wa, wb) = (bed(a), bed(b)); let deep = |q: &Pt, run: bool| if run { /* the sand rounds it off again, and a stream stands a hand under its banks: with less it ran dry wherever the ground was a little high */ (q.lake.clamp(0.08, 0.38) + 0.20) * /* shallow over the bars, deeper between them */ if q.lake > 0.05 { (1.05 + 1.1 * gn(q.p / 4.3 + 2.9)).clamp(0.55, 1.7) } else { 0.8 } } else { 0.18 }; let d = (deep(a, pc.runs[k]) + deep(b, pc.runs[k + 1])) * 0.5; let d = d.min((wa + wb) * 0.40); /* from wall to wall it must not climb the walls; a narrower one has slopes for banks */ let full = wa > a.w * 0.9 && wb > b.w * 0.9; let (rise, half, k) = if full { (0.35, 1.35, 1.0) } else { (1.2, 2.2, 1.19) }; let up = Vec3::Y * rise * d; let dig = |up: Vec3| Prim::bezier(a.p + up, (a.p + b.p) * 0.5 + up, b.p + up, wa * k, wb * k, half * d / ((wa + wb) * 0.5 * k)).mat(if lava { LAVA } else if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.12); v.push(dig(up)); /* a hollow the eddies ground out, now under the one bank, now under the other */ if fall < 0.25 && !lava && a.lake.min(b.lake) > 0.05 { let m = (a.p + b.p) * 0.5; let e = gn(m / 5.1 + 11.3); if e > 0.18 { let w = (wa + wb) * 0.5; let t = flat(b.p - a.p).normalize_or(Vec3::X); let side = t.cross(Vec3::Y) * w * 0.35 * if gn(m / 6.0 + 4.4) > 0.0 { 1.0 } else { -1.0 }; let h = (0.16 + 0.5 * e).min(0.38) * (w / 0.6).min(1.0); let y = d * 0.5; v.push(Prim::ellipsoid(m + side - Vec3::Y * (d - y), yawq(facing(t)), vec3(w * 0.62, y + h, w * (1.0 + e))).mat(if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.14)); } } if fall > 0.08 { v.push(dig(up + Vec3::Y * (half * d * 0.9).min(a.h.min(b.h) * 0.4))); } } }
+    { for (k, q) in pc.pts.windows(2).enumerate() { let (a, b) = (&q[0], &q[1]); if !(pc.runs[k] || pc.runs[k + 1]) || a.lake <= 0.0 || b.lake <= 0.0 || a.water <= 0.0 || b.water <= 0.0 { continue; } /* down a steep place it runs over the steps as they are: the floors there stand over the line, and a bed would be a tunnel under them */ let fall = steep(a.p, b.p).abs(); if fall > RAPID { continue; } let bed = |q: &Pt| { let w = (q.water * 0.5).max(0.3); if w > q.w * 0.85 { q.w * 0.97 } else { w } }; let (wa, wb) = (bed(a), bed(b)); let deep = |q: &Pt, run: bool| if run { /* the sand rounds it off again, and a stream stands a hand under its banks: with less it ran dry wherever the ground was a little high */ (q.lake.clamp(0.08, 0.38) + 0.20) * /* shallow over the bars, deeper between them */ if q.lake > 0.05 { (1.05 + 1.1 * gn(q.p / 4.3 + 2.9)).clamp(0.55, 1.7) } else { 0.8 } } else { 0.18 }; let d = (deep(a, pc.runs[k]) + deep(b, pc.runs[k + 1])) * 0.5; let d = d.min((wa + wb) * 0.40); /* from wall to wall it must not climb the walls; a narrower one has slopes for banks */ let full = wa > a.w * 0.9 && wb > b.w * 0.9; let runs = pc.runs[k] && pc.runs[k + 1]; let rate = discharge[k].0.length().max(discharge[k + 1].0.length()); let (rise, half, k) = if full { (0.35, 1.35, 1.0) } else { (1.2, 2.2, 1.19) }; let up = Vec3::Y * rise * d; let dig = |up: Vec3| Prim::bezier(a.p + up, (a.p + b.p) * 0.5 + up, b.p + up, wa * k, wb * k, half * d / ((wa + wb) * 0.5 * k)).mat(if lava { LAVA } else if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.12); let channel = dig(up);
+    // Keep the lip rooted. At an opening in a hall or on a wall
+    // there need not be ground under the line of the course.
+    if runs && rm != ICE && rate > 0.0 && fall <= 0.5 &&
+        !air(a.p) && !air(b.p) && !air(a.p.lerp(b.p, 0.5)) {
+        riffle(v, a, b, wa.min(wb), d, rm, channel.mat, rate);
+    }
+    v.push(channel); /* a hollow the eddies ground out, now under the one bank, now under the other */ if fall < 0.25 && !lava && a.lake.min(b.lake) > 0.05 { let m = (a.p + b.p) * 0.5; let e = gn(m / 5.1 + 11.3); if e > 0.18 { let w = (wa + wb) * 0.5; let t = flat(b.p - a.p).normalize_or(Vec3::X); let side = t.cross(Vec3::Y) * w * 0.35 * if gn(m / 6.0 + 4.4) > 0.0 { 1.0 } else { -1.0 }; let h = (0.16 + 0.5 * e).min(0.38) * (w / 0.6).min(1.0); let y = d * 0.5; v.push(Prim::ellipsoid(m + side - Vec3::Y * (d - y), yawq(facing(t)), vec3(w * 0.62, y + h, w * (1.0 + e))).mat(if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.14)); } } if fall > 0.08 { v.push(dig(up + Vec3::Y * (half * d * 0.9).min(a.h.min(b.h) * 0.4))); } } }
+}
+/// A resistant bedding plane leaves a sill. The jet scours the softer bed
+/// below it. Both cuts overlap the main channel, the shoulders stay rooted
+/// in its floor. Use a separate draw so that dry features keep their keys.
+fn riffle(v: &mut Vec<Prim>, a: &Pt, b: &Pt, width: f32, depth: f32, rock: u32, bed: u32, rate: f32) {
+    let (a, b) = if a.p.y > b.p.y { (a, b) } else { (b, a) };
+    let run = flat(b.p - a.p);
+    let len = run.length();
+    let drop = a.p.y - b.p.y;
+    if len < 0.75 || drop < 0.10 || drop < 0.085 * len || depth < 0.12 { return; }
+    let mut r = Rng::new(&[a.p.x.to_bits(), a.p.z.to_bits(), a.p.y.to_bits(), a.stone as u32, 0xafd]);
+    let dir = run / len;
+    let side = dir.cross(Vec3::Y);
+    let soluble = matches!(rock, MARB | LIME | SHAFT);
+    let capacity = FAST / 1.3 * (2.0 * width) * a.lake.min(b.lake).max(0.05);
+    let flow = (rate.min(capacity) * 5.0).sqrt().min(2.0);
+    let layer = strata::strata(a.p.lerp(b.p, 0.5));
+    let pitch = (0.18 + 0.10 * flow + 0.12 * (layer.hi - layer.lo).min(1.2)).max(0.2);
+    let count = (drop / pitch).round().clamp(1.0, (len / 0.85).clamp(1.0, 4.0)) as usize;
+    let spacing = len / count as f32;
+    let fall = (drop / count as f32).min(depth * 0.85);
+    for i in 0..count {
+        let u = (i as f32 + r.range(0.22, 0.46)) / count as f32;
+        let foot = a.p.lerp(b.p, u) - Vec3::Y * depth;
+        let hand = if r.chance(0.5) { 1.0 } else { -1.0 };
+        let yaw = yawq(facing(dir) + r.range(-0.32, 0.32));
+        let h = (fall * r.range(0.45, 0.9) + layer.r * 0.45).clamp(0.03, (depth * 0.55).min(0.22));
+        let w = width.min(1.2);
+        let lip = foot + side * hand * w * 0.38;
+        let sizes = vec3(w * r.range(0.42, 0.72), h + 0.19, (spacing * 0.19).min(0.34));
+        let at = lip - Vec3::Y * 0.16;
+        v.push(if soluble {
+            Prim::ellipsoid(at, yaw, sizes).mat(bed).layer(L_GROWN).blend(0.065)
+        } else {
+            broken(hash(&[foot.x.to_bits(), foot.z.to_bits()]), at, yaw, sizes).mat(bed)
+        });
+        let throat = foot - side * hand * w * 0.24;
+        let end = a.p.lerp(b.p, u + 0.38 / count as f32) - Vec3::Y * depth;
+        let scour = (h * (0.55 + 0.42 * flow)).min(0.24);
+        let radius = (w * (0.4 + 0.12 * flow)).min(spacing * 0.39);
+        v.push(Prim::ellipsoid(end + Vec3::Y * 0.09, yaw, vec3(radius, 0.11 + scour, radius * 1.18))
+            .mat(bed).carve().layer(L_DUG).blend(0.08));
+        if soluble {
+            let y = Vec3::Y * 0.08;
+            v.push(Prim::bezier(throat + y, throat.lerp(end, 0.55) + y - side * hand * w * 0.17,
+                end + y, radius * 0.48, radius * 0.81, (0.12 + scour * 0.48) / radius)
+                .mat(bed).carve().layer(L_DUG).blend(0.06));
+        }
+    }
 }
 /// one hollow of a room, and the ground in it, which reaches just under the foot of its walls and no further: a floor that ran on would hang in the air of the next way
 fn hollow(o: &mut Vec<Prim>, p: Vec3, rx: f32, rz: f32, h: f32, yaw: f32, mat: u32, bed: u32) { let b = h * 0.62; o.push(Prim::ellipsoid(p + Vec3::Y * (h - b), yawq(yaw), vec3(rx, b, rz)).mat(mat).carve().blend(0.7)); let (l, s, ax) = if rx > rz { (rx, rz, yawq(yaw) * Vec3::X) } else { (rz, rx, yawq(yaw) * Vec3::Z) }; let t = 0.6 + (h * 0.08).min(0.8); let r = s * 0.85 + 0.35; let n = ((l - s) / (s * 0.8)).ceil().clamp(0.0, 4.0) as i32; for i in 0..=n { let u = if n == 0 { 0.0 } else { i as f32 / n as f32 * 2.0 - 1.0 }; let c = p + ax * (l - s) * 0.85 * u; let q = Quat::from_rotation_x(0.03 * gn(c * 0.31)) * Quat::from_rotation_z(0.03 * gn(c * 0.27 + 5.0)); o.push(Prim::cylinder(c - Vec3::Y * t, q, r, t, 0.0, 0.05).mat(bed).layer(L_FILL).blend(0.16).ledge(0.26)); } }
@@ -320,7 +376,7 @@ fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
     for (ri, r) in n.runs.iter().enumerate() { let v: Vec<Pt> = r.pts.iter().map(|q| { let mut q = *q; /* nobody can turn sideways yet: where a caver would squeeze through, one may just walk (docs/LATER.md) */ if q.go() != Go::Shut { q.w = q.w.max(0.37); let free = q.h - q.pile; if free < 0.75 { q.h += 0.75 - free; } } q }).collect();
         // The floor at a bend is shared by the two stretches, even where we cut the way in pieces.
         let hangs: Vec<bool> = (0..v.len()).map(|x| hung(ri, x)).collect();
-        let mut a = 0; let mut k = 0; while a + 1 < v.len() { let mut b = a + 1; let mut l = 0.0; while b < v.len() { l += v[b].p.distance(v[b - 1].p); if l > (v[a].w * 1.7).max(14.0) && v.len() - b > 3 { break; } b += 1; } let b = b.min(v.len() - 1); let pc = Piece { key: hash(&[r.key, k, 0x520]), cave: r.cave, stage: r.stage, prov: lands.at(v[(a + b) / 2].p).a.kind, pts: (a..=b).map(|k| { let mut q = v[k]; if n.stand[ri][k].is_none() && n.thin[ri][k] { q.lake = 0.0; } q }).collect(), has: r.has[a..=b].to_vec(), why: n.whys.get(ri).map(|w| w[a..=b].to_vec()).unwrap_or_default(), first: a == 0, last: b + 1 == v.len(), runs: (a..=b).map(|k| n.line[ri][k].is_some()).collect() }; let mid = v[(a + b) / 2].p; let near: Vec<&Hall> = n.halls.iter().filter(|h| flat(h.p - mid).length() < h.r * h.long.max(1.0) + 24.0).collect(); let mut body = Plan::default(); body_piece(seed, &pc, &near, &lands, &mut body);
+        let mut a = 0; let mut k = 0; while a + 1 < v.len() { let mut b = a + 1; let mut l = 0.0; while b < v.len() { l += v[b].p.distance(v[b - 1].p); if l > (v[a].w * 1.7).max(14.0) && v.len() - b > 3 { break; } b += 1; } let b = b.min(v.len() - 1); let pc = Piece { key: hash(&[r.key, k, 0x520]), cave: r.cave, stage: r.stage, prov: lands.at(v[(a + b) / 2].p).a.kind, pts: (a..=b).map(|k| { let mut q = v[k]; if n.stand[ri][k].is_none() && n.thin[ri][k] { q.lake = 0.0; } q }).collect(), has: r.has[a..=b].to_vec(), why: n.whys.get(ri).map(|w| w[a..=b].to_vec()).unwrap_or_default(), first: a == 0, last: b + 1 == v.len(), runs: (a..=b).map(|k| n.line[ri][k].is_some()).collect() }; let mid = v[(a + b) / 2].p; let near: Vec<&Hall> = n.halls.iter().filter(|h| flat(h.p - mid).length() < h.r * h.long.max(1.0) + 24.0).collect(); let mut body = Plan::default(); body_piece(seed, &pc, &n.go[ri][a..=b], &near, &lands, &mut body);
             for x in a..b { if !hangs[x] && !hangs[x + 1] || steep(v[x].p, v[x + 1].p).abs() > 1.1 { continue; } let (p, q) = (&v[x], &v[x + 1]); let w = (p.w + q.w) * 0.44; let lo = p.pile.max(q.pile) + 0.35; let hh = ((p.h + q.h) * 0.47 - lo) * 0.5; if hh < 0.2 { continue; } let d = q.p - p.p; let up = Vec3::Y * (lo + hh); /* one tube from bend to bend: a box for each left cusps where two of them met */ body.prims.push(Prim::bezier(p.p + up, (p.p + q.p) * 0.5 + up, q.p + up, w, w, hh / w)/* a wide fillet: what rock is left between it and the way beside it, thinner than some 15 cm, goes too. It would hang there as a splinter */ .mat(walls(&lands.at(p.p).a)).carve().layer(L_DUG).blend(0.34)); }
             cleared(&mut body); if !matches!(pc.prov, Prov::Ice | Prov::Lava) { for t in &tours[ri] { let k = lands.at(mid).a; lay_path(t, a, b, walls(&k), floor_of(&k, mid), &mut body); } } put(pc.key, What::P(pc), body, vec![]); a = b; k += 1; } }
     // Keep the stretches of running water in their old order. Only these can get in the way of a heap.
@@ -563,7 +619,8 @@ impl Dress {
                     par: vec4(s, fronds as f32, wet, 17.0) });
             } else {
                 if drip > 0.82 && wet > 0.63 { continue; }
-                let cost = r.int(14, 34) as u32;
+                // A forked root or twig, then one or two folded leaves.
+                let cost = 4 + 12 * r.int(1, 2) as u32;
                 if used + cost > budget * 2 / 3 { continue; }
                 used += cost;
                 self.o.tufts.push(Alive { pos: f + n * 0.024, kind: 1,
@@ -672,16 +729,16 @@ impl Dress {
                 self.cushion(lamp, at, q.seed, true, &mut used, cap);
                 // Windblown leaves lodge behind the stipe bases. Scatter
                 // from a nearby floor hit so they follow the foot of a block.
-                if q.kind == 0 && used + 32 + 22 * ((end - i) as u32) < cap {
+                if q.kind == 0 && used + 28 + 22 * ((end - i) as u32) < cap {
                     let mut r = Rng::new(&[q.seed, 0x7a1]);
                     let p = at + r.dir2() * 0.13 + Vec3::Y * 0.24;
                     let Some(g) = self.f.floor(p) else { continue };
                     let n = self.f.n(g);
                     if n.y < 0.65 || at.distance(g) > 0.24 || disc_sky(lamp, g, n).1 > 0.78 { continue; }
-                    self.o.tufts.push(Alive { pos: g + n * 0.032, kind: 1, seed: r.u(), count: 32,
+                    self.o.tufts.push(Alive { pos: g + n * 0.024, kind: 1, seed: r.u(), count: 28,
                         size: Vec3::splat(0.48), color: vec3(0.073, 0.027, 0.009),
                         par: vec4(r.range(0.52, 0.89), n.x, n.z, 6.0) });
-                    used += 32;
+                    used += 28;
                 }
             }
             // Sample in groups. The signed distance at opposite edges
@@ -1167,6 +1224,12 @@ mod daylight_tests {
             assert_eq!(lamps.len(), 1);
             assert!(f.body.prims.iter().all(|p| p.mat != 29));
             let d = dressed(seed, &f);
+            for q in d.tufts.iter().filter(|q| q.kind == 1) {
+                assert!(matches!(q.count, 16 | 28));
+                if std::env::var_os("FERNS").is_some() {
+                    println!("litter {:.3} {:.3} {} {}", q.pos, q.par, q.count, q.seed);
+                }
+            }
             let blades: u32 = d.tufts.iter().map(|q| q.count).sum();
             let motes: u32 = d.alive.iter().filter(|q| q.kind == 1).map(|q| q.count).sum();
             let mut wall = [0; 2];
