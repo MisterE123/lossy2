@@ -1,31 +1,5 @@
 # What is new
 
-## BJ
-
-One engine for all levels.
-
-- **Every level loads what you see first**, not only the caves.
-
-Known: leaving out what lies behind closed walls still works only where the level is cut out of rock; levels that begin as open air follow.
-
-## BI
-
-What you can see loads first.
-
-- **Caves get sharp much sooner.** The game makes what you see first, then what one step or one turn would show, and what lies behind closed rock last. On the test walks the picture after a bend was sharp in about 2.4 seconds instead of 6 to 7, and after a jump in about 4 instead of 7 to 9.
-
-Known: very fast turns are not tried yet, and a jump to a place that has never been visited takes longer, because its map has to be planned first.
-
-## BH
-
-The Night Aquarium, and air over the sea.
-
-- **The Night Aquarium**, a first whole draft in place of the old aquarium. An endless car park at night, and buildings one can walk into: foyers, galleries, theatres, bridges, tanks from the front, from above and from behind, and the plant rooms that keep them running. No animals yet.
-- **Tanks** have real panes with a thickness, and water that circulates and throws light on the sand.
-- **Air over the sea.** Fog adds up along the way one looks, so headlands fade into it one after the other. No more white strips in sea caves.
-
-Known: in the Aquarium every building is the same kind of strip, some kelp looks like paper, some service rooms are bare, and the doors to other levels are shut. A torch over dark sea water leaves a grey smear. The open sea costs some milliseconds more. Surf is still painted.
-
 ## BG
 
 Bigger seas, and falls that move their pools.

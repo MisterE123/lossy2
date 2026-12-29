@@ -57,7 +57,7 @@ impl Build<'_> {
             }else{
                 self.pane(facade,[x,1.91,0.],u-2.45,2.64,0.034,0.21);
             }
-            let end=s.lantern(w) && (side<0.)==w.reverse;
+            let end=s.lantern(w) && side>0.;
             let mut openings=vec![(-d*0.5,3.45,if end{w.deck+2.73}else{3.3})];
             if end {openings.extend([(-d-4.,2.45,2.7),(4.,2.91,3.1)]);openings.sort_by(|a,b|a.0.total_cmp(&b.0));}
             if i==0 && side<0. && s.way.is_some(){
@@ -80,6 +80,7 @@ impl Build<'_> {
         self.lamp(facade,[0.,3.08,1.66],WHITE*47.,16.);
         self.lamp(f,[w.width*0.25,3.68,back-1.53],COLD*38.,13.);
         if detail!=Detail::Inside{return;}
+        self.directory(facade.sub(2.97,1.61,0.32,0.),w);
         for j in -4..=4 {self.b(facade,[0.,-0.098,10.+j as f32*1.21],[3.9,0.028,0.58],ROAD)}
         self.b(f,[0.,-0.093,(t+back)*0.5],[w.width,0.18,t-back],CONCRETE);
         self.b(f,[0.,0.,5.],[w.width-0.33,0.044,10.],if w.old {TILE}else{CLOTH});
@@ -143,7 +144,7 @@ impl Build<'_> {
             let x=v*side;
             self.b(f,[x,h-0.16,(t+rear)*0.5],[2.92,0.32,t-rear+2.94],WALL);
             let outer=x+side*1.405;
-            if lantern && (side<0.)==w.reverse {
+            if lantern && side>0. {
                 self.rail(f,[outer,h,rear-1.4],[outer,h,-d*0.5-1.31],STEEL);
                 self.rail(f,[outer,h,-d*0.5+1.31],[outer,h,t+1.4],STEEL);
             } else { self.rail(f,[outer,h,rear-1.4],[outer,h,t+1.4],STEEL); }

@@ -17,6 +17,7 @@ fn seam(q:vec2f,step_:vec2f,width:f32)->f32{
   let u=abs(fract(q/step_+0.5)-0.5)*step_;
   return 1.0-smoothstep(width*0.39,width,min(u.x,u.y));
 }
+fn bond(uv:vec2f)->vec2f{return uv+vec2f(0.225*fract(0.5*floor(uv.y/0.075)),0.0);}
 fn scene_micro(p:vec3f,n:vec3f,h:Hit)->f32{
   let m=h.mat;
   let uv=aqUV(p,n);
@@ -27,6 +28,8 @@ fn scene_micro(p:vec3f,n:vec3f,h:Hit)->f32{
   if (m==6u || m==26u){return 0.00038*grit-0.0026*seam(uv,vec2f(0.46),0.006);}
   if (m==13u){return -0.008*seam(uv,vec2f(0.041,0.083),0.014);}
   if (m==2u){return -0.0022*seam(uv,vec2f(2.45,1.22),0.005)+0.0013*grit;}
+  if (m==32u){return 0.00023*grit-0.004*seam(uv,vec2f(0.152,0.076),0.005);}
+  if (m==33u){return 0.0016*grit-0.009*seam(bond(uv),vec2f(0.225,0.075),0.009);}
   return 0.00034*grit;
 }
 // Flat wall painting. Blades branch from the same sweeping stipe, with
@@ -109,55 +112,103 @@ fn scene_material(p:vec3f,n:vec3f,ng:vec3f,h:Hit,c:Ctx)->Mat{
     case 25u:{a=vec3f(0.035,0.12,0.25);glow=vec3f(0.059,0.157,0.219);}
     case 27u:{a=vec3f(0.39,0.034,0.016);}
     case 30u:{a=vec3f(0.59,0.55,0.45)*(0.95+0.14*gn(p*vec3f(2.2,0.27,2.2)));}
+    case 32u:{
+      let k=h33(vec3f(floor(uv/vec2f(0.152,0.076)),1.8));
+      let rim=seam(uv,vec2f(0.152,0.076),0.0039);
+      a=mix(vec3f(0.014,0.12,0.084),vec3f(0.07,0.32,0.205),k.z);
+      if(abs(fract((p.y+0.076)/2.432)-0.53)<0.017){a=vec3f(0.64,0.52,0.29);}
+      a=mix(a,vec3f(0.39,0.37,0.29),rim);rough=0.17+k.x*0.09+0.38*rim;
+    }
+    case 34u:{a=vec3f(0.79,0.81,0.77);rough=0.23;}
+    case 33u:{
+      let b=bond(uv);
+      let brick=h33(vec3f(floor(b/vec2f(0.225,0.075)),4.5));
+      a=mix(vec3f(0.142,0.05,0.03),vec3f(0.43,0.19,0.09),brick.x);
+      a=mix(a,vec3f(0.32,0.29,0.24),seam(b,vec2f(0.225,0.075),0.008));
+      rough=0.89;
+    }
     default:{}
   }
   var mat=mat0(max(a*(1.0-dust*0.54+0.047*grit+0.03*mottled),vec3f(0.006)),rough);
   mat.glow=glow;mat.metal=metal;
   return mat;
 }
+// A kelp plant forks into stipes. On each, twelve lengths carry fourteen
+// pairs of float and lamina. One edge function for camera and shadow.
+fn stipe(q:Alive,k:f32,t:f32,u:f32)->vec3f{
+  let phase=dot(q.pos.xz,vec2f(0.41,0.58))+0.89*t-2.4*u;
+  let d=vec2f(cos(k),sin(k));
+  let h=q.par.x*(0.91+0.087*sin(k));
+  let drift=q.par.yz*(1.5+0.62*sin(phase));
+  let fan=d*(0.32+0.12*sin(4.8*u+k))+vec2f(sin(phase),cos(phase*0.65))*0.12;
+  let xz=u*(fan+drift)*min(1.0,h*0.44);
+  return q.pos+vec3f(xz.x,u*h,xz.y);
+}
+fn ribbon(q:Alive,i:u32,c:vec2f,t:f32)->vec3f{
+  let up=vec3f(0.0,1.0,0.0);
+  let weed=q.kind==1u;
+  let root=f32(q.seed%8192u);
+  let k=root+2.39996*f32(i/138u);
+  let j=i%138u;
+  let e=c.y*0.5+0.5;
+  if(!weed && j<12u){
+    let u=(f32(j)+e)/12.0;
+    let side=vec3f(cos(k+u),0.0,sin(k+u));
+    return stipe(q,k,t,u)+side*c.x*(0.021-0.012*u);
+  }
+  let m=select((j-12u)/9u,i/8u,weed);
+  let r=h33(vec3f(f32(m),k,13.0));
+  let u=0.14+0.82*(f32(m)+r.z*0.51)/14.0;
+  let v=(f32(select((j-12u)%9u,i%8u,weed))+e)/8.0;
+  let a=k+2.39996*f32(m);
+  let dir=vec3f(cos(a),0.0,sin(a));
+  let side=cross(up,dir);
+  let flow=vec3f(q.par.y,0.0,q.par.z);
+  let w=t*(0.94+length(flow)*1.25)+q.pos.z+u*3.7-v*3.1;
+  let curl=sin(w+a)*0.13+sin(8.5*v+a)*0.075;
+  let scale=min(1.0,q.par.x*0.39)*(0.65+r.x*0.49);
+  var p=stipe(q,k,t,u)+scale*v*(dir*(0.88-0.4*v)+flow*1.84+side*curl+up*(0.23-v*(0.43+0.61*r.y)+0.11*sin(w)));
+  if(weed){
+    p=q.pos+v*q.par.x*(dir*v*(0.19+0.71*r.y)+flow*1.5+up*(1.0-0.47*v*r.y)+side*curl);
+  }
+  let twist=a+v*3.7+sin(w)*0.61;
+  let spread=normalize(side*cos(twist)+select(up,dir,weed)*sin(twist));
+  let taper=pow(max(0.0,sin(v*3.14159)),0.72);
+  let width=select(0.074*scale,0.026,weed)*(0.065+taper)*(1.0+0.15*sin(19.0*v+a));
+  return p+spread*width*c.x;
+}
 fn scene_leaf(q:Alive,i:u32,n:u32,t:f32)->Leaf{
   let r=h33(vec3f(f32(i),f32(q.seed%8192u),6.0));
-  let a=r.x*6.283185;
-  let dir=vec3f(cos(a),0.0,sin(a));
-  let side=vec3f(-dir.z,0.0,dir.x);
-  let y=vec3f(0.0,1.0,0.0);
-  let phase=t*0.71+dot(q.pos.xz,vec2f(0.33,0.41));
   var s:Leaf;
-  if (q.kind==2u) {
-    // Each blade is a chain of six twisting strips. All points of
-    // the chain share the same phase, stipe and insertion height.
-    s.shape=9u;
-    let sprig=i/6u;
-    let rn=h33(vec3f(f32(sprig),f32(q.seed%8192u),32.0));
-    let height=q.par.x*(0.06+0.92*f32((sprig*13u)%32u)/32.0);
-    let ang=f32(sprig)*2.39996+q.par.y;
-    let radial=vec3f(cos(ang),0.0,sin(ang));
-    let lateral=cross(y,radial);
-    let blade=0.54+rn.y*0.89;
-    let turn=phase+rn.x*5.0+height;
-    var ends:array<vec3f,2>;
-    for(var end=0u;end<2u;end++){
-      let u=f32(i%6u+end)/6.0;
-      let stream=vec3f(0.43*sin(phase+height*0.57-u),0.0,0.18*cos(turn-u));
-      let lean=radial*(0.32+0.45*rn.z)+stream;
-      let droop=(0.49-height/q.par.x*0.52)*u-0.71*u*u;
-      ends[end]=q.pos+y*height+blade*(lean*u+lateral*0.071*sin(8.0*u+turn)*u+y*droop);
-    }
-    let u=(f32(i%6u)+0.5)/6.0;
-    s.p=(ends[1]+ends[0])*0.5;
-    s.b=(ends[1]-ends[0])*0.59;
-    let fold=0.91*sin(6.2*u+turn);
-    s.a=(cos(fold)*lateral+y*sin(fold))*(0.055+0.083*rn.x)*sin(3.14159*u);
-  }else{
+  if(q.kind==0u){
+    let a=r.x*6.283185;
     let len=q.par.x*(0.41+0.65*r.z);
-    let bend=(0.02+0.1*sin(phase))*f32(q.kind);
-    s.b=(dir*(0.11+0.59*r.y)+y+vec3f(bend,0.0,0.0))*len*0.5;
-    s.a=side*select(0.004,0.022,q.kind>0u);
-    s.p=q.pos+dir*r.y*0.09+s.b;
+    s.b=vec3f(cos(a)*(0.11+0.59*r.y),1.0,sin(a)*(0.11+0.59*r.y))*len*0.5;
+    s.a=vec3f(-sin(a),0.0,cos(a))*0.004;
+    s.p=q.pos+s.b;
+    s.alb=q.color*(0.64+0.59*r.z);
+  }else{
+    let j=i%138u;
+    if(q.kind==2u && j>=12u && (j-12u)%9u==8u){
+      let k=f32(q.seed%8192u)+2.39996*f32(i/138u);
+      let m=f32((j-12u)/9u);
+      let u=0.14+0.82*(m+h33(vec3f(m,k,13.0)).z*0.51)/14.0;
+      let a=k+2.39996*m;
+      s.p=stipe(q,k,t,u)+vec3f(cos(a),0.4,sin(a))*0.024;
+      s.a=vec3f(-sin(a),0.0,cos(a))*0.023;
+      s.b=vec3f(cos(a),0.74,sin(a))*0.039;
+      s.alb=vec3f(0.45,0.38,0.051);
+    }else{
+      s.shape=9u;
+      let b=ribbon(q,i,vec2f(-1,-1),t);
+      s.a=(ribbon(q,i,vec2f(1,-1),t)-b)*0.5;
+      s.b=(ribbon(q,i,vec2f(-1,1),t)-b)*0.5;
+      s.p=b+s.a+s.b;
+      s.alb=q.color*(0.84+0.28*r.z);
+    }
   }
-  s.n=normalize(cross(s.a,s.b)+y*0.0003);
-  s.alb=q.color*(0.64+0.59*r.z);
-  s.rough=0.47;s.thru=0.47;s.open=0.76;return s;
+  s.n=normalize(cross(s.a,s.b)+vec3f(0.0,1e-8,0.0));
+  s.rough=0.39;s.thru=0.51;s.open=0.76;return s;
 }
 fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   var s: Soft; s.cover = 0.35; s.alpha = 0.0; s.p = q.pos; s.a = vec3f(0.001); s.body = vec3f(2.2, 2.3, 2.3); /* the tip is under water now */ if (q.color.x > 4.5) { return s; } let P = q.par.x; let turn = floor(t / P - q.par.y); let since = fract(t / P - q.par.y) * P; let R = 0.0026 * q.par.w; let H = q.par.z; let T = sqrt(H / 4.905); let id = f32(q.seed);
