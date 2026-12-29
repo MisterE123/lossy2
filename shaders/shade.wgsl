@@ -1184,7 +1184,6 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
       }
     }
     //ACRYLIC if (!seen && pi>=0) {hit=beyondImage(p,R).rgb; seen=true;}
-    //ACRYLIC if(pi>=0){hit=hit/(1.0+0.42*max(hit.g,max(hit.r,hit.b)));}
     if (!seen && wt < 70.0 && F > 0.03 && any(hit + scene_haze(R) + day_ > vec3f(0.0))) { var q = 0.15; var known = false;
       /* a mouth of a sea cave is seen in its water from forty metres off: farther than these steps go. From below the surface mirrors the bed, over half of the picture: with these steps, each of which asks for all that lies about, that took 26 ms. There the way ends where the water has taken all the light, and it dims what lies nearer */
       //CAST if (seaHere()) { var far = max(46.0 - wt, 6.0); if (sunk_) { far = clamp(4.0 / max(min(broth.dim.x, min(broth.dim.y, broth.dim.z)), 0.01), 2.0, 46.0); } let a = airWalk(p + R * 0.3, p + R * far); if (a >= 0.0 || sunk_) { known = true; q = far; if (a == 0.0) { q = metT_ + 0.3; mt = q; hit = (scene_haze(R) + day_) * vec3f(0.16, 0.18, 0.14) * (0.6 + 0.4 * R.y); if (sunk_) { hit *= exp(-broth.dim * mt); } } } }
@@ -1198,9 +1197,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
       let visible=seaShade(p.xz).x;
       L+=ggx(n,-d,SKY_DIR,vec3f(0.),rough,0.,0.5*SKY_RADIUS)*vec3f(0.72,0.79,0.82)*visible;
     }
-    let tl = torchAt(p); if (tl.w > 0.0) { let on = vw.torch.rgb * tl.w * lit(p, n, 0.02, j.xy, 4); let gl = ggx(n, -d, tl.xyz, vec3f(0.0), select(rough, 0.05, pi >= 0), 0.0, 0.001); var spec=select(gl, min(gl, vec3f(2.5)) * 0.5, pi >= 0) * on;
-      //ACRYLIC if(pi>=0){spec=spec*0.21/(1.0+spec*2.8);}
-      L += spec; /* light that has gone into the water spreads there: a ripple that leans away from the lamp does not leave a black hole in it */ wash += on * max(select(dot(n, tl.xyz), mix(tl.y, dot(n, tl.xyz), 0.50), wi >= 0), select(0.0, 0.35 * tl.y, wi >= 0)); }
+    let tl = torchAt(p); if (tl.w > 0.0) { let on = vw.torch.rgb * tl.w * lit(p, n, 0.02, j.xy, 4); let gl = ggx(n, -d, tl.xyz, vec3f(0.0), select(rough, 0.05, pi >= 0), 0.0, 0.001); L += select(gl, min(gl, vec3f(2.5)) * 0.5, pi >= 0) * on; /* light that has gone into the water spreads there: a ripple that leans away from the lamp does not leave a black hole in it */ wash += on * max(select(dot(n, tl.xyz), mix(tl.y, dot(n, tl.xyz), 0.50), wi >= 0), select(0.0, 0.35 * tl.y, wi >= 0)); }
     for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q = lights[i]; if (q.kind == 3u) { L += ggx(n, -d, -q.dir, vec3f(0.0), rough, 0.0, q.radius) * q.color; wash += q.color * max(-q.dir.y, 0.0); } }
     if (cover > 0.0) {
       let diffuse = scum * wash / PI * (0.7 + 0.3 * abs(n.y)) * froth;

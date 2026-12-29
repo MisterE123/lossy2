@@ -12,7 +12,7 @@ pub fn habitats(s:&Campus,w:&Wing)->Vec<Habitat>{
     w.panes.iter().enumerate().map(|(i,&span)|{
         let key=hash(&[w.key,i as u32,0xf397]);
         let centre=left+span*0.5;left+=span;
-        let cave=s.way==Some(Way::Limestone) && w.key==s.wings[0].key && i==0;
+        let cave=s.way==Some(Way::Limestone) && w.left==s.wings[0].left && i==0;
         let dry=!cave && span>=6. && key%17==0;
         let leaking=!dry && !cave && mix(key)%11==0;
         let bed=if cave {Bed::Limestone} else if span>9. && key%3!=0 {Bed::Kelp}
@@ -195,35 +195,18 @@ impl Build<'_> {
             let near=j%3==0 && u.abs()>a.span*0.16;
             let z=if near {-r.range(1.62,2.79)} else {-r.range(3.4,a.depth-1.65)};
             let root=f.at(u,a.bottom,z);
-            // One outcrop with a buried core. Bedding splinters away
-            // downslope, leaving a fan of chips on the sand.
-            let reach=(a.span*0.5-u.abs()-0.29).max(0.11)
-                .min(-z-0.69).min(a.depth+z-0.71);
-            let size=r.range(0.26,1.17).min(reach);
-            let bank=!near && z< -a.depth*0.56 && a.bed!=Bed::Shoal;
-            let rise=size*if bank{r.range(0.63,1.69)}else{r.range(0.24,0.72)};
-            let rise=if a.dry{rise}else{rise.min(h*0.46)};
-            let material=if a.bed==Bed::Limestone{LIME}else{ROCK};
-            let bearing=f.q*Quat::from_rotation_y(strike+r.about(0.,0.62));
-            let q=bearing*Quat::from_rotation_z(r.about(0.,0.23));
-            let centre=root+Vec3::Y*(rise*0.22);
-            let radius=vec3(size*0.76,rise,size*r.range(0.49,0.91));
-            self.o.add(Prim::ellipsoid(centre,q,radius).mat(material).blend(0.062));
-            let chips=if bank{6}else{3};
-            for k in 0..chips{
-                let a=r.range(-2.3,2.3);
-                let ratio=(k as f32+0.5)/chips as f32;
-                let off=vec3(a.sin(),0.,a.cos())*size*(0.25+0.58*ratio);
-                let tilt=Quat::from_rotation_z(r.range(-0.66,0.39));
-                let scale=size*(0.71-0.57*ratio);
-                let t=rise*(1.-ratio)*r.range(0.41,0.93);
-                let c=root+bearing*off+Vec3::Y*t*0.49;
-                let radii=vec3(scale,t.max(0.048),scale*r.range(0.46,0.78));
-                let rot=bearing*Quat::from_rotation_y(a*0.72)*tilt;
-                let chip=if k%3==0{
-                    Prim::block(c,rot,radii,11,r.u(),radii.min_element()*0.33)
-                }else{Prim::ellipsoid(c,rot,radii)};
-                self.o.add(chip.mat(material).blend(0.036));
+            let size=r.range(0.32,1.24).min(a.span*0.5-u.abs()-0.27).max(0.13);
+            let count=if a.bed==Bed::Shoal || a.span<5. {1}
+                else if !near && z< -a.depth*0.56 {r.int(3,7)} else {r.int(1,4)};
+            let mut y=0.;
+            for k in 0..count{
+                if !a.dry && y>h*0.58 {break;}
+                let scale=size*(1.-k as f32*0.083);
+                let t=scale*r.range(0.24,0.47);
+                let q=f.q*Quat::from_rotation_y(strike+r.about(0.,0.21))*Quat::from_rotation_z(r.about(0.,0.13));
+                let p=root+Vec3::Y*(y+t*0.42)+f.q*Vec3::Z*(0.046*k as f32);
+                self.o.add(Prim::block(p,q,vec3(scale,t,scale*0.8),7,r.u(),0.045).mat(if a.bed==Bed::Limestone{LIME}else{ROCK}).blend(0.035));
+                y+=t*1.07;
             }
             if a.dry{continue;}
             if a.bed==Bed::Roots || (j==0 && a.span>6.){
@@ -235,146 +218,17 @@ impl Build<'_> {
             }
             if a.bed!=Bed::Limestone{
                 let tall=a.bed==Bed::Kelp && j%3!=1 && h>2.;
-                let anchor=centre+q*Vec3::Y*(rise*0.94);
-                self.growth(anchor,a.level-anchor.y,r,tall,false);
+                let lift=(y*0.87).min(h*0.69);
+                let height=if tall {(h-lift)*r.range(0.84,0.99)}else{r.range(0.29,0.96).min((h-lift)*0.85)};
+                if tall {
+                    // The stipe remains visible beyond the range of the leaf pass.
+                    let stem=root+Vec3::Y*lift;
+                    self.add(Prim::rod(stem,stem+Vec3::Y*height,0.024,0.013),WOOD);
+                }
+                self.o.tufts.push(Alive{kind:if tall{2}else{1},pos:root+Vec3::Y*lift,
+                    size:vec3(1.35,height+0.5,1.35),color:if tall{vec3(0.47,0.35,0.056)}else{vec3(0.21,0.39,0.076)},
+                    seed:r.u(),count:if tall{192}else{56},par:vec4(height,strike,0.,18.)})
             }
         }
-    }
-}
-
-impl Build<'_> {
-    pub(super) fn column(&mut self,f:F,w:&Wing){
-        let r=w.radius;
-        let level=if w.levels>0{w.deck*w.levels as f32-0.26}else{(r+0.8).min(w.roof-2.23)};
-        let bottom=0.34;
-        let top=level+0.18;
-        let start=self.o.marks.len();
-        let tint=if w.old{vec3(0.14,0.61,0.51)}else{vec3(0.063,0.56,0.78)};
-        let n=(8.*r) as usize;
-        self.pool(f,2.*r,2.*r,bottom,level,tint,0.059,0.21);
-        // The diagonal piers bury the last stepped row of columns. The
-        // four flat windows meet full cells at their inner faces.
-        for i in 0..n {for j in 0..n{
-            let x=(i as f32+0.5)*0.25-r;
-            let z=(j as f32+0.5)*0.25-r;
-            let at=i*n+j;
-            if x.abs()+z.abs()>r*2f32.sqrt()+0.015{
-                self.o.marks[start+at]=0;
-                self.o.marks[start+n*n+at]=0;
-            }else{
-                self.o.marks[start+n*n+at]=current(vec2(z,-x)*0.21/r,0.);
-            }
-        }}
-        self.pipe(f,[0.,0.,0.],[0.,bottom,0.],r*1.083+0.46,SAND);
-        let half=r*(2f32.sqrt()-1.);
-        let gauge=thickness(level-bottom,2.*half).max(0.076);
-        let case=gauge+0.23;
-        for j in 0..8{
-            let g=f.sub(0.,0.,0.,j as f32*PI/4.);
-            let mat=if w.old{GLAZE}else{FRAME};
-            if j%2==0{
-                let sill=0.57;
-                let stop=top-0.14;
-                self.b(g,[0.,sill/2.,r+case/2.],[half*2.+0.49,sill,case],mat);
-                self.pane(g,[0.,(sill+stop)/2.,r+gauge*0.5],2.*half+0.075,stop-sill+0.08,gauge,if w.old{0.61}else{0.22});
-                for side in [-1.,1.]{
-                    self.b(g,[side*half,top/2.,r+case/2.],[0.23,top,case+0.13],if w.old{BRONZE}else{STEEL});
-                }
-                self.b(g,[0.,top-0.06,r+case/2.],[half*2.+0.63,0.17,case],FRAME);
-            }else{
-                self.b(g,[0.,top/2.,r+case*0.34],[2.*half+case*1.3,top,case+0.37],mat);
-                // Hollow tiled setback on the blind face. The return and
-                // its support shoes are visible around each turn.
-                let face=r+case*0.84+0.19;
-                self.b(g,[0.,top*0.5,face],[half*1.71,top-0.14,0.071],if w.old{GLAZE}else{PAINT});
-                for x in [-half*0.86,half*0.86]{
-                    self.b(g,[x,top/2.,face+0.068],[0.13,top,0.184],if w.old{BRONZE}else{STEEL});
-                }
-                for i in 0..=(top/2.) as u32{
-                    let y=0.39+i as f32*2.;
-                    if y<top{self.pipe(g,[0.,y,0.31+r+case],[0.,y+0.093,0.31+r+case],0.158,BRONZE);}
-                }
-                if top>2.7{
-                    self.b(g,[0.,2.46,face+0.19],[half*1.37,0.144,0.36],FRAME);
-                    self.b(g,[0.,2.38,face+0.26],[half*1.28,0.055,0.14],LIT);
-                    self.lamp(g,[0.,2.22,face+0.52],WHITE*2.7,4.);
-                }
-                self.pipe(g,[0.,0.,r+case+0.31],[0.,top+0.37,r+case+0.31],0.092,ENAMEL);
-                self.pipe(g,[0.,top+0.37,r+case+0.31],[0.,top+0.37,r-0.36],0.093,ENAMEL);
-                self.pipe(g,[0.,top+0.37,r-0.36],[0.,level-0.3,r-0.36],0.085,PIPE);
-                for k in 1..=w.levels{
-                    self.b(g,[0.,k as f32*w.deck-0.45,r+case+0.15],[half*2.+case,0.19,0.24],BRONZE)
-                }
-            }
-            self.b(g,[0.,top+0.05,r+case*0.5],[half*2.+case,0.16,case+0.21],STEEL);
-            if j%2==0 {
-                let y=level+1.47;
-                self.rod(g,[0.,y,r*0.57],[0.,w.roof,r*0.57],0.052,STEEL);
-                self.b(g,[0.,y,r*0.57],[1.49,0.18,0.63],FRAME);
-                self.b(g,[0.,y-0.11,r*0.57],[1.29,0.064,0.49],LIT);
-                let mut light=Light::spot(g.at(0.,y-0.19,r*0.57),Vec3::NEG_Y,54.,0.44,(tint+0.34)*(level*level*2.4+18.));
-                light.seed=Light::CANOPY;light.reach=level+5.;self.o.lights.push(light);
-            }
-        }
-        let mut rng=Rng::new(&[w.key,16]);
-        for i in 0..((r*3.3) as i32){
-            let a=i as f32*2.39996;
-            let d=r*rng.range(0.14,0.69);
-            let pos=f.at(d*a.cos(),bottom,d*a.sin());
-            let k=(r*0.34).clamp(0.35,1.18);
-            let h=rng.range(0.23,0.59)*k;
-            self.add(Prim::ellipsoid(pos+Vec3::Y*h*0.41,f.q*Quat::from_rotation_y(a),vec3(k,h,k*0.75)),ROCK);
-            self.growth(pos+Vec3::Y*h*1.29,level-bottom-1.33*h,&mut rng,i%3!=0,w.old);
-        }
-    }
-    pub(super) fn wallbay(&mut self,f:F,w:&Wing,i:i32){
-        let m=if w.old{GLAZE}else{FRAME};
-        let wide=4.5;
-        let key=mix(w.key^i as u32);
-        let level=2.56;
-        self.pool(f.sub(0.,0.,-1.39,0.),wide,2.5,0.57,level,vec3(0.14,0.59,0.53),0.086,0.15);
-        self.b(f,[0.,0.31,-1.31],[5.,0.62,2.98],m);
-        self.b(f,[0.,1.62,-2.77],[5.,2.26,0.26],m);
-        for side in [-1.,1.]{
-            self.b(f,[side*2.37,1.65,-1.31],[0.25,2.38,2.98],m);
-            self.b(f,[side*2.22,1.64,0.03],[0.11,2.1,0.32],BRONZE);
-        }
-        self.b(f,[0.,2.78,-1.32],[5.,0.21,2.98],m);
-        self.pane(f,[0.,1.62,-0.07],4.52,2.2,0.14,if w.old{0.71}else{0.16});
-        self.strip(f,[0.,2.67,-1.41],2.5,COLD);
-        let mut lamp=Light::spot(f.at(0.,2.637,-1.41),Vec3::NEG_Y,61.,0.29,COLD*23.);
-        lamp.seed=Light::CANOPY;lamp.reach=5.;self.o.lights.push(lamp);
-        for x in [-2.39,2.39]{
-            self.b(f,[x,1.63,0.041],[0.113,2.28,0.088],BRONZE);
-        }
-        self.note(f,[0.97,0.336,0.041],if w.old{"Stone and shade"}else{"Shallow water"},
-            if w.old{"Lime gathers in the joints where light reaches the wet stone."}else{"The return current carries the long blades towards the light."});
-        let mut rng=Rng::new(&[key,21]);
-        for j in -2..=2{
-            let a=f.at(0.69*j as f32,0.67,rng.range(-1.85,-0.88));
-            self.add(Prim::ellipsoid(a,f.q,vec3(0.54,0.34,0.4)),ROCK);
-            self.growth(a+Vec3::Y*0.26,1.54,&mut rng,j%2==0,w.old);
-        }
-    }
-    fn growth(&mut self,p:Vec3,head:f32,r:&mut Rng,tall:bool,old:bool){
-        let h=if tall{head*r.range(0.68,0.98)}else{head.min(1.2)*r.range(0.34,0.8)};
-        let seed=r.u();
-        // The same marked cell that carries a floating object past this root.
-        let Some(w)=self.o.waters.last() else{return};
-        let [at,nx,nz,_]=w.mask;
-        let ix=(((p.x-w.lo.x)*4.) as u32).min(nx-1);
-        let iz=(((p.z-w.lo.z)*4.) as u32).min(nz-1);
-        let flow=self.o.marks[(at-1+nx*nz+ix+nx*iz) as usize];
-        let component=|n:u32|((n<<20) as i32>>20) as f32*0.004;
-        if tall{
-            for j in 0..7 {
-                let a=j as f32*2.399+r.range(-0.17,0.17);
-                let out=vec3(a.cos(),0.,a.sin())*r.range(0.09,0.26);
-                self.add(Prim::bezier(p+Vec3::Y*0.13,p+out*0.75+Vec3::Y*0.05,p+out-Vec3::Y*0.096,0.027,0.008,1.),WOOD);
-            }
-        }
-        self.o.tufts.push(Alive{kind:if tall{2}else{1},pos:p,size:vec3(2.1,h+1.,2.1),
-            color:if old{vec3(0.18,0.37,0.057)}else if tall{vec3(0.43,0.36,0.051)}else{vec3(0.21,0.37,0.08)},
-            seed,count:if tall{if h>3. {414}else{276}}else{112},par:vec4(h,component(flow),component(flow>>12),32.)});
     }
 }

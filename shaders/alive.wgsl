@@ -38,7 +38,6 @@ fn leafVertex(vi: u32, ii: u32, lamp: bool) -> LO {
     width += across * select(-1.0, 1.0, projected >= 0.0) * max(0.0, minWidth - abs(projected));
   }
   var p = s.p + width * c.x + s.b * c.y;
-  //KELP if (s.shape==9u) { p=ribbon(q,vi/6u,c,vw.misc.w); }
   var uv = c;
   var index = vi / 6u;
   if (s.shape == 7u) {
@@ -119,7 +118,7 @@ fn fernCover(q: vec2f, footprint: vec2f, shape: f32, id: f32, len: f32) -> f32 {
 fn inleaf(v: LO) -> bool {
   let pixel = fwidth(v.q);
   // Kelp is made of joined strips, with the taper on the whole blade.
-  if (v.y.w == 9.0 || v.y.w == 20.0) { return true; }
+  if (v.y.w == 9.0) { return true; }
   if (v.y.w > 0.0 && v.y.w != 9.0) {
     let coverage = fernCover(v.q, pixel, v.y.w, abs(v.x.w), 2.0 * length(v.y.xyz));
     let threshold = fract(52.982 * fract(dot(floor(v.pos.xy), vec2f(0.06711056, 0.00583715))));
@@ -140,14 +139,7 @@ struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f,
 // a leaf from near: midrib and side veins, the skin arched between them, a fold along the middle, blotches, brown edges; and the flecks of sun that fall through the leaves above
 @fragment fn fs_leaf(v: LO) -> FO { if (!inleaf(v)) { discard; } var o: FO; let id = abs(v.x.w); let fl = select(1.0, -1.0, v.x.w < 0.0); let la = length(v.x.xyz); let lb = length(v.y.xyz); let A = v.x.xyz / max(la, 1e-6); let B = v.y.xyz / max(lb, 1e-6); let X = v.q.x * la; let Y = v.q.y * lb; let px = v.irr.w * vw.px.z;
   var n = normalize(v.n.xyz) + fl * (A * v.q.x * 0.34 + B * v.q.y * (0.34 * fract(id * 7.3) - 0.06)); var alb = v.alb.rgb; var rough = v.alb.w; var thru = v.n.w; let near = sat(1.6 - px / max(la, 1e-5) * 5.0) * smoothstep(0.004, 0.012, la);
-  if (v.y.w == 20.0) {
-    let scratch = gn(vec3f(X*62.0, Y*33.0, id*18.0));
-    let edge = 1.0 - smoothstep(0.0, max(px,0.012), min(la-abs(X),lb-abs(Y)));
-    n = normalize(v.n.xyz + (A+B)*scratch*0.032);
-    alb *= 1.0 + 0.17*scratch + 0.22*gn(vec3f(X*4.0,Y*3.0,id*22.0));
-    alb = mix(alb,vec3f(0.22,0.14,0.083),edge*0.48);
-    rough -= 0.18*edge;
-  } else if (v.y.w > 0.0 && v.y.w != 9.0) {
+  if (v.y.w > 0.0 && v.y.w != 9.0) {
     let vein = 1.0 - smoothstep(0.0, max(0.00032, px), abs(X));
     let fold = sign(X) * fl;
     n += A * (0.17 * fold - 0.21 * fold * vein);

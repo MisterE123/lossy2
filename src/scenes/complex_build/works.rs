@@ -17,11 +17,6 @@ impl Build<'_> {
             let q = f.on(0., 0., z, self.r.range(-0.016, 0.016));
             let half = g*0.5+self.r.range(0.185, 0.24);
             self.bx(q, [0., -0.023, 0.], [half, 0.047, 0.089], WOOD);
-            for k in [-1.,1.] {
-                let x=k*(g*0.5+0.024);
-                self.bx(f,[x,0.022,z],[0.102,0.009,0.078],5);
-                self.bar(f,[x+k*0.079,0.021,z],[x+k*0.079,0.061,z],0.016,IRON);
-            }
         }
         for side in [-1., 1.]{
             let x = side*(g*0.5+0.024);
@@ -32,13 +27,13 @@ impl Build<'_> {
                 z+=6.;
             }
             for (y, b, t) in [(0.03, 0.053, 0.009), (0.066, 0.009, 0.031), (0.105, 0.024, 0.014)]{
-                self.bx(f, [x, y, 0.], [b, t, l], if y>0.09 {GRIP}else{IRON});
+                self.bx(f, [x, y, 0.], [b, t, l], IRON);
             }
         }
     }
 
     pub(super) fn rock(&mut self, s: &Space, f: Frame, w: f32, h: f32, l: f32, timber: bool) {
-        if timber || s.fittings.iter().any(|t|t.kind=="Timber frame") {
+        if timber {
             for t in &s.fittings {
                 if t.kind!="Timber frame"{continue}
                 let z = (t.plan.centre-s.plan.centre).dot(s.plan.axis) as f32;
@@ -51,17 +46,11 @@ impl Build<'_> {
                     self.bx(q, [k*(w+0.078), 0.055, 0.], [0.104, 0.062, 0.16], WOOD);
                 }
                 self.bx(q, [0., h+0.075, 0.], [w+0.19, 0.085, 0.098], WOOD);
-                for k in [-1.,1.] {
-                    self.bx(q,[k*(w+0.078),0.023,0.],[0.146,0.05,0.237],23);
-                    self.bx(q,[k*w*0.71,h+0.24,0.],[0.23,0.069,0.179],WOOD);
-                }
             }
-            let length=if timber {(l-0.41).max(0.16)}else{l*0.26};
-            let f=if timber{f}else{f.on(0.,0.,l-length-0.24,0.)};
             let n = (w/0.105).ceil() as i32;
             for i in 0..n {
                 let x = w*((2*i+1) as f32/n as f32-1.);
-                self.bx(f, [x, h+0.178, 0.], [w/n as f32-0.005, 0.022, length], WOOD);
+                self.bx(f, [x, h+0.178, 0.], [w/n as f32-0.005, 0.022, 3.25], WOOD);
             }
             for k in [-1., 1.]{
                 for i in 0..(h/0.19) as i32 {
@@ -69,7 +58,7 @@ impl Build<'_> {
                     let y = 0.11+i as f32*0.19;
                     let t = self.r.range(0.076, 0.094);
                     let lag = f.on(k*(w+0.173), y, 0., self.r.range(-0.005, 0.005));
-                    self.bx(lag, [0.; 3], [0.023, t, length], WOOD)
+                    self.bx(lag, [0.; 3], [0.023, t, 3.25], WOOD)
                 }
             }
         } else if self.key%5<2&&h>2. {
@@ -84,8 +73,8 @@ impl Build<'_> {
     }
 
     pub(super) fn finish(&mut self, p: &Parcel, s: &Space, f: Frame, w: f32, h: f32, l: f32, rise: f32, water: f32) {
-        if s.usage=="Drift" && s.lining=="Brick" && !s.drain {
-            let side = 1.;
+        if s.usage=="Drift" && s.lining=="Brick" {
+            let side = if self.key&256!=0 {1.} else {-1.};
             let x = side*(w-0.161);
             self.out.add(f.block([x,-0.042,0.],[0.063,0.074,l]).carve().mat(GUTTER).seed(self.key).layer(7));
             for k in [-1.,1.] {
@@ -105,7 +94,12 @@ impl Build<'_> {
             }
         }
         if s.drain {
-            self.gutter(s,f,w,if matches!(s.usage,"Freight"|"Mine"|"Drift"){l-0.035}else{l+0.13});
+            self.out.add(f.block([0., -0.084, 0.], [0.09, 0.10, l]).carve().layer(7).mat(CONC));
+            let n = (l*2.).ceil() as i32;
+            let r = l/n as f32;
+            for i in 0..n {
+                self.bx(f, [0., -0.021, (i*2+1) as f32*r-l], [0.089, 0.028, r-0.006], CONC)
+            }
         }
         if rise==0. && w>1.45 {
             let pitch = match s.usage {"Engines"=>2.08,"Mess"|"Kitchen"|"Ward"=>3.7,_=>2.65};
@@ -154,9 +148,7 @@ impl Build<'_> {
                     }
                     if self.r.chance(water) {
                         if water>0.19 && hash(&[self.key,i as u32,59])%3==0 {
-                            let tip=a.at(-k*0.271,1.58,0.);
-                            self.bar(a,[0.,1.63,0.],[-k*0.271,1.61,0.],0.029,CAST);
-                            self.seep(tip,a.p.y-if s.drain && k>0.{0.17}else{0.});
+                            self.source(a.at(-k*0.25,1.19,0.),"drip",0.73,59+i as u32);
                         }
                         for _ in 0..6 {
                             let z = self.r.range(-0.16, 0.16);

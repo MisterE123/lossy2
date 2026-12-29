@@ -9,7 +9,7 @@ pub fn xyz(s:&str)->DVec3 {
     DVec3::from_slice(&v)
 }
 
-pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>) {
+pub fn command(d:impl Surface,get:impl Fn(&str)->Option<String>) {
     let t=Instant::now();
     let val=|k,default:f64|get(k).map_or(default,|s|s.parse().unwrap());
     let sites=d.sites();
@@ -31,26 +31,12 @@ pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>
     if cut==Cut::Lamps {start=WorldPos::new(DVec3::new(0.,val("height",3.),0.));}
     if let Some(s)=get("pos"){start=WorldPos::new(xyz(&s));}
     let mut speed=val("speed",0.);
-    let works=d.plan();
-    let mut walker=None;
-    let mut floor=crate::ground::Ground::default();
-    let mut prints=crate::prints::Prints::new();
-    let mut last=0.;
-    let mut side=false;
     match path.as_str(){
         "walk"|"run"|"flight"=>{
             yaw=(-wind.x).atan2(-wind.y) as f32;
             let (distance,height,rate)=match path.as_str() {"walk"=>(-3.,1.65,1.75),"run"=>(0.,1.65,7.),_=>(-60.,55.,60.)};
             start=stand(&d,p+distance*wind,height);
             speed=rate; pitch=-0.32;
-        },
-        "ramp"|"below"|"tunnel"|"descend"|"ascend"=>{
-            let w=&works.works[0];
-            let t=val("distance",match path.as_str() {"below"=>10.,"ascend"=>21.,"tunnel"=>11.,_=>-3.5});
-            start=WorldPos::new(w.foot(t)+DVec3::Y*1.65);
-            yaw=val("yaw",if path=="below" || path=="ascend"{std::f64::consts::PI}else{0.}) as f32;
-            pitch=val("pitch",if path=="below" || path=="ascend"{0.21}else if path=="tunnel"{-0.06}else{-0.39}) as f32;
-            if path=="descend" || path=="ascend" {speed=val("speed",4.6);}
         },
         "ridge"=>{
             let distance=val("distance",100.);
@@ -94,11 +80,6 @@ pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>
         ""=>{},
         _=>panic!("unknown path")
     }
-    if matches!(path.as_str(),"descend"|"ascend"|"walk"|"run"|"stroll") {
-        let mut b=crate::play::Body::new(start.metres().as_vec3()-glam::Vec3::Y*crate::play::STAND,yaw);
-        b.pitch=pitch;
-        walker=Some(b);
-    }
     let step=std::env::var("STEP").ok().map(|s|s.split(',').map(|a|a.parse::<f64>().unwrap()).collect::<Vec<_>>()).filter(|s|s.len()==5);
     let frames=val("frames",step.as_ref().map_or(1.,|v|v[4])).clamp(1.,600.) as usize;
     let film=get("film").or_else(||std::env::var("FILM").ok());
@@ -109,48 +90,21 @@ pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>
     let mut elapsed=vec![];let mut cpu=0.;let mut count=0;
     let mut gpu=[0.;3];let mut queries=0;
     for j in 0..frames {
-        let work_start=Instant::now();
         let time=j as f64*0.016;
         let mut angle=yaw;
         let mut eye=start.moved(DVec3::new(-(yaw as f64).sin(),0.,-(yaw as f64).cos())*time*speed);
         if path=="turn" {angle+=time as f32*2.;}
-        if let Some(b)=&mut walker {
-            let need=b.need();
-            works.support(&d,&mut floor,&need);
-            let dir=glam::vec3(-yaw.sin(),0.,-yaw.cos());
-            let dt=0.016;
-            let slip=if b.fall{glam::Vec3::ZERO}else{d.slip(b.feet)};
-            let lost=b.goes(&floor,dir*speed as f32+slip,crate::play::STAND,dt);
-            floor.pass(&b.need(),dt-lost,dt);
-            eye=WorldPos::new(b.eye().as_dvec3());
-            last+=b.vel.length()*dt;
-            if !b.fall && last>0.71 {
-                last=0.;
-                side=!side;
-                if let Some(f)=floor.sure_of(&b.need()) {
-                    let t=crate::sound::Trod{knee:None,at:b.feet+dir.cross(glam::Vec3::Y)*if side{0.09}else{-0.09},
-                        up:glam::Vec3::Y,ahead:dir,left:side,gait:crate::sound::Gait::Walk,
-                        speed:speed as f32,ground:crate::sound::Ground::Sand,wade:0.};
-                    if matches!(d.footing(t.at,&works),crate::sound::Ground::Sand|crate::sound::Ground::Gravel) {
-                        prints.trod(&t,f);
-                    }
-                }
-            }
-            card.tracks(&prints.seen(b.eye()));
-            if get("back").is_some(){angle+=std::f32::consts::PI;}
-            if j+1==frames {println!("arrival {:?}, {} contacts",b.feet,prints.v.len());}
+        if path=="walk"||path=="run"||path=="stroll" {
+            let pos=eye.metres();
+            eye=stand(&d,DVec2::new(pos.x,pos.z),1.65);
         }
         if let Some(s)=&step {
             let back=(frames-1-j) as f64;
             eye=start.moved(-DVec3::from_slice(s)*back);
             angle-=(back*s[3]) as f32;
         }
-        let clock=val("at",0.)+time;
-        let (sun,wind)=d.weather(clock);
-        let v=View{eye,yaw:angle,pitch,fov:val("fov",62.) as f32,sun:val("sun",sun as f64) as f32,cut,
-            torch:val("torch",0.) as f32,fast:speed>18.,time:clock,wind:val("wind",wind as f64) as f32,turn:glam::Quat::IDENTITY};
-        let (n,build,_)=card.render(&v);
-        let total=work_start.elapsed().as_secs_f64()*1000.;
+        let v=View{eye,yaw:angle,pitch,fov:val("fov",62.) as f32,sun:val("sun",0.19) as f32,cut,torch:val("torch",0.) as f32,fast:speed>18.};
+        let (n,build,total)=card.render(&v);
         if j==0 {println!("first {:.2} ms including device, {:.2} generation and upload, {n} samples",t.elapsed().as_secs_f64()*1000.,build);}
         if j>0||frames==1 {
             elapsed.push(total);cpu+=build;count+=n;

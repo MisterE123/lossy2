@@ -5,8 +5,6 @@ use glam::{ DVec2 as V, dvec2 as v, I64Vec2 as Cell };
 #[path = "complex_map/fort.rs"] mod fort;
 #[path = "complex_map/survey.rs"] mod survey;
 pub use survey::command;
-#[path = "complex_map/traffic.rs"] mod traffic;
-pub use traffic::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point { pub region: Cell, pub local: V }
@@ -64,7 +62,6 @@ pub struct Fitting {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Space {
-    pub traffic: Traffic, pub story: Option<Story>,
     pub lining: &'static str, pub fittings: Vec<Fitting>, pub landings: Vec<f64>,
     pub key: Key, pub usage: &'static str, pub plan: Rect, pub shape: Shape,
     /// At -axis and +axis ends, or lower and upper landings for a stair.
@@ -77,14 +74,14 @@ pub struct Space {
 pub enum Door { Open, Steel, Sealed, Ordinary, Later, Bricked }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Opening { pub pair: [Key; 2], pub at: V, pub normal: V, pub sill: f64, pub width: f64, pub height: f64, pub door: Door, pub faces:[Face;2], pub first:usize }
+pub struct Opening { pub pair: [Key; 2], pub at: V, pub normal: V, pub sill: f64, pub width: f64, pub height: f64, pub door: Door }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Parcel { next: usize, pub owner: Owner, pub origin: Point, pub work: Option<Institution>, pub spaces: Vec<Space>, pub openings: Vec<Opening>, pub ways: Vec<Way>, pub ends: Vec<Surface> }
+pub struct Parcel { next: usize, pub owner: Owner, pub origin: Point, pub work: Option<Institution>, pub spaces: Vec<Space>, pub openings: Vec<Opening> }
 
 impl Parcel {
 
-    fn new(owner: Owner, origin: Point) -> Self { Self { next: 0, owner, origin, work: None, spaces: vec![], openings: vec![], ways: vec![], ends: vec![] } }
+    fn new(owner: Owner, origin: Point) -> Self { Self { next: 0, owner, origin, work: None, spaces: vec![], openings: vec![] } }
 
     // Independent key ranges for each construction operation. Later drives
     // can be inserted without renumbering the original work or either port.
@@ -97,17 +94,16 @@ impl Parcel {
     fn add(&mut self, usage: &'static str, plan: Rect, shape: Shape, floor: [f64; 2], height: f64) -> Key {
         let key = (self.owner, self.next);
         self.next += 1;
-        self.spaces.push(Space { key, usage, traffic: Traffic::for_use(usage), story: None, lining: "Concrete", fittings: vec![], landings: vec![], plan, shape, floor, height, vaulted: shape==Shape::Run, gauge: None, drain: false });
+        self.spaces.push(Space { key, usage, lining: "Concrete", fittings: vec![], landings: vec![], plan, shape, floor, height, vaulted: shape==Shape::Run, gauge: None, drain: false });
         key
     }
 
     fn join(&mut self, a: Key, b: Key, at: V, normal: V, sill: f64, door: Door, width: f64, height: f64) {
-        self.openings.push(Opening { pair: [a, b], at, normal, sill, width, height, door, faces:[Face::wall(1902,"Concrete");2],first:0 })
+        self.openings.push(Opening { pair: [a, b], at, normal, sill, width, height, door })
     }
 
     fn hits(&self, q: Window) -> bool {
         let d = self.origin.delta(q.centre);
-        self.ends.iter().any(|e| (e.at+d).abs().cmple(q.half+e.radius).all() && e.top+e.radius>=q.low && e.base<=q.high) ||
         self.spaces.iter().any(|s|s.floor[0].min(s.floor[1])<=q.high && s.floor[0].max(s.floor[1])+s.height>=q.low &&
         ((s.plan.centre+d).abs()-v(s.plan.extent(V::X), s.plan.extent(V::Y))).cmple(q.half).all())
     }
@@ -155,15 +151,11 @@ impl Country {
     // lengths strictly smaller. Site offsets are quantized, so descent ends.
     // A witness is within 2 cells of the first end. Incident angles >=60°.
     fn neighbours(&self, k: Cell, p: Point, site: &mut impl FnMut(Cell)->Point) -> Vec<(Cell, V)> {
-        self.arms(k,p,site).into_iter().filter(|(j,_)|(k.x,k.y)<(j.x,j.y)).collect()
-    }
-
-    fn arms(&self, k: Cell, p: Point, site: &mut impl FnMut(Cell)->Point) -> Vec<(Cell, V)> {
         let limit = (1.82*8.*self.pitch as f64).powi(2);
         let near: Vec<_>=around(k, 2).filter(|&j|j!=k).map(|j|(j, site(j).delta(p))).filter(|(_, d)|d.length_squared()<=limit).collect();
-        near.iter().copied().filter(|(_, d)| {
+        near.iter().copied().filter(|(j, d)| {
             let l = d.length_squared();
-            !near.iter().any(|(_, t)|t.length_squared()<l&&(*t-*d).length_squared()<l)
+            (k.x, k.y)<(j.x, j.y)&& !near.iter().any(|(_, t)|t.length_squared()<l&&(*t-*d).length_squared()<l)
         }).collect()
     }
 }

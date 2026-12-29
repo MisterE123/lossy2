@@ -237,7 +237,7 @@ A floor at exactly y = 0 with relief: where the relief dips below the border the
 
 ## Airlocks between the levels [engine, feature]
 A room with features of both places: open, enter, close, wait while something mechanical or natural happens and the next level loads. It joins the same two places for good.
-Nine ways between caves, beach, rig, aquarium and The Complex are planned in docs/WAYS.md; the mine between caves and Complex comes first.
+Nine ways between caves, beach, rig, aquarium, pools and The Complex are planned in docs/WAYS.md; the mine between caves and Complex comes first.
 
 ## Holes to the sky and sea caves as ways between levels [engine, caves, sea, feature]
 An idea to think through, not decided. Some openings may be climbed after all: a long, hard climb that comes out in another level, never in an outside that is an end. No way out stays true: every way leads into another endless place.

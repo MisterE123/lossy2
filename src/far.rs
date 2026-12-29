@@ -64,7 +64,6 @@ pub struct Body {
 pub struct Plan {
     pub bodies:Vec<Body>,
     pub focus:Option<DVec2>,
-    pub works:Vec<crate::threshold::Work>,
     pub road:Option<(DVec2,DVec2,f64)>,
 }
 impl Plan {
@@ -94,7 +93,6 @@ pub trait Surface: Clone + Send + 'static {
     fn floor(&self,p:DVec2)->f64 { self.sample(p,PITCH).height as f64 }
     fn plan(&self)->Plan {Plan::default()}
     fn scatter(&self,_at:DVec2,_out:&mut Vec<Body>) {}
-    fn weather(&self,_seconds:f64)->(f32,f32) {(0.22,0.)}
     fn material(&self)->&'static str;
     fn sites(&self)->Vec<(&'static str,DVec2)> {vec![("spawn",DVec2::ZERO)]}
 }

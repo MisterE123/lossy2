@@ -8,23 +8,6 @@ impl Build<'_> {
         let a = well*0.5;
         let b = a+width;
         let mid = a+width*0.5;
-        // The protected riser and tap-offs share the same corner on
-        // every storey. The narrow return carries the telephone pairs.
-        let rack=f.on(w-0.43,0.,w-0.46,PI);
-        for (x,r,m) in [(-0.18,0.092,5),(0.04,0.056,IRON),(0.17,0.032,8)] {
-            self.bar(rack,[x,0.,0.],[x,high+3.61,0.],r,m);
-            for i in 0..=turns {
-                let y=high*i as f32/turns as f32+0.52;
-                self.bar(rack,[x,y,0.],[x,y+0.063,0.],r+0.032,CAST);
-            }
-        }
-        for &stop in s.floor.iter().chain(&s.landings) {
-            let y=(stop-s.floor[0]) as f32;
-            self.bx(rack,[0.,y+1.39,0.097],[0.224,0.271,0.105],5);
-            self.bar(rack,[0.,y+1.39,0.19],[0.,y+1.39,0.28],0.041,CAST);
-            self.add(Prim::torus(rack.at(0.,y+1.39,0.283),rack.q*Quat::from_rotation_x(FRAC_PI_2),0.146,0.017,PI),GRIP);
-            self.bar(rack,[-0.149,y+1.39,0.284],[0.149,y+1.39,0.284],0.013,5);
-        }
         // A riveted tower, with room behind the guides for the counterweight.
         let head = high+3.02;
         let car = a-0.184;
@@ -113,10 +96,7 @@ impl Build<'_> {
                 self.bx(q,[mid,y-rise*0.5,(j as f32+0.5)*g-a],
                     [width*0.499,rise*0.5,g*0.5],CONC);
             }
-            for height in [0.16,0.52,0.95] {
-                self.bar(q,[a,height,-a],[a,top+height,a],0.026,GRIP);
-            }
-            self.bar(q,[a,top*0.5,0.],[a,top*0.5+0.95,0.],0.021,IRON);
+            self.bar(q,[a,0.95,-a],[a,top+0.95,a],0.026,GRIP);
 
             let x = b-0.05;
             for k in [0.,1.] {
@@ -147,42 +127,12 @@ impl Build<'_> {
             }
             for i in 0..4 {
                 let q = f.on(0., y, 0., i as f32*FRAC_PI_2);
-                let edge=if i%2==0 {w} else {b};
-                // Bridge the service trench on open bearing bars at
-                // intermediate levels. Seen through the grilles the same
-                // risers and track aprons continue down to the haulage.
-                if w-b>2.9 && y<high-0.15 {
-                    let span=1.53;
-                    let inner=b+0.59;
-                    let outer=w-0.84;
-                    for k in [-1.,1.] {
-                        self.bx(q,[(w+b)*0.5,-0.14,k*(edge+span)*0.5],
-                            [(w-b)*0.5,0.14,(edge-span)*0.5],CONC);
-                        self.bx(q,[(w+b)*0.5,-0.17,k*(span-0.036)],
-                            [(w-b)*0.5,0.127,0.046],5);
-                    }
-                    for (x0,x1) in [(b,inner),(outer,w)] {
-                        self.bx(q,[(x0+x1)*0.5,-0.14,0.],[(x1-x0)*0.5,0.14,span],CONC);
-                    }
-                    for j in -9..=9 {
-                        self.bx(q,[(inner+outer)*0.5,-0.045,j as f32*0.161],
-                            [(outer-inner)*0.5+0.034,0.048,0.019],IRON);
-                    }
-                    for x in [inner,(inner+outer)*0.5,outer] {
-                        self.bx(q,[x,-0.098,0.],[0.031,0.052,span],5);
-                    }
-                } else {
-                    self.bx(q,[(w+b)*0.5,-0.14,0.],[(w-b)*0.5,0.14,edge],CONC);
-                }
+                self.bx(q, [(w+b)*0.5, -0.14, 0.], [(w-b)*0.5, 0.14, if i%2==0 {w} else {b}], CONC);
                 let lo = if i<=1 {-a} else {-b};
                 let hi = b;
                 // Solid apron at the stops catches tools dropped on the walk.
-                self.bx(q,[b+0.045,0.103,(lo+hi)*0.5],[0.035,0.109,(hi-lo)*0.5],5);
-                for h in [0.53,0.95] {self.bar(q,[b+0.045,h,lo],[b+0.045,h,hi],0.026,GRIP)}
-                for j in 0..=4 {
-                    let z=lo+(hi-lo)*j as f32*0.25;
-                    self.bar(q,[b+0.045,0.16,z],[b+0.045,0.95,z],0.026,IRON);
-                }
+                self.bx(q,[b+0.045,0.461,(lo+hi)*0.5],[0.035,0.47,(hi-lo)*0.5],5);
+                self.bar(q,[b+0.045,0.947,lo],[b+0.045,0.947,hi],0.026,GRIP);
             }
         }
     }

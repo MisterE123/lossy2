@@ -362,7 +362,7 @@ mod tests {
         let mut beds=vec![[-1.0f32,0.0,1.0,1.0];65536];
         for j in 9..=15 { beds[256*j+12][1]=1.2; }
         let bed=g.buf(&beds,st);
-        let ub=g.zeros(1024,Bu::UNIFORM);
+        let ub=g.zeros(768,Bu::UNIFORM);
         let kernels=["flyStrands","receiveStrands"].map(|entry|{
             let p=g.compute(&src,entry).unwrap();
             let bind=|group,bufs:&[(u32,&wgpu::Buffer)]|{

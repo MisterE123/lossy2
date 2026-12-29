@@ -60,7 +60,7 @@ impl Back {
 pub static TOGETHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// for measuring: which of several ways the light pass goes about it (0 to 9 instead of what the shader says)
 pub static TRY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(99);
-pub fn shader(name: &str) -> String { let t = TRY.load(std::sync::atomic::Ordering::SeqCst); let s = shader0(name); if name == "shade.wgsl" && t < 10 { s.replace("const TRY = 1u;", &format!("const TRY = {t}u;")) } else { s } }
+pub fn shader(name: &str) -> String { let t = TRY.load(std::sync::atomic::Ordering::SeqCst); let s = if name=="shade.wgsl" { std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"),"/shaders/shade.wgsl")).unwrap() } else { shader0(name) }; if name == "shade.wgsl" && t < 10 { s.replace("const TRY = 1u;", &format!("const TRY = {t}u;")) } else { s } }
 /// field and light pass together: there the list of near solids is kept per square of the picture
 /// (for trying things out: field_shade.wgsl in the folder SHADERS is taken for the picture alone, and nothing else has to be compiled again)
 pub fn field_for_light() -> String { std::env::var("SHADERS").ok().and_then(|d| std::fs::read_to_string(std::path::Path::new(&d).join("field_shade.wgsl")).ok()).unwrap_or_else(|| shader("field.wgsl")).replace("fn noted(i: u32) -> u32 { return nl[i]; }", "") }
@@ -76,9 +76,6 @@ pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
         src.push('\n');
         src.push_str(&shader("sea_net.wgsl"));
     }
-    if name == "alive" && own.contains("const ACRYLIC_") {
-        src = src.replace("//KELP ", "");
-    }
     if name == "shade" && own.contains("const ACRYLIC_") {
         src = src.replace("//ACRYLIC ", "");
         src.push_str(&shader("acrylic.wgsl"));
@@ -88,7 +85,6 @@ pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
         src.push('\n');
         src.push_str(&shader("ice_view.wgsl"));
     }
-    if name == "flow" { src.push_str("\n"); src.push_str(&shader("limbs.wgsl")); }
     src
 }
 const TET: &str = "\nfn tet(i: i32) -> vec3f { return vec3f(f32(((i + 3) >> 1u) & 1), f32((i >> 1u) & 1), f32(i & 1)) * 2.0 - 1.0; }\n";

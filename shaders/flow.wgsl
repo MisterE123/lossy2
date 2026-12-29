@@ -86,7 +86,7 @@ const SKIN = 3.0;
 // v: how the water goes here. What the everyday water can lift off its bed it has long carried off: only what is not everyday lifts anything, that is feet, a body that falls in, and water that runs over ground some centimetres above its rest, as long as the skin there lasts (fract of m.w: how much of it is left)
 fn stirred(c: vec2i, me: Pot, v: vec2f) -> vec4f { var m = wsa[wvAt(c) + SILT]; let dt = wu.at.y; let run = dot(v, v) / (HOLD * HOLD); m = vec4f(m.xy * exp(-dt * FALL / max(m.z, 0.005) * max(1.0 - run, 0.0)), m.zw); if (m.w < 1.0 || me.s <= me.b) { return m; }
   let q = (vec2f(c) + 0.5) * WD; let skin = fract(m.w); let kind = u32(m.w); let wash = min(smoothstep(0.02, 0.06, me.b - me.r) * max(run - 1.0, 0.0), max(skin - 0.001, 0.0) * SKIN / (dt * LIFT)); var lift = wash;
-  lift += padStir(q, me.b);
+  if (wu.bvel.w > 0.5 && abs(wu.body.y - me.b) < 0.30) { /* the foot drags the water at the ground along with it, in puffs, step by step */ let r = distance(q, wu.body.xz); lift += (1.0 - smoothstep(wu.body.w * 0.6, wu.body.w * 1.9, r)) * max(dot(wu.bvel.xyz, wu.bvel.xyz) / (HOLD * HOLD) - 1.0, 0.0) * clamp(0.75 + 1.1 * gn(vec3f(q * 5.0, wu.at.z * 1.6)), 0.0, 1.8); }
   let t = wsa[wvAt(c)+PRESS].zw;
   if (t.x>0.0 && wu.rain.x>0.0) {
     let reach = wsa[wvAt(c)+MIX].y/max(t.y,1e-9);
@@ -209,10 +209,10 @@ fn loadHead(c: vec2i, a: Pot) -> f32 {
   }
   if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > FILM) { let kc = whose(c + ex - ez); let Pe = wsa[wvAt(c + ex) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, e, wsa[wvAt(c + ex) + SILT].z); let vv = 0.25 * (o.z + e.v.y + vW.z + numbers(kc, 0u).z); u = handed(o.y, f.x, vec4f(P.z, -Pe.z, 0.5 * (f.y * Pn.y + f.z * Pc.y), -0.5 * (f.y * P.y + f.z * Pe.y)), vec4f(uN.y, e.v.x, vW.y, s.v.x)) - G * (waveHead(me, e, de) + pe); let q = (p + vec2f(1.0, 0.5)) * WD; let slowed=u*flowDrag(length(vec2f(u, vv)),h);
       bedWork+=0.5*min(deep_,h)*(u*u-slowed*slowed);
-      let pad = padAt(q, max(me.s, e.s)); u = mix(slowed, pad.x, pad.w); } }
+      u = mix(slowed, wu.bvel.x, flowLegs(q)); } }
   if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > FILM) { let kc = whose(c + ez - ex); let Ps = wsa[wvAt(c + ez) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, s, wsa[wvAt(c + ez) + SILT].z); let vv = 0.25 * (o.y + s.v.x + uN.y + numbers(kc, 0u).y); v = handed(o.z, f.x, vec4f(P.w, -Ps.w, 0.5 * (f.y * Pw.x + f.z * Pc.x), -0.5 * (f.y * P.x + f.z * Ps.x)), vec4f(vW.z, s.v.y, uN.z, e.v.y)) - G * (waveHead(me, s, ds) + ps); let q = (p + vec2f(0.5, 1.0)) * WD; let slowed=v*flowDrag(length(vec2f(vv, v)),h);
       bedWork+=0.5*min(deep_,h)*(v*v-slowed*slowed);
-      let pad = padAt(q, max(me.s, s.s)); v = mix(slowed, pad.z, pad.w); } }
+      v = mix(slowed, wu.bvel.z, flowLegs(q)); } }
   // Manning drag has already taken this kinetic energy from the
   // faces. Only bed work in an open stream reaches the surface.
   if (wu.rain.x>0.0 && wsa[k+DRIFT].z<0.5 && deep_>FILM) {
@@ -300,7 +300,7 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
   let carriedDepth = max(m.z+dh,0.0); let back = max(mix(0.012,1.4,smoothstep(0.0004,0.004,fall)),1.4*smoothstep(0.010,0.040,me.s-me.r)); let edge = vec2f(min(c - wu.org.xy, wu.org.xy + WN - 1 - c)); let rim = 1.0 - smoothstep(2.0, 14.0, min(edge.x, edge.y)); let rest = max(me.r + me.dry - me.b, 0.0); let on = wsa[k + DRIFT]; let lid = on.z > 0.5; /* under rock it is full and has no surface that could rise or fall: what the current takes away is made good at once, or where such a passage begins the current would empty it */ m.z = select(rest + (max(m.z + dh, 0.0) - rest) * exp(-dt * (back + rim * 10.0)), m.z, lid); o.y = mix(o.y, on.x, rim * 0.05 * step(fall, 0.0004)); o.z = mix(o.z, on.y, rim * 0.05 * step(fall, 0.0004));
   /* and at the rim of the square it hands on what it carries to the water beyond. Water that seeps away into land leaves its silt lying on it: else it would pile up in the film along every shore */ m = vec4f(max(m.xy + dm, vec2f(0.0)) * min(exp(-dt*rim*10.0),select(m.z/max(carriedDepth,1e-9),1.0,lid)), m.zw);
   // the legs of a body that goes down in it take up room, a third of the ring it stands in; when it comes up again they leave it
-  if (!lid && deep > FILM && wu.body.y + 1.8 > me.s) { let pad = padAt((vec2f(c) + 0.5) * WD, me.s); m.z = max(m.z - pad.w * pad.y * dt * 0.35, 0.0); }
+  if (!lid && deep > FILM && wu.body.y + 1.8 > me.s) { m.z = max(m.z - flowLegs((vec2f(c) + 0.5) * WD) * wu.bvel.y * dt * 0.35, 0.0); }
   // no more than 40 cm over its rest (a guard, not a law: no wave of a walker comes near it); what is cut off takes its silt along
   let top = max(me.r + 0.4 - me.b, 0.0); if (m.z > top) { m = vec4f(m.xy * top / m.z, top, m.w); }
   // Do not round a micrometre wave through the full water depth.
