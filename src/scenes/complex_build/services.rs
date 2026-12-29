@@ -13,16 +13,42 @@ impl Build<'_> {
             5, self.r.u(), 0.001).carve().layer(9).mat(IRON));
     }
 
+    // A branch runs through the lintel to a tee in the passage main.
+    // Both parts are measured from the surveyed passage axis.
+    pub(super) fn branch(&mut self, p: &Parcel, s: &Space, f: Frame, h: f32, l: f32) {
+        if !matches!(s.usage,"Passage"|"Branch"|"Block"|"Heading") || h<2.47 {return}
+        let y = h-0.194;
+        self.bar(f,[0.,y,-l],[0.,y,l],0.032,5);
+        for i in 0..(l*0.8).ceil() as i32 {
+            let z = (i as f32+0.5)*2.*l/(l*0.8).ceil()-l;
+            self.bx(f,[0.,y+0.086,z],[0.018,0.117,0.019],IRON);
+            self.bar(f,[0.,y,z-0.026],[0.,y,z+0.026],0.047,IRON);
+        }
+        for door in p.openings.iter().filter(|o|o.pair.contains(&s.key)) {
+            let Some(room) = p.spaces.iter().find(|r|door.pair.contains(&r.key) && r.shape==Shape::Room) else {continue};
+            let a = frame(p,room);
+            let d = f.q.conjugate()*(world(origin(p)+door.at,door.sill)-f.p);
+            let exit = f.at(0.,y,d.z);
+            let local = a.q.conjugate()*(exit-a.p);
+            let z = 0.32-room.plan.half.x as f32;
+            let top = room.height as f32-0.34;
+            let turn = a.at(local.x,local.y,z);
+            self.add(Prim::pipe(exit,turn,0.025,0.,0.002),5);
+            self.bar(a,[local.x,local.y,z],[local.x,top,z],0.029,IRON);
+            self.bx(a,[local.x,top,z],[0.108,0.064,0.083],5);
+        }
+    }
+
     fn grille(&mut self, a: Frame, width: f32, depth: f32) {
         self.bx(a, [0., 0., depth*0.5], [width, 0.188, depth*0.5], 8);
         for k in [-1., 1.] {
             self.bx(a, [k*width, 0., depth], [0.023, 0.218, 0.038], IRON);
             self.bx(a, [0., k*0.193, depth], [width, 0.025, 0.038], 5);
         }
-        for i in -3..=3 {
-            let at = a.at(0., i as f32*0.046, depth+0.015);
+        for i in -2..=2 {
+            let at = a.at(0., i as f32*0.068, depth+0.015);
             self.add(Prim::cuboid(at, a.q*Quat::from_rotation_x(0.66),
-                vec3(width, 0.005, 0.032), 0.002), 5);
+                vec3(width, 0.008, 0.042), 0.002), 5);
         }
     }
 
@@ -68,7 +94,23 @@ impl Build<'_> {
         let hand = if self.key & 256 == 0 {1.} else {-1.};
         let x = hand*(w*0.58).min(1.28);
         let crown = (h-0.51).min(2.55);
-        if clear(x, 0.25) {
+        let feed = if electric {0.} else {x};
+        let top = h-0.34;
+        if plant || electric || wet || beds || s.usage=="Mess" {
+            let r = if wet {0.046} else {0.021};
+            let near = 2.*l-0.19;
+            self.bar(a, [feed,top,0.045], [feed,top,near], r, 5);
+            if feed!=0. {self.bar(a,[feed,top,near],[0.,top,near],r,5)}
+            self.bar(a,[0.,top,near],[0.,h,near],r,5);
+            for j in 0..=(l as i32) {
+                let v = (j as f32+0.5)*2.*l/(1.+l.floor());
+                self.bx(a,[feed,top+0.15,v],[0.018,0.211,0.018],IRON);
+                self.bx(a,[feed,top,v],[r+0.014,r+0.01,0.021],IRON);
+            }
+            self.bar(a, [feed,top,0.045], [feed,if electric {1.91} else {h},0.045],r,5);
+        }
+        if electric || matches!(s.usage,"Mess"|"Engines") || matches!(s.usage,"Reservoir"|"Water"|"Flood basin") {return}
+        if !beds && clear(x, 0.25) {
             self.conduit(a, x, 1.28, h+0.02, if electric {5} else if plant {3} else {1});
             if electric || plant || stores {
                 self.plate(a, x-hand*0.48, 1.54, if stores {3} else {1}, builder);
@@ -82,7 +124,7 @@ impl Build<'_> {
                     let r = if i==0 {0.082} else {0.052};
                     self.bar(a, [px, 0., 0.175], [px, h, 0.175], r, 5);
                     for y in [0.31, crown] {
-                        self.bar(a, [px, y-0.027, 0.175], [px, y+0.027, 0.175], r+0.029, IRON);
+                        self.add(Prim::pipe(a.at(px,y-0.027,0.175),a.at(px,y+0.027,0.175),r+0.029,0.,0.003),IRON);
                         self.bx(a, [px, y, 0.069], [0.037, 0.033, 0.094], IRON);
                     }
                 }
@@ -114,18 +156,11 @@ impl Build<'_> {
         }
         if w>1.24 && clear(0., 0.76) {
             if plant {
-                self.bx(a, [0., 0.095, 0.91], [0.59, 0.108, 0.43], CONC);
-                for k in [-1., 1.] {
-                    self.bx(a, [0.432*k, 0.21, 0.91], [0.07, 0.014, 0.362], IRON);
-                    for z in [0.61, 1.21] {
-                        self.bar(a, [0.432*k, 0.2, z], [0.432*k, 0.273, z], 0.018, IRON);
-                    }
-                }
                 let duct = a.on(-x*0.57, crown, 0., 0.);
                 self.bx(duct, [0., (h-crown)*0.5, 0.403], [0.31, (h-crown)*0.5, 0.172], 5);
                 self.grille(duct.on(0., 0., 0.239, 0.), 0.31, 0.349);
                 self.bx(duct, [0., h-crown-0.386, 0.403], [0.326, 0.023, 0.19], IRON);
-            } else if beds || electric || stores {
+            } else if stores {
                 // Discoloured rectangle and paired cleats left by removed work.
                 let y = if electric {1.29} else {0.88};
                 let half = if electric {0.46} else {0.235};

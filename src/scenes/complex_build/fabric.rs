@@ -35,7 +35,7 @@ impl Build<'_> {
                     self.out.add(rock.mat(23).layer(4));
                     let cut = f.at(k*(w+0.032), y+step*0.55, z+dz*0.61);
                     self.out.add(Prim::block(cut, q, vec3(depth, 0.19, dz*0.74),
-                        7, self.r.u(), 0.005).carve().mat(23));
+                        7, self.r.u(), 0.005).carve().mat(23).layer(6));
                     if self.r.chance(0.34) {
                         let x = k*(w+0.074);
                         self.out.add(Prim::pipe(f.at(x, y, z-dz), f.at(x, y+0.033, z+dz),
@@ -77,7 +77,8 @@ impl Build<'_> {
         if l < 0.8 || spring < 0.54 {return}
         for side in [-1., 1.] {
             for _ in 0..(l/4.2).ceil() as i32 {
-                if !self.r.chance(0.13 + damage as f32*0.049) {continue}
+                let base = if s.shape==Shape::Room {0.38} else {0.13};
+                if !self.r.chance(base + damage as f32*0.049) {continue}
                 let z = self.r.range(0.45-l, l-0.45);
                 let a = f.on(side*w, 0., z, -side*FRAC_PI_2);
                 if p.openings.iter().filter(|o|o.pair.contains(&s.key)).any(|o|
@@ -99,7 +100,10 @@ impl Build<'_> {
                 }
                 for _ in 0..(size*97.) as i32 {
                     let x = self.r.range(-0.28, 0.28);
-                    let d = self.r.range(0.058, 0.34);
+                    let gutter = s.usage=="Drift" && (side>0.)==(self.key&256!=0);
+                    let d = if gutter {self.r.range(0.27,0.36)} else {
+                        self.r.range(0.074, if s.shape==Shape::Room {0.69} else {0.34})
+                    };
                     let r = 0.01 + 0.41*size*self.r.f().powi(2);
                     self.fragment(a, x, 0., d, r, m);
                 }

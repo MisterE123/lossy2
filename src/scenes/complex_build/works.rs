@@ -73,6 +73,24 @@ impl Build<'_> {
     }
 
     pub(super) fn finish(&mut self, p: &Parcel, s: &Space, f: Frame, w: f32, h: f32, l: f32, rise: f32, water: f32) {
+        if s.usage=="Drift" && s.lining=="Brick" {
+            let side = if self.key&256!=0 {1.} else {-1.};
+            let x = side*(w-0.161);
+            self.out.add(f.block([x,-0.042,0.],[0.063,0.074,l]).carve().mat(8).layer(7));
+            for k in [-1.,1.] {
+                self.out.add(f.block([k*(w-0.022),0.048,0.],[0.059,0.071,l]).mat(25).layer(6).seed(self.key));
+            }
+            self.bx(f,[x-side*0.077,0.,0.],[0.022,0.018,l],IRON);
+            for _ in 0..(l*0.69) as i32 {
+                let z = self.r.range(0.37-l,l-0.37);
+                for _ in 0..5 {
+                    let at = self.r.range(-0.22,0.22)+z;
+                    let u = side*(self.r.range(0.12,0.21)-w);
+                    let r = self.r.range(0.014,0.046);
+                    self.fragment(f,u,0.,at,r,28);
+                }
+            }
+        }
         if s.drain {
             self.out.add(f.block([0., -0.084, 0.], [0.09, 0.10, l]).carve().layer(7).mat(CONC));
             let n = (l*2.).ceil() as i32;
@@ -82,7 +100,8 @@ impl Build<'_> {
             }
         }
         if rise==0. && w>1.45 {
-            let count = (l*2./2.65).ceil() as i32;
+            let pitch = match s.usage {"Engines"=>2.08,"Mess"|"Kitchen"|"Ward"=>3.7,_=>2.65};
+            let count = (l*2./pitch).ceil() as i32;
             for i in 0..count {
                 let z = ((i*2+1) as f32/count as f32-1.)*l;
                 self.bx(f, [0., h-0.115, z], [w+0.04, 0.125, 0.112], CONC);

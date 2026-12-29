@@ -202,3 +202,51 @@ fn surface_shader() {
     Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
 }
+
+// Check the isolated room as well as the assembled field. An adjoining
+// excavation must not be able to hide a blocked door or a leaking tank.
+#[test]
+fn fittings_and_water() {
+    let mut sampled = [0; 6];
+    for seed in [7, 18, 91] {
+        for p in parcels(seed, &Aabb::around(Vec3::ZERO, vec3(620., 75., 620.))) {
+            for s in &p.spaces {
+                if s.shape != Shape::Room {continue}
+                let kind = match s.usage {
+                    "Bunks"|"Barracks"=>0, "Mess"=>1, "Workshop"=>2,
+                    "Reservoir"|"Water"=>3, "Engines"=>4, "Kitchen"=>5, _=>continue
+                };
+                let mut plan = Plan::default();
+                let f = frame(&p,s);
+                let key = address(seed, p.owner, s.key.1);
+                let mut b = Build {out:&mut plan, key, r:Rng::new(&[key,12])};
+                let w = s.plan.half.y as f32-0.14;
+                let l = s.plan.half.x as f32-0.13;
+                b.room(&p,s,f,w,l,s.height as f32,key,0.48,0.24);
+                sampled[kind]+=1;
+                assert!(!plan.prims.is_empty(), "empty {} seed {seed} {:?} {w} {l}", s.usage, f.p);
+                if kind==3 {
+                    let pool = plan.waters.first().expect("missing cistern");
+                    let c = (pool.hi+pool.lo)*0.5;
+                    assert!(plan.wet_at(c,0.).is_some());
+                    assert!(plan.wet_at(f.at(0.,0.08,-l+0.35),0.).is_none());
+                }
+                for door in p.openings.iter().filter(|o|o.pair.contains(&s.key) && o.door!=Door::Bricked) {
+                    let d = f.q.conjugate()*(world(origin(&p)+door.at,door.sill)-f.p);
+                    let side = d.x.abs()>w-0.28;
+                    for i in 0..=8 {
+                        let t = i as f32/8.;
+                        let v = if side {vec3(d.x*(1.-t),0.,d.z)} else {vec3(d.x,0.,d.z+0.82*t)};
+                        for y in [0.24,0.48,0.86,1.28,1.51] {
+                            let at = f.at(v.x,y,v.z);
+                            let (gap, m) = crate::sdf::map(&plan.prims,false,at);
+                            assert!(gap>0.23, "{} seed {seed} at {:?} door {d:?} {v:?} {y} mat {m} dist {gap}",s.usage,f.p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("rooms {sampled:?}");
+    assert!(sampled.iter().all(|&n|n>0));
+}

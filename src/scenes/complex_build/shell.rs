@@ -12,6 +12,8 @@ impl Build<'_> {
         };
         let damage = ((wear*10.+water*5.+self.r.range(0., 3.)).min(15.)) as u32;
         let style = match s.usage {
+            "Bunks"|"Barracks"|"Rest" => 2, "Mess"|"Pantry" => 12,
+            "Stores"|"Racks"|"Store"|"Spares" => 11, "Workshop"|"Tools" => 3,
             "Kitchen"|"Wash" => 5, "Ward"|"Infirmary"|"First aid" => 4, "Engines"|"Fuel" => 8,
             "Reservoir"|"Water" => 6, "Freight" => 9, "Hoist"|"Magazine"|"Gallery" => 0,
             _ if p.work.is_some() => 1+builder%3, _ => 0};
@@ -31,6 +33,8 @@ impl Build<'_> {
             (0.64*w).min(h*0.38)
         } else if brick {
             w.min(h*0.52)
+        } else if s.shape == Shape::Room && matches!(s.usage,"Bunks"|"Reservoir"|"Racks"|"Store"|"Magazine"|"Barracks"|"Water"|"Pantry") {
+            (w*if year<1934 {0.45} else {0.27}).min((h-2.24).max(0.))
         } else if s.vaulted {
             let ratio = if year < 1933 || builder%3 == 0 {0.88} else {0.48};
             (w*ratio).min(h*0.44)
@@ -48,7 +52,7 @@ impl Build<'_> {
             let extra = if timber {0.23} else {0.09};
             self.out.add(Prim::vault(f.p, f.q, w+extra, h-rise, rise+extra, end+0.16).carve().mat(3).seed(self.key & 0x7fff_ffff));
             // Keep the surveyed core clear where concrete overlaps an unlined heading.
-            self.out.add(Prim::vault(f.at(0., 0.012, 0.), f.q, w.min(0.56), h-rise-0.012, rise-0.065, end).carve().layer(5).mat(23).seed(self.key));
+            self.out.add(Prim::vault(f.at(0., 0.012, 0.), f.q, w.min(0.335), h-rise-0.012, rise-0.065, end).carve().layer(5).mat(23).seed(self.key));
             if timber {
                 self.out.add(f.block([0., h*0.5+0.1, 0.], [w+0.205, h*0.5+0.1, l.min(3.31)])
                     .carve().mat(3).seed(self.key | 0x8000_0000));
@@ -65,10 +69,10 @@ impl Build<'_> {
             self.out.add(outer.carve().mat(3).seed(self.key & 0x7fff_ffff));
             self.out.add(outer.layer(4).mat(CONC).seed(self.key));
             let stone = year < 1933 && matches!(s.usage, "Passage"|"Heading"|"Approach");
-            let lining = if brick {24} else if rise == 0. {1} else if stone {25} else {2};
+            let lining = if brick || (rise>0. && matches!(s.usage,"Racks"|"Store"|"Magazine") && year<1943) {24} else if rise == 0. {1} else if stone {25} else {2};
             self.out.add(section(0.).carve().layer(5).mat(lining).seed(self.key).tag(0., water));
             // The haunch of a horseshoe is wider than its foot.
-            if brick && w > 0.7 && builder%3 == 1 {
+            if brick && !matches!(s.usage, "Freight"|"Drift") && w > 0.7 && builder%3 == 1 {
                 let foot = (h-rise)*0.58;
                 for side in [-1., 1.] {
                     let q = f.q*Quat::from_rotation_z(-side*0.12);
@@ -78,13 +82,12 @@ impl Build<'_> {
                 }
             }
             if let Shape::Stair {turns, steps_per_flight, well, flight_width} = s.shape {
-                self.shaft(s, f, w, turns, steps_per_flight, well as f32, flight_width as f32);
+                self.shaft(p, s, f, w, turns, steps_per_flight, well as f32, flight_width as f32);
                 for stop in s.floor.iter().chain(&s.landings) {
                     let y = (*stop-s.floor[0]) as f32+2.54;
                     let a = f.on(w, y, -w+0.71, -FRAC_PI_2);
                     // Through tracks can open into the perimeter wall.
-                    // Keep the plate on the closed hoist casing.
-                    self.plate(f.on(0., y-0.9, -well as f32*0.5, PI), 0., 0., 5, builder);
+                    self.plate(a, 0., -0.38, 5, builder);
                     let lit = p.work.is_some_and(|a|a.state.power&&self.r.chance(a.state.upkeep*0.58));
                     self.add(Prim::pipe(a.p, a.at(0., 0., 0.065), 0.124, 0., 0.005), IRON);
                     self.add(Prim::ellipsoid(a.at(0., 0., 0.065), a.q, vec3(0.081, 0.094, 0.103)), if lit {9} else {16});
@@ -97,10 +100,12 @@ impl Build<'_> {
                     }
                 }
             } else {
+                if s.shape==Shape::Run {self.branch(p,s,f,h,end)}
                 self.finish(p, s, f, w, h, end, rise, water);
                 self.fabric(p, s, f, w, end, h-rise, damage);
                 if s.shape == Shape::Room {
                     self.services(p, s, f, w, end, h, builder);
+                    self.room(p, s, f, w, end, h, builder, wear, water);
                 }
             }
         }
