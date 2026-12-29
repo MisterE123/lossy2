@@ -77,4 +77,9 @@ pub fn with_defaults(mut t: String) -> String {
         ("fn scene_alive(", "fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { var s: Soft; return s; }"), ("fn scene_caus(", "fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { return 1.0; }"), ("fn scene_leaf(", "fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf { var s: Leaf; s.n = vec3f(0.0, 1.0, 0.0); return s; }")] { if !t.contains(f) { t += "\n"; t += d; } } t + "\n"
 }
 pub mod complex_map;
+pub mod desert;
+/// One opt-in for both the walker and the picture queue. Outside all() and the finder.
+pub fn landscape(id:&str,seed:u32)->Option<impl crate::far::Surface> {
+    match id {"desert"=>Some(desert::Desert(seed)),_=>None}
+}
 mod complex;
