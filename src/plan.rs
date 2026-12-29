@@ -291,21 +291,15 @@ pub struct Sump {
     pub sheets: Vec<(u32, f32, f32)>, // mark, rest level, signed inverse area
 }
 impl Sump {
-    fn volume(&self, time: f32) -> f32 {
-        // Integrate each constant-discharge leg exactly. A distant or newly
-        // loaded circuit has the same inventory as if it had stayed resident.
-        let fill = self.capacity / self.inflow;
-        let drain = self.capacity / (self.pump - self.inflow);
-        let period = fill + drain;
-        let t = (time + self.phase * period).rem_euclid(period);
-        if t < fill { t * self.inflow } else { (period - t) * (self.pump - self.inflow) }
-    }
+    /// The world is at rest unless the player disturbs it: what leaks out is
+    /// pumped back as fast, and the level stands still.
+    fn volume(&self) -> f32 { self.capacity * self.inflow / self.pump }
 }
 impl Plan {
-    pub fn balance(&mut self, time: f32) -> bool {
+    pub fn balance(&mut self) -> bool {
         let mut changed = false;
         for sump in &self.sumps {
-            let volume = sump.volume(time);
+            let volume = sump.volume();
             for &(mark, rest, share) in &sump.sheets {
                 let Some(w) = self.waters.iter_mut().find(|w| w.mask[0] == mark) else { continue };
                 let level = rest + volume * share;

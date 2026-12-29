@@ -1,5 +1,13 @@
 # What is new
 
+## BN
+
+Water comes to rest.
+
+- **The jiggling water in tanks and pools is repaired at its cause.** Where the bottom rose steeply (a post, a ladder, a stone just under the surface) the waves fed themselves without end. Now they cannot gain anything, and small ripples die away within seconds, as real ones do.
+- **The current of a tank is smooth.** It was given in blocks of 25 cm, with a jump at every seam.
+- **Water levels stand still** unless somebody disturbs them. Floods in the caves stay.
+
 ## BM
 
 Smoother pictures while moving.

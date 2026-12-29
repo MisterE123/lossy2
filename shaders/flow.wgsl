@@ -28,7 +28,36 @@ fn restAt(q: vec2f) -> vec2f { which = -1; onFilm.thickness=0.0; lid = false; by
     }
     /* what is only a height beside some other water must not take the place of water that is there */ let s = max(max(wu.at.x - l, low.x - wu.at.x), 0.0) + 0.01 * abs(wu.at.x - low.x) + select(4.0, 0.0, wetIn(c)); if (s < best) { best = s; onFilm=run; o = vec2f(l, select(select(0.75,1.0,wetIn(e)),2.0,run.thickness>0.0)); which = i32(i); lid = wetIn(e) && !wetTop(e) && !wetFilm(w, e); floor_ = low; by = select(q, p, lid); } } if (best > 14.0) { which = -1; lid = false; return vec2f(0.0); } return o; }
 // the current of the plan in the water that `restAt` has found: it stands behind the cells of that water, in mm/s. z: 1 where rock lies on it, w: for which height of the walker it was asked
-fn driftAt() -> vec4f { let q = by; let o = vec4f(0.0, 0.0, select(0.0, 1.0, lid), wu.at.x); if (which < 0) { return o; } let w = waters[which]; if (!celled(w)) { return o; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(q < w.lo.xz) || any(c >= w.mask.yz)) { return o; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y + w.mask.y * w.mask.z]; return vec4f(vec2f(f32(bitcast<i32>(v << 20u) >> 20u), f32(bitcast<i32>(v << 8u) >> 20u)) * 0.004, o.zw); }
+// The map has one current for 25 cm, the water cells are 8 cm wide. Taken
+// as steps it heaps water up at every seam, and the surface never rests:
+// so it goes over smoothly from one place of the map to the next. A dry
+// neighbour does not count.
+fn driftOf(w: Water, c: vec2u) -> vec2f {
+  let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y + w.mask.y * w.mask.z];
+  return vec2f(f32(bitcast<i32>(v << 20u) >> 20u), f32(bitcast<i32>(v << 8u) >> 20u)) * 0.004;
+}
+fn driftAt() -> vec4f {
+  let o = vec4f(0.0, 0.0, select(0.0, 1.0, lid), wu.at.x);
+  if (which < 0) { return o; }
+  let w = waters[which];
+  if (!celled(w) || any(by < w.lo.xz)) { return o; }
+  let p = (by - w.lo.xz) / 0.25;
+  let c = vec2u(p);
+  if (any(c >= w.mask.yz)) { return o; }
+  let own = driftOf(w, c);
+  if (lid) { return vec4f(own, o.zw); }
+  let base = floor(p - 0.5);
+  let f = p - 0.5 - base;
+  var go = vec2f(0.0);
+  for (var i = 0; i < 4; i++) {
+    let side = vec2f(f32(i & 1), f32(i >> 1));
+    let at = vec2u(clamp(base + side, vec2f(0.0), vec2f(w.mask.yz) - 1.0));
+    let part = mix(1.0 - f, f, side);
+    let wet = idx[w.mask.x - 1u + at.x + w.mask.y * at.y] != 0u;
+    go += part.x * part.y * select(own, driftOf(w, at), wet);
+  }
+  return vec4f(go, o.zw);
+}
 // Land beside the water: it has a height there only so that the surface runs on. Were it taken for water, all lower ground beside a brook would fill up to it: a hall under half a metre of water that nobody had planned, and of which only the edge was to be seen. How far under that height it is dry
 fn flowLand(rest: f32, bed: f32, w: f32) -> f32 { return select(0.0, min(bed - rest - 0.003, 0.0), w < 0.9); }
 // the ground under the water. To feel for it is dear (all that lies about is asked, twenty times a cell): it took 9 ms of every picture beside a brook, when each cell was felt for anew sixteen pictures on. The rock does not move: now every cell looks each 64 pictures at how high its water should stand, which costs nothing, and feels for the ground only if that changed much, or each 256 pictures, for something may have grown there. New cells come within 32 pictures, so that a jump is no jolt (all at once if at.w is set: for pictures)
@@ -46,7 +75,7 @@ fn flowSteady(go: vec2f, h: f32) -> vec2f { let c = 9.8 * 0.0016 / pow(max(h, FI
   let look = !known || r.y != old.w || on.z != wsa[k + DRIFT].z || abs(r.x - old.y) > 0.05; let same = on.z == wsa[k + DRIFT].z; wsa[k + DRIFT] = on;
   /* it rises or falls a little: the water itself has to follow */ if (onFilm.thickness<=0.0 && !look && ((turn >> 4u) + g.x * 5u) % 4u != 0u) { wsa[k].x -= r.x - old.y; wbd[k].y = r.x; return; }
   var bed = 0.0; var kind = 0.0; var room = 0.0; if (r.y > 0.5) { nn = -1; let start = select(r.x, floor_.x, lid); let most = 0.4 + select(0.0, floor_.y - floor_.x, lid); var y = start; var up = true; var h: Hit; var air = y; var rock = -1e9; var found = false; var hb = h; for (var i = 0; i < 100; i++) { h = map(vec3f(q.x, y, q.y)); if (found) { /* towards the roof */ if (h.d < 0.004) { y += min(h.d, 0.0); break; } y += max(h.d, 0.08); if (y >= r.x) { y = r.x; break; } continue; }
-    if (up && h.d < 0.0) { if (y - start > most) { break; } y += 0.05; continue; } up = false; if (h.d < 0.0) { rock = y; } else { air = y; } if (air - rock < 0.004 || (h.d >= 0.0 && (h.d < 0.004 || start - y > 3.0))) { found = true; bed = y; hb = h; if (!lid) { break; } y += 0.08; continue; } if (rock < -1e8) { y -= max(h.d, 0.08); continue; } y = 0.5 * (air + rock); } if (!found) { bed = y; hb = h; } kind = f32(scene_bed(vec3f(q.x, bed, q.y), hb)); if (up) { bed = r.x + 9.0; } room = max(y - bed, 0.05); }
+    if (up && h.d < 0.0) { if (y - start > most) { break; } y += 0.05; continue; } up = false; if (h.d < 0.0) { rock = y; } else { air = y; } if (air - rock < 0.004 || (h.d >= 0.0 && (h.d < 0.004 || start - y > 3.0))) { found = true; bed = y; hb = h; if (!lid) { break; } y += 0.08; continue; } /* far from everything the scene only says "nothing near": no longer steps, or the bed is passed by */ if (rock < -1e8) { y -= clamp(h.d, 0.08, 0.5); continue; } y = 0.5 * (air + rock); } if (!found) { bed = y; hb = h; } kind = f32(scene_bed(vec3f(q.x, bed, q.y), hb)); if (up) { bed = r.x + 9.0; } room = max(y - bed, 0.05); }
   if (onFilm.thickness>0.0) {
     let up=map(vec3f(q.x,bed+0.05,q.y)).d/0.05;
     // Outside the mapped contact band this is rock on another floor.
@@ -118,11 +147,13 @@ fn flowHeld(a: Pot, b: Pot) -> f32 { return max(0.05, min(a.s, b.s) - max(a.b, b
 //
 // Instead of solving two Helmholtz equations each step, let their pressures
 // travel across the grid. In half-step and cell units each satisfies
-// p'' = speed * laplacian(p) + spring * (eta - p) + damp * (eta' - p').
+// p'' = spring * (share * eta - p + reach * laplacian(p)) + damp * (share * eta' - p').
 // The derivative of eta matters: lagging pressure alone pumps waves up.
 // Advance once in shove and once in heave. Each reads its own previous value
 // and only the other time slice at neighbours. The largest squared frequency
-// is speed * (8 + z) <= 3, below the leapfrog limit 4 - 2*damp.
+// is spring * (1 + 8 * reach) <= 3, below the leapfrog limit 4 - 2*damp.
+// eddy viscosity of gently moving water (m2/s)
+const EDDY = 0.001;
 const PRESS = 262144u;
 const HALF_PRESS = 131072u;
 fn column(a: Pot) -> f32 { return clamp(a.r - a.b, 0.0, 2.5); }
@@ -135,30 +166,40 @@ fn pressure(k: u32, midStep: bool) -> vec2f {
   if (midStep) { return wsb[k + HALF_PRESS].xy; }
   return wsa[k + PRESS].xy;
 }
+// Where the bed steps, both sides have to count alike. With one share of the
+// excess taken by the face and the reach of the pressure by each cell, a
+// shallow place beside a deep one (a post, a ladder, a stone just under the
+// surface) made waves out of nothing: up to 700 times as high in a second,
+// until the limit above held them, and a tank shook for ever. So the share
+// belongs to a cell and is used twice, going in and coming out, and the
+// reach belongs to a face. Then the whole is symmetric and cannot gain.
+fn pole(h: f32) -> vec2f { let r = WD / max(h, WD); return vec2f(1.54 * r, 4.5 * r + 0.108); }
+fn share(a: Pot) -> vec2f {
+  let w = max(1.0 - 0.55 * WD / max(column(a), FILM), 0.0);
+  return sqrt(vec2f(min(w, 0.82), max(w - 0.82, 0.0)));
+}
 fn waveAcross(c: vec2i, a: Pot, b: Pot, p: vec2f, midStep: bool) -> vec2f {
-  if (!b.ok || sharedDepth(a, b) <= FILM) { return vec2f(0.0); }
-  return pressure(wvAt(c), midStep) - p;
+  let h = sharedDepth(a, b);
+  if (!b.ok || h <= FILM) { return vec2f(0.0); }
+  let f = pole(h);
+  return (pressure(wvAt(c), midStep) - p) / (f * f);
 }
 fn advancePressure(a: Pot, p: vec2f, old: vec2f, lap: vec2f, change: f32) -> vec2f {
   let h = column(a);
   if (h <= FILM) { return vec2f(0.0); }
-  let r = WD / max(h, WD);
-  let freq = vec2f(1.54 * r, 4.5 * r + 0.108);
+  let freq = pole(h);
   let z = freq * freq;
-  let speed = min(vec2f(0.35), 3.0 / (8.0 + z));
-  let spring = speed * z;
-  let damp = 0.055 * sqrt(spring);
-  return p + (1.0 - damp) * (p - old) + spring * (signal(a, a.s - a.r) + 0.5 * change - p)
-           + speed * lap + damp * change;
+  let spring = min(vec2f(0.35), 3.0 / (8.0 + z)) * z;
+  let damp = min(0.3 * sqrt(spring), vec2f(0.1));
+  let part = share(a);
+  return p + (1.0 - damp) * (p - old) + spring * (part * (signal(a, a.s - a.r) + 0.5 * change) - p + lap)
+           + damp * part * change;
 }
-fn waveHead(a: Pot, b: Pot, diff: vec2f) -> f32 {
-  let h = sharedDepth(a, b);
+// what the pressure of the short waves takes off the height of a cell
+fn relief(a: Pot, p: vec2f) -> f32 { let part = share(a); return dot(part, p - part * signal(a, a.s - a.r)); }
+fn waveHead(a: Pot, b: Pot, pa: vec2f, pb: vec2f) -> f32 {
   var head = max(b.s, b.b) - max(a.s, a.b);
-  if (h > FILM) {
-    let w = max(1.0 - 0.55 * WD / h, 0.0);
-    let delta = signal(b, b.s - b.r) - signal(a, a.s - a.r);
-    head += dot(vec2f(min(w, 0.82), max(w - 0.82, 0.0)), diff - delta);
-  }
+  if (sharedDepth(a, b) > FILM) { head += relief(b, pb) - relief(a, pa); }
   return clamp(head, -flowHeld(a, b), flowHeld(a, b));
 }
 // PRESS.zw are stored normal impulse and turbulent energy divided by
@@ -207,12 +248,19 @@ fn loadHead(c: vec2i, a: Pot) -> f32 {
     pe = loadHead(c+ex,e)-head;
     ps = loadHead(c+ez,s)-head;
   }
-  if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > FILM) { let kc = whose(c + ex - ez); let Pe = wsa[wvAt(c + ex) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, e, wsa[wvAt(c + ex) + SILT].z); let vv = 0.25 * (o.z + e.v.y + vW.z + numbers(kc, 0u).z); u = handed(o.y, f.x, vec4f(P.z, -Pe.z, 0.5 * (f.y * Pn.y + f.z * Pc.y), -0.5 * (f.y * P.y + f.z * Pe.y)), vec4f(uN.y, e.v.x, vW.y, s.v.x)) - G * (waveHead(me, e, de) + pe); let q = (p + vec2f(1.0, 0.5)) * WD; let slowed=u*flowDrag(length(vec2f(u, vv)),h);
+  if (e.ok) { let h = max(me.s, e.s) - max(me.b, e.b); if (h > FILM) { let kc = whose(c + ex - ez); let Pe = wsa[wvAt(c + ex) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, e, wsa[wvAt(c + ex) + SILT].z); let vv = 0.25 * (o.z + e.v.y + vW.z + numbers(kc, 0u).z); u = handed(o.y, f.x, vec4f(P.z, -Pe.z, 0.5 * (f.y * Pn.y + f.z * Pc.y), -0.5 * (f.y * P.y + f.z * Pe.y)), vec4f(uN.y, e.v.x, vW.y, s.v.x)) - G * (waveHead(me, e, pa, pressure(wvAt(c + ex), false)) + pe); let q = (p + vec2f(1.0, 0.5)) * WD; let slowed=u*flowDrag(length(vec2f(u, vv)),h);
       bedWork+=0.5*min(deep_,h)*(u*u-slowed*slowed);
       let pad = padAt(q, max(me.s, e.s)); u = mix(slowed, pad.x, pad.w); } }
-  if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > FILM) { let kc = whose(c + ez - ex); let Ps = wsa[wvAt(c + ez) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, s, wsa[wvAt(c + ez) + SILT].z); let vv = 0.25 * (o.y + s.v.x + uN.y + numbers(kc, 0u).y); v = handed(o.z, f.x, vec4f(P.w, -Ps.w, 0.5 * (f.y * Pw.x + f.z * Pc.x), -0.5 * (f.y * P.x + f.z * Ps.x)), vec4f(vW.z, s.v.y, uN.z, e.v.y)) - G * (waveHead(me, s, ds) + ps); let q = (p + vec2f(0.5, 1.0)) * WD; let slowed=v*flowDrag(length(vec2f(vv, v)),h);
+  if (s.ok) { let h = max(me.s, s.s) - max(me.b, s.b); if (h > FILM) { let kc = whose(c + ez - ex); let Ps = wsa[wvAt(c + ez) + PASSED]; let Pc = numbers(kc, PASSED); let f = sill(me, deep_, s, wsa[wvAt(c + ez) + SILT].z); let vv = 0.25 * (o.y + s.v.x + uN.y + numbers(kc, 0u).y); v = handed(o.z, f.x, vec4f(P.w, -Ps.w, 0.5 * (f.y * Pw.x + f.z * Pc.x), -0.5 * (f.y * P.x + f.z * Ps.x)), vec4f(vW.z, s.v.y, uN.z, e.v.y)) - G * (waveHead(me, s, pa, pressure(wvAt(c + ez), false)) + ps); let q = (p + vec2f(0.5, 1.0)) * WD; let slowed=v*flowDrag(length(vec2f(vv, v)),h);
       bedWork+=0.5*min(deep_,h)*(v*v-slowed*slowed);
       let pad = padAt(q, max(me.s, s.s)); v = mix(slowed, pad.z, pad.w); } }
+  // Eddies and the skin of the surface take the small ripples first.
+  // Half of EDDY k^2 a second. The broad current hardly feels it.
+  // A closed face has no speed and does not count (no second wall drag).
+  { let near_u = vec4f(e.v.x, uN.y, s.v.x, vW.y); let near_v = vec4f(e.v.y, uN.z, s.v.y, vW.z);
+    let r = EDDY * dt / (WD * WD);
+    if (u != 0.0) { u += r * dot(select(near_u - o.y, vec4f(0.0), near_u == vec4f(0.0)), vec4f(1.0)); }
+    if (v != 0.0) { v += r * dot(select(near_v - o.z, vec4f(0.0), near_v == vec4f(0.0)), vec4f(1.0)); } }
   // Manning drag has already taken this kinetic energy from the
   // faces. Only bed work in an open stream reaches the surface.
   if (wu.rain.x>0.0 && wsa[k+DRIFT].z<0.5 && deep_>FILM) {
