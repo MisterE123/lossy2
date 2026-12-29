@@ -109,6 +109,8 @@ impl Menu {
     pub fn there(&mut self) { self.going = false; self.since = 0.0; }
     pub fn whisper(&mut self, w: Option<(String, String, f32)>) { self.word = w; }
     pub fn volume(&mut self, v: f32) { self.volume = v; self.told = None; self.said = 1.8; }
+    /// at the very start nobody has asked how loud it is
+    pub fn hush(&mut self) { self.said = 0.0; }
     pub fn wheel(&mut self, d: f32) { if self.page == Page::Credits { self.scroll = (self.scroll - d * 60.0).max(0.0); } else if self.is_open() { self.step(if d > 0.0 { -1 } else { 1 }); } }
     pub fn step(&mut self,d:i32) {
         match self.page {

@@ -468,7 +468,7 @@ impl App {
 }
 impl ApplicationHandler for App {
     fn resumed(&mut self, el: &ActiveEventLoop) { if self.win.is_some() { return; } let w = Arc::new(el.create_window(Window::default_attributes().with_title("Lossy 2: Memories").with_inner_size(winit::dpi::LogicalSize::new(1600, 900)).with_active(self.script.is_none())).unwrap()); let s = self.inst.create_surface(w.clone()).unwrap(); let (g, ad) = Gpu::new(&self.inst, Some(&s)); let sz = w.inner_size(); let mut c = s.get_default_config(&ad, sz.width.max(1), sz.height.max(1)).unwrap(); c.present_mode = wgpu::PresentMode::AutoVsync; if shots() > 0.0 { c.usage |= wgpu::TextureUsages::COPY_SRC; } s.configure(&g.dev, &c); println!("{}", g.name); self.g = Some(Arc::new(g)); self.surf = Some((s, c)); self.menu = Some(Menu::new(self.g.as_ref().unwrap(), self.surf.as_ref().unwrap().1.format));  self.win = Some(w);
-        let m=self.menu.as_mut().unwrap(); m.deck.picture=self.initial; m.volume(self.ears.level());
+        let m=self.menu.as_mut().unwrap(); m.deck.picture=self.initial; m.volume(self.ears.level()); m.hush();
         self.tune();
         if self.direct {
             if let Some(t)=std::env::args().skip_while(|s| s!="--seed").nth(1).filter(|s| !s.bytes().all(|b| b.is_ascii_digit())) {
