@@ -418,3 +418,16 @@ The bed under water is read from a map with squares of 25 cm, so it jumps from o
 
 ## Rooms behind the rock are made, lit and drawn [caves, performance]
 Detail goes by distance alone, through walls, lamps included. Nobody sees these rooms; they should cost nothing.
+
+
+## Falling water hardly moves the pool below it [water, caves]
+Seen in BE and BF.
+
+## done: Falling water hardly moves the pool below it
+In BG. At some falls more than half of the water ended on a ledge above the pool. All of it lands now, and its push makes the waves.
+
+## The sea is too calm, and the light on its floor is a pattern [sea, water, realism]
+Seen in BE.
+
+## done: The sea is too calm, and the light on its floor is a pattern
+In BG: one law of waves gives the surface, the light on the floor and the sound.
