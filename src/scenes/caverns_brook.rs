@@ -188,9 +188,9 @@ fn made(seed: u32, m: &Mouth, fl: &Field) -> (Plan, Option<Jet>) {
         Does::Falls => { if !m.into && m.h < 29.0 { /* it has worn a pool where it lands. The pool fills as far as its own rim holds it */ let g = m.land; let f = (0.55 + 0.35 * m.w + 0.035 * m.h.min(12.0)).min(1.3); let low = rock_at(seed, g - vec3(3.0, 1.8, 3.0), g + vec3(3.0, 1.6, 3.0)); let yaw = facing(m.dir) + r.about(0.0, 0.4); let at = g + m.dir * 0.12; let deep = 0.30 + 0.22 * f; let _ = yaw; let to = Quat::from_rotation_y(r.about(0.0, 0.7)) * m.dir; let l = f * r.range(0.6, 1.1); bedded(bowl(&[(at, f), (at + to * l, f * r.range(0.5, 0.8)), (at + (to * 0.5 + to.cross(Vec3::Y) * r.about(0.0, 0.12)) * l, f * 0.8)], deep), 0.14); let low = low.with(&hollow.borrow()); let e = f * 1.7; basin(&low, &Water { mask: [0; 4], lo: at - vec3(e, deep, e), hi: at + vec3(e, 0.0, e), level: g.y - 0.03, murk: 0.25, tint: vec3(0.42, 0.66, 0.60), flow: 0.05 }, &mut o); }
             }
     }
-    /* what does not come out as a jet wells up on the bottom of its pool: it keeps the stones there under clean sand, and the surface over it heaves and runs out in rings (`strikew`, as where a slow jet goes in) */
+    /* what does not come out as a jet wells up on the bottom of its pool: it keeps the stones there under clean sand, and feeds the current of the map directly */
     if m.does == Does::Springs { let up = m.q - jet.map_or(0.0, |j| j.q); if up > 0.5 { let (c, wide) = m.pool.first().copied().unwrap_or((m.p, 0.42)); let c = vec3(c.x, m.p.y, c.z); let s = (0.12 + 0.022 * up.sqrt()).min(wide * 0.6); let mut p = roomy(Prim::ellipsoid(c - Vec3::Y * 0.30, yawq(r.f() * 6.0), vec3(s * 1.25, 0.15, s)).mat(if ice { ICE } else { SAND }).carve().layer(L_DUG).blend(0.10)); floods(&mut p, 0.2, true); hollow.borrow_mut().push(p);
-        o.alive.push(Alive { pos: c, kind: 4, size: Vec3::splat(1.8), count: (90.0 + 14.0 * up.sqrt()).min(220.0) as u32, color: vec3(1.0, 0.0, 0.0), seed: r.u() % 4096, par: vec4(s, (2.0 / up.sqrt()).min(0.6), 0.0, up) }); } }
+    } }
     let mut all = hollow.into_inner(); all.append(&mut o.prims); all.extend(more); for p in &mut all { if p.mat == ICE && p.op == Op::Carve as u32 && p.par.w == 0.0 { *p = p.tag(1.0, -1.0); } } o.prims = all; (o, jet)
 }
 #[cfg(test)] mod brook_tests { use super::*;

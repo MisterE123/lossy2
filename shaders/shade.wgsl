@@ -24,6 +24,8 @@ struct Bounce { p: vec4f, n: vec4f, c: vec4f }
 @group(1) @binding(17) var<storage, read> wsa: array<vec4f>;
 @group(1) @binding(18) var<storage, read> wbd: array<vec4f>;
 @group(1) @binding(19) var<storage, read> wcs: array<u32>;
+@group(1) @binding(21) var strandNormal: texture_2d<f32>;
+@group(1) @binding(22) var strandLens: texture_2d<f32>;
 @group(1) @binding(20) var shaw: texture_depth_2d;
 @group(2) @binding(0) var<storage, read_write> argsW: array<atomic<u32>, 10>;
 @group(2) @binding(1) var<storage, read> argsR: array<u32, 10>;
@@ -448,7 +450,16 @@ fn seaMirror(p: vec3f, r: vec3f, wt: f32, sigma: f32, under: bool) -> vec4f {
   // A partial miss sees farther into the mist along the same ray.
   return vec4f(mean.rgb * coverage, mix(72.0, mean.w, sqrt(coverage)));
 }
-fn mirrored(q: vec3f) -> vec3f { let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) { return vec3f(-2.0, 0.0, 0.0); } let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { return vec3f(-2.0, 0.0, 0.0); } let zw = textureLoad(ga, vec2i(uv), 0).w; if (zw <= 0.004) { return vec3f(-1.0, uv); } return vec3f(distance(q, vw.eye.xyz) - textureLoad(gc, vec2i(uv), 0).w / zw, uv); }
+fn strandAt(c: vec2i) -> vec4f {
+  if (wu.eye.w < 0.5) { return vec4f(0); }
+  return textureLoad(strandNormal,c,0);
+}
+fn mirrored(q: vec3f) -> vec3f { let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) { return vec3f(-2.0, 0.0, 0.0); } let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { return vec3f(-2.0, 0.0, 0.0); } let zw = textureLoad(ga, vec2i(uv), 0).w;
+  let sheet = strandAt(vec2i(uv));
+  if (sheet.w>0.0 && (zw<=0.004 || sheet.w*zw < textureLoad(gc,vec2i(uv),0).w)) {
+    return vec3f(distance(q,vw.eye.xyz)-sheet.w,uv);
+  }
+  if (zw <= 0.004) { return vec3f(-1.0, uv); } return vec3f(distance(q, vw.eye.xyz) - textureLoad(gc, vec2i(uv), 0).w / zw, uv); }
 // ---- mist (src/mist.rs says where, and why there)
 // one cell of its map, layer l
 fn mistCell(c: vec2i, l: i32) -> u32 { let n = vec2i(vw.mist.yz); if (any(c < vec2i(0)) || any(c >= n)) { return 0u; } return idx[u32(vw.mist.x) - 1u + u32(c.x + n.x * (c.y + n.y * l))]; }
@@ -673,6 +684,29 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
   else if ((w.mask.w & 0xffffu) > 0u && u.r < 12.0) { let q = vec3f(u.p.xz * 4.2, T0 * 0.8); let v = max(1.0 - abs(gn(q + 0.4 * gn(q * 1.8))), 0.0); let v2 = max(1.0 - abs(gn(q * 1.9 + 11.0)), 0.0); ca *= mix(1.0, 0.72 + 1.5 * pow(v, 9.0) + 0.7 * pow(v2, 11.0), smoothstep(0.02, 0.12, seg) * smoothstep(2.0, 0.6, seg) * smoothstep(12.0, 6.0, u.r)); }
   if (w.flow > 1.0 && u.r < 40.0) { let q = u.p * 2.2 + vec3f(0.0, 0.0, T0 * 0.35); let v = max(1.0 - abs(gn(q + 0.35 * gn(q * 1.9))), 0.0); let v2 = max(1.0 - abs(gn(q * 1.7 + 11.0 - T0 * 0.2)), 0.0); ca = mix(1.0, 0.55 + 1.5 * pow(v, 7.0) + 0.9 * pow(v2, 9.0), smoothstep(0.03, 0.4, seg) * smoothstep(6.0, 1.0, seg)); }
   return ca; }
+// The layer records optics and range, never a baked colour. The same
+// torch, Fresnel reflection and shadow apply through the pool and in it.
+fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
+  let p = vw.eye.xyz + sn.w*d;
+  let l = textureLoad(strandLens,c,0);
+  let n = normalize(sn.xyz+vec3f(1e-6));
+  let f = 0.0204+0.9796*pow(sat(1.0+dot(d,n)),5.0);
+  let lamp = vw.torch.rgb*l.w;
+  let ld = normalize(vw.tpos.xyz-p);
+  let glint = ggx(n,-d,ld,vec3f(0),l.z,0.0,0.002);
+  var shine = min(glint,vec3f(1.4))*lamp;
+  var incident = lamp;
+  for (var i=0u;i<min(4u,u32(vw.misc.y));i++) {
+    let light = lights[i];
+    if (light.kind==3u) {
+      incident += light.color;
+      shine += ggx(n,-d,-light.dir,vec3f(0),l.z,0.0,light.radius)*light.color;
+    }
+  }
+  let bounce = scene_sky(reflect(d,n))+incident*0.042;
+  let scatter = incident*(0.16+0.08*abs(dot(ld,n)));
+  return mix(mix(behind,bounce,f),scatter,l.y)+shine;
+}
 @fragment fn fs(@builtin(position) fp: vec4f) -> @location(0) vec4f {
   EYE = vw.eye.xyz; let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
   var none = !s.ok; let T0 = vw.misc.w; 
@@ -699,6 +733,13 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
     if (t >= 0.03 && t < 900.0) { let q = vw.eye.xyz + d * t; let cell = wetCell(w, q.xz);
       // A zero-depth column extends the pool into its bank for
       // interpolation. The film above it already belongs to the rock.
+      // A bilinear ramp between the upper stream and the pool can cut
+      // straight through open air. Only the column at this crossing
+      // can support a surface. The flight across the gap has its own depth.
+      if (wetFall(w)>CREST && wetTop(cell)) {
+        let centre = vec2i(floor((q.xz-w.lo.xz)*4.0));
+        if (abs(q.y-w.level-wetRaw(w,centre))>CREST) { continue; }
+      }
       let own = wetTop(cell) && !wetFilm(w, cell); if ((own || (w.flow <= 1.0 && t < WAVES && !wetFilm(w, cell) && all(abs(q.xz - 0.5 * (w.lo.xz + w.hi.xz)) < 0.5 * (w.hi.xz - w.lo.xz) + 1.0) && ranUp(q))) && t <= wW + SAME) { wW = min(wW, t); let m = Meets(t, w.level + select(0.0, (f32(cell & 0xffffu) - 32768.0) * 0.001, (cell & 0xffffu) > 0u), own, i32(i)); /* it takes the place of one that is too far behind the nearest by now; if there is none and all are taken, that of the least */ var at = -1; for (var k = 0; k < nm; k++) { if (met[k].t > wW + SAME) { at = k; } } if (at < 0 && nm < 4) { at = nm; nm++; } if (at < 0) { at = 0; for (var k = 1; k < 4; k++) { if (above(met[at], met[k])) { at = k; } } if (above(met[at], m)) { at = -1; } } if (at >= 0) { met[at] = m; } } } }
     /* the nearest crossing says where the surface is, the rule (`above`) whose it is. Found one after the other, each compared with the last, it hung on the order of the plan */ var best = -1; for (var k = 0; k < nm; k++) { if (met[k].t <= wW + SAME && (best < 0 || above(met[k], met[max(best, 0)]))) { best = k; } } if (best >= 0) { iW = met[best].i; if (wW < wt) { wt = wW; wi = iW; } } }
   // What lies on the water, and from it where the bent sight line ends below. The fine detail is asked for once only (each call of closer() is a whole copy of the scene's surfaces to the driver).
@@ -756,6 +797,16 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
         let delta = optical.through - refract(d, vec3f(0.0, sign(n.y), 0.0), select(1.0 / 1.333, 1.333, sunk_));
         off = vec2i(round(vec2f(dot(delta, vw.right.xyz), -dot(delta, vw.up.xyz)) * min(far - wt, 1.5) / (vw.px.z * wt)));
       } let cu = clamp(c + off, vec2i(0), vec2i(textureDimensions(ga)) - 1); if (s.ok && s.r > wt + select(0.2, 0.02, wv.ok)) { let ru = ray(vec2f(cu) + 0.5); let u = fetch(cu, ru); if (u.ok && u.r > wt) { s = u; c1 = cu; d1 = ru; } } }
+  let strand = strandAt(c);
+  let inFront = strand.w>0.0 && strand.w<wt && (!s.ok || strand.w<s.r);
+  if (inFront && wi<0) {
+    let bend = textureLoad(strandLens,c,0).x;
+    let shift = vec2f(dot(strand.xyz,vw.right.xyz),-dot(strand.xyz,vw.up.xyz));
+    let cu = clamp(c+vec2i(shift*min(42.0,bend/(vw.px.z*strand.w))),vec2i(0),vec2i(textureDimensions(ga))-1);
+    let ru = ray(vec2f(cu)+0.5);
+    let back = fetch(cu,ru);
+    if (back.ok && back.r>strand.w) { s=back; c1=cu; d1=ru; }
+  }
   s = found(s, d1, c1); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (none) { L = scene_sky(d); }
   for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } let t = dot(g.c.xyz - vw.eye.xyz, n) / k; if (t > 0.03 && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
   // Each sight line has a part in the air and a part in water, in the one order or the other: the surface parts them. The light of both is gathered here, by the same two ways for an eye over and under water
@@ -802,7 +853,10 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
   if (wi >= 0 || pi >= 0) { let p = vw.eye.xyz + d * wt;
     if (wi >= 0) { let w = waters[wi];
       // below: bent a little, dimmed by the depth it was seen through. From under water: what stands over it, through the air there
-      if (s.ok) { /* the bed is a surface like any other: its shadows were worked out exactly, at the pixel it is seen through. Asked of the shadow map alone, every pebble had a ragged dark rim */ shE = 1.0; if (vw.torch.w > 0.0) { let e = unpack2x16unorm(todo[shadeAt(c1)]); shE = e.x; gap = e.y * FARGAP; } shK_ = true; L = radiance(s, d, j, false); shK_ = false; if (!sunk_) { L *= onBed(s, wi, max(s.r - wt, 0.0), p.y, wv.ok); } } if (sunk_) { L = L * air.w + air.rgb; } else { L = L * left + glow; }
+      if (s.ok) { /* the bed is a surface like any other: its shadows were worked out exactly, at the pixel it is seen through. Asked of the shadow map alone, every pebble had a ragged dark rim */ shE = 1.0; if (vw.torch.w > 0.0) { let e = unpack2x16unorm(todo[shadeAt(c1)]); shE = e.x; gap = e.y * FARGAP; } shK_ = true; L = radiance(s, d, j, false); shK_ = false; if (!sunk_) { L *= onBed(s, wi, max(s.r - wt, 0.0), p.y, wv.ok); } }
+      let through = strandAt(c1);
+      if (through.w>wt && through.w<end) { L = strandLight(c1,through,d1,L); }
+      if (sunk_) { L = L * air.w + air.rgb; } else { L = L * left + glow; }
       /* and over the sea the day comes in from above */
       //CAST if (sunk_ && seaHere()) { let a = seaAir(p, d, select(max(s.r - wt, 0.0), 110.0, !s.ok)); L = L * a.w + a.rgb; }
       for (var k = 0u; k < min(u32(vw.misc.y), 2u); k++) { if (lights[k].kind == 3u && w.flow > 1.0) { L += w.tint * lights[k].color * (0.012 + 0.05 * pow(max(dot(d, -lights[k].dir), 0.0), 3.0)) * crest * crest * (1.0 - abs(d.y)); } }
@@ -827,7 +881,12 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
       let e = screenAlong(p, R, t, 1.17, 40, 6);
       if (e.z > 0.0) {
         let o = fetch(vec2i(e.xy), ray(e.xy));
-        if (wi < 0 || (o.p.y > p.y - 0.005) != sunk_) {
+        let spray = strandAt(vec2i(e.xy));
+        if (spray.w>0.0 && (!o.ok || spray.w<o.r)) {
+          hit = strandLight(vec2i(e.xy),spray,ray(e.xy),select(hit,radiance(o,ray(e.xy),j,false),o.ok));
+          mt = e.z;
+          seen = true;
+        } else if (wi < 0 || (o.p.y > p.y - 0.005) != sunk_) {
           hit = radiance(o, ray(e.xy), j, false); mt = e.z;
           if (sunk_) { hit *= transmission(broth.dim, e.z); }
           seen = true;
@@ -848,6 +907,11 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
       let diffuse = scum * wash / PI * (0.7 + 0.3 * abs(n.y)) * froth;
       L = mix(L, diffuse, cover * select(1.0, 0.94, wi >= 0));
     } far = min(wt, 60.0);
+  }
+  if (inFront && strand.w<far) {
+    L = strandLight(c,strand,d,L);
+    far = strand.w;
+    iceHistory = -far;
   }
   if (!sunk_ && (!none || wi >= 0) && max(vw.haze.x, max(vw.haze.y, vw.haze.z)) > 0.0) { let k = exp(-vw.fog.w * select(wt, far, wi < 0)); L = L * k + scene_haze(d) * (1.0 - k); }
   // what lies between the eye and all that: for the eye under water the water up to the surface or to the rock, else the air

@@ -39,9 +39,6 @@ fn land(rest: f32, bed: f32, w: f32) -> f32 { return select(0.0, min(bed - rest 
 fn flowSteady(go: vec2f, h: f32) -> vec2f { let c = 9.8 * 0.0016 / pow(max(h, FILM), 1.333); let s = length(go); return go * 2.0 / (1.0 + sqrt(1.0 + 8.0 * c * s)); }
 @compute @workgroup_size(8, 8) fn ground(@builtin(global_invocation_id) g: vec3u) { let c = cellOf(g); let k = wvAt(c); let old = wbd[k]; let known = old.z == wvKey(c); let turn = g.y + g.x * 7u + u32(wu.org.z); if (wu.at.w < 0.5 && (turn & select(7u, 15u, known)) != 0u) { return; }
   let q = (vec2f(c) + 0.5) * WD; let r = restAt(q); let on = driftAt();
-  if (r.y > 0.9 && wu.rain.w > 0.0) {
-    plannedGas += vec2f(0.64, 0.36) * impactAt(vec3f(q.x, r.x, q.y), false);
-  }
   wsa[k + PRESS] = vec4f(wsa[k + PRESS].xy, plannedGas); let look = !known || r.y != old.w || on.z != wsa[k + DRIFT].z || abs(r.x - old.y) > 0.05; let same = on.z == wsa[k + DRIFT].z; wsa[k + DRIFT] = on;
   /* it rises or falls a little: the water itself has to follow */ if (!look && ((turn >> 4u) + g.x * 5u) % 4u != 0u) { wsa[k].x -= r.x - old.y; wbd[k].y = r.x; return; }
   var bed = 0.0; var kind = 0.0; var room = 0.0; if (r.y > 0.5) { nn = -1; let start = select(r.x, floor_.x, lid); let most = 0.4 + select(0.0, floor_.y - floor_.x, lid); var y = start; var up = true; var h: Hit; var air = y; var rock = -1e9; var found = false; var hb = h; for (var i = 0; i < 100; i++) { h = map(vec3f(q.x, y, q.y)); if (found) { /* towards the roof */ if (h.d < 0.004) { y += min(h.d, 0.0); break; } y += max(h.d, 0.08); if (y >= r.x) { y = r.x; break; } continue; }

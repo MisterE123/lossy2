@@ -1,0 +1,16 @@
+// SI units except for integer microlitres and drop diameter in mm.
+// Neighbours left/right, wet destination, edge supply are bits 0..3.
+struct Lip {
+  p: vec3f, flux: f32, v: vec3f, ds: f32, end: vec3f, under: f32,
+  u: f32, seed: u32, links: u32, stride: u32
+}
+struct Parcel {
+  p: vec3f, ul: i32, v: vec3f, state: i32,
+  hurt: f32, born: u32, age: f32, diameter: f32
+}
+const ROWS = 128u;
+const FREE = 1;
+const SLIDE = -1;
+const TORN_DROP = 2;
+const SPLASH = 3;
+fn laneWidth(l: Lip) -> f32 { return l.ds * select(0.5, 1.0, (l.links & 3u) == 3u); }

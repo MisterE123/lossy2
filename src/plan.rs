@@ -255,8 +255,8 @@ pub const SIGHTS: usize = 2000;
     pub open: f32,
     /// and in which directions (of SIGHTS all round)
     pub ends: Vec<Vec3>,
-    /// falling water (fall.rs). What moves of it are the last `flowing` of `alive`: they depend on how high the waters stand (meet)
-    pub falls: Vec<crate::fall::Fall>, pub flowing: usize,
+    /// Potential paths and the lines still flowing at the present flood level.
+    pub falls: Vec<crate::fall::Fall>, pub supplies: Vec<crate::fall::Supply>,
     /// the waters as they stand without a flood, once there has been one (surge)
     pub calm: Vec<Water>,
     pub mist: Option<crate::mist::Mist>,
@@ -319,25 +319,22 @@ impl Plan {
     }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
-        self.prims.retain(|p| a.hits(p.lo, p.hi)); ordered(&mut self.prims); self.still();
+        self.prims.retain(|p| a.hits(p.lo, p.hi)); ordered(&mut self.prims);
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); /* a round one is a table for others too: open_seas has said whether it is needed (caverns_basin.rs) */ self.waters.retain(|w| w.round() || a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
         let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d)); let mut had = std::collections::HashSet::new(); self.bodies.retain(|b| had.insert(b.key));
         self.falls.retain(|f| { let (l, h) = f.bounds(); a.hits(l, h) }); self.falls.sort_by_key(|f| f.key()); self.falls.dedup_by_key(|f| f.key()); self.meet();
     }
-    /// without what moves of the falls
-    fn still(&mut self) { self.alive.truncate(self.alive.len() - self.flowing); self.flowing = 0; }
-    /// All that falls ends at the water as it stands now: worked out anew from the whole way of each fall, whatever was there before
     pub fn impacts(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
-        self.alive[self.alive.len() - self.flowing..].iter().filter_map(|q| {
-            if q.kind != 4 { return None; }
-            // Litres/s times normal kinetic energy per kg gives watts.
-            // Negative denotes a strike on rock, which only throws spray.
-            let power = 0.5 * q.par.w * (q.par.y * q.par.y - 0.36).max(0.0);
-            let depth = 0.085 * power / (power + 32.0);
-            Some((q.pos, if q.color.x > 0.5 { depth } else { -depth }))
+        self.supplies.iter().flat_map(|f| {
+            let depth = move |v: f32| {
+                let power = 0.5 * f.jet.q * (v * v - 0.36).max(0.0);
+                0.085 * power / (power + 32.0)
+            };
+            f.hits.iter().map(move |h| (h.p, -depth(h.v)))
+                .chain(f.wet.then(|| (f.end, depth(f.speed))))
         })
     }
-    pub fn meet(&mut self) { self.still(); let mut new = vec![]; for f in &self.falls { let (l, h) = f.bounds(); let near: Vec<&Water> = self.waters.iter().filter(|w| !w.gone() && w.lo.x <= h.x && w.hi.x >= l.x && w.lo.z <= h.z && w.hi.z >= l.z && w.lo.y <= h.y).collect(); new.extend(f.shown(&|p| near.iter().filter_map(|w| { let (l, b, open) = w.over(&self.marks, p.x, p.z)?; (open && p.y < l && p.y > b - 0.05).then_some(l) }).min_by(|a, b| a.total_cmp(b)))); } self.flowing = new.len(); self.alive.append(&mut new); }
+    pub fn meet(&mut self) { let mut new = vec![]; for f in &self.falls { let (l, h) = f.bounds(); let near: Vec<&Water> = self.waters.iter().filter(|w| !w.gone() && w.lo.x <= h.x && w.hi.x >= l.x && w.lo.z <= h.z && w.hi.z >= l.z && w.lo.y <= h.y).collect(); new.extend(f.supply(&|p| near.iter().filter_map(|w| { let (l, b, open) = w.over(&self.marks, p.x, p.z)?; (open && p.y < l && p.y > b - 0.05).then_some(l) }).min_by(|a, b| a.total_cmp(b)))); } self.supplies = new; }
     /// The flood stands so high now (Water::surge), and all that falls ends at it. Always from the waters as they are without one: so it is the same however the flood came there
     pub fn surge(&mut self, rise: f32, cloud: f32) { if self.calm.len() != self.waters.len() { self.calm = self.waters.clone(); } for (w, c) in self.waters.iter_mut().zip(&self.calm) { *w = *c; w.surge(rise, cloud); } self.meet(); }
 }
