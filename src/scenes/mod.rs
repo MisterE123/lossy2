@@ -62,12 +62,12 @@ pub trait Scene: Send + Sync {
 }
 #[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; pub mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle; mod forms; mod museum;
 // keys 1 to 9 and 0 in the game, in this order; page up and page down go through all of them
-pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec![Box::new(caverns::Caves), Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms), Box::new(bunker::bench::Bench), Box::new(complex::Complex)];
+pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec![Box::new(caverns::Caves), Box::new(caverns::Caverns), Box::new(complex::Complex), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms), Box::new(bunker::bench::Bench), Box::new(bunker::Bunker)];
     if crate::menu::MUSEUM { scenes.push(Box::new(museum::Museum::default())); }
     scenes
 }
 /// benches, not places: left out of the menu and of leafing through
-pub const BENCHES: [&str; 4] = ["proof", "sample", "forms", "bench"];
+pub const BENCHES: [&str; 5] = ["proof", "sample", "forms", "bench", "bunker"];
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself

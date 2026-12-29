@@ -18,39 +18,13 @@ impl Build<'_> {
     }
 
     pub(super) fn breakage(&mut self, f: Frame, w: f32, l: f32, h: f32, bare: bool, low: bool) {
-        let strata = strata::strata(f.p);
-        let step = (strata.hi-strata.lo).clamp(0.3, 0.85);
-        let dip = 0.25 + strata.h*0.35;
+        // A friable bed sheds more chips. Leave the face itself continuous
+        // so the cave relief follows a seam across the whole excavation.
         for k in [-1., 1.] {
-            if bare {
-                let mut z = -l+0.8;
-                while z < l-0.6 {
-                    // Hew back to two oblique joint sets. The exposed
-                    // arris is an intersection of planes across the bed.
-                    let dz = self.r.range(0.29, 0.71);
-                    let depth = self.r.range(0.13, 0.28);
-                    let y = self.r.range(0.18, h*0.76);
-                    let lean = if self.r.chance(0.61) {dip} else {dip-1.01};
-                    let q = f.q * Quat::from_rotation_z(lean*k)
-                        * Quat::from_rotation_y(k*self.r.range(-0.38, 0.4))
-                        * Quat::from_rotation_x(-0.13 + 0.11*strata.h);
-                    let c = f.at(k*(w+depth+0.035), y, z);
-                    let rock = Prim::block(c, q, vec3(depth, step*0.62, dz),
-                        self.r.int(5, 9) as u32, self.r.u(), 0.003);
-                    self.out.add(rock.mat(23).layer(4));
-                    let cut = f.at(k*(w+0.032), y+step*0.55, z+dz*0.61);
-                    self.out.add(Prim::block(cut, q, vec3(depth, 0.19, dz*0.74),
-                        7, self.r.u(), 0.005).carve().mat(23).layer(6));
-                    if self.r.chance(0.34) {
-                        let x = k*(w+0.074);
-                        self.out.add(Prim::pipe(f.at(x, y, z-dz), f.at(x, y+0.033, z+dz),
-                            0.027, 0., 0.003).carve().mat(23).layer(6));
-                    }
-                    z += 2.*dz + self.r.range(0., 0.43);
-                }
-            }
-            for _ in 0..(l*2.6) as i32 {
-                let r = 0.015 + self.r.f().powi(3) * 0.113;
+            let bed = strata::strata(f.at(k*w, h*0.42, 0.));
+            let rate = if bare {3.4 - 8.*bed.r} else {1.4};
+            for _ in 0..(l*rate) as i32 {
+                let r = 0.009 + self.r.f().powi(3) * (0.084 + 0.044*bed.h);
                 let x = k*(w-self.r.range(0.01, 0.28));
                 let z = self.r.range(-l, l);
                 self.fragment(f, x, -0.003, z, r, 23);

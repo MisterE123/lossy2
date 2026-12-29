@@ -3,16 +3,16 @@ use super::*;
 use crate::lvt::{ Instance, Spec };
 use std::sync::Arc;
 pub(super) const X: f32 = Room::Trials as usize as f32 * WING;
-struct Case { at: Vec3, spec: Option<Arc<Spec>> }
+struct Case { at: Vec3, spec: Arc<Spec> }
 impl Case {
     fn view(&self) -> (String, Vec3, f32, f32) {
-        let Some(s) = &self.spec else { return ("Trials".into(), self.at + vec3(0., 1.5, 2.3), 0., -0.51) };
+        let s = &self.spec;
         let h = s.size().y * s.scale();
         let d = (s.size().max_element() * s.scale() * 1.24).max(0.72);
         (s.name.clone(), self.at + vec3(0., TOP + 0.16 + h * 0.5 + d * 0.59, d), 0., -0.53)
     }
     fn page(&self) -> Vec<u32> {
-        let Some(s) = &self.spec else { return crate::menu::plate(&["Trials", "No trials found.", "Place list.json and the LVT trees in trials/.", "", ""]) };
+        let s = &self.spec;
         let d = s.size() * 1000.;
         let size = format!("{:.1} x {:.1} x {:.1} mm   /   {} splats", d.x, d.y, d.z, s.count());
         let mut title = s.name.clone();
@@ -35,12 +35,11 @@ fn layout(entries: &[Arc<Spec>]) -> Vec<Case> {
         for rank in family.chunks(3) {
             for (i, s) in rank.iter().enumerate() {
                 let dx = (i as f32 - (rank.len() - 1) as f32 * 0.5) * PITCH;
-                cases.push(Case { at: vec3(X + dx, 0., z), spec: Some(s.clone()) });
+                cases.push(Case { at: vec3(X + dx, 0., z), spec: s.clone() });
             }
             z-=STEP;
         }
     }
-    if cases.is_empty() { cases.push(Case { at: vec3(X, 0., 0.), spec: None }); }
     cases
 }
 impl Museum {
@@ -52,11 +51,13 @@ impl Museum {
     pub(super) fn trial_views(&self) -> Vec<(String, Vec3, f32, f32)> {
         self.cases().iter().map(Case::view).collect()
     }
-    pub(super) fn gallery(&self, a: &Aabb, o: &mut Plan) {
-        if a.hi.x<X - 7. || a.lo.x>X + 7. || a.lo.z>10. { return }
+    /// Returns where the corridor ends. The trees are too large to come with
+    /// the game: without them there is no room for them, and no way to it.
+    pub(super) fn gallery(&self, a: &Aabb, o: &mut Plan) -> f32 {
         let cases = self.cases();
-        let last = cases.last().unwrap().at.z;
-        if a.hi.z<last - 3.5 { return }
+        let Some(last) = cases.last().map(|c|c.at.z) else { return X - WING };
+        if a.hi.x<X - 7. || a.lo.x>X + 7. || a.lo.z>10. { return X }
+        if a.hi.z<last - 3.5 { return X }
         let mid = vec3(X, 0., 0.);
         cut(o, mid + vec3(0., H * 0.5, 2. + last * 0.5), vec3(7., H * 0.5, 5.4 - last * 0.5));
         cut(o, mid + vec3(0., 1.6, 8.), vec3(1.9, 1.6, 1.2));
@@ -86,9 +87,10 @@ impl Museum {
             if !a.hits(p - vec3(1., 0., 1.), p + vec3(1., 5.2, 1.5)) { continue }
             o.geology[base + i] = o.geology.len() as u32;
             o.geology.extend(case.page());
-            let w = case.spec.as_ref().map_or(0.6, |s|(s.scale() * s.size().x * 0.74).clamp(0.55, 0.9));
+            let w = (case.spec.scale() * case.spec.size().x * 0.74).clamp(0.55, 0.9);
             plinth(o, p, w, LIST.len() + i, None);
-            if let Some(s) = &case.spec {
+            {
+                let s = &case.spec;
                 skylight(o, p);
                 // A broad sample needs a shallow recess. Otherwise the
                 // bottom of the pebble bed hangs above its shadow.
@@ -99,5 +101,6 @@ impl Museum {
                 o.trials.push(Instance { spec: s.clone(), aisle: X, sink, foot: p + Vec3::Y * (TOP + 2. * r.y - sink) });
             }
         }
+        X
     }
 }

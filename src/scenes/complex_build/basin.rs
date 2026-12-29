@@ -70,6 +70,12 @@ impl Build<'_> {
         self.add(Prim::pipe(a.at(ret,y,z+0.34),a.at(ret,y,z+0.41),0.136,0.,0.004),CAST);
         self.add(Prim::pipe(a.at(ret,0.09,z-0.32),a.at(ret,top+0.067,z-0.32),0.09,0.,0.006),CAST);
         self.pool(a,x,z,level,level);
+        if x*z>0.75 {
+            self.source(a.at(0.,level+0.18,0.),"deep water",0.32,51);
+        }
+        if water>0.12 {
+            self.source(a.at(ret,y-0.21,z-0.055),"drip",0.66,52);
+        }
         let u = x*0.54*side;
         for dx in [-0.206,0.206] {
             self.bar(a,[u+dx,0.061,0.145-z],[u+dx,top+0.57,0.145-z],0.021,GRIP);
