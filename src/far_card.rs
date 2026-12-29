@@ -8,13 +8,14 @@ use crate::scenes::desert::Desert;
 
 /// Owned by the same Engine that owns the player field, clocks and game saves.
 pub struct Outside {
+    pub anchor:Option<glam::DVec2>,
     pub land:Desert, pub plan:Plan, pub card:Option<Card<Desert>>,
     format:T, last:Option<(Vec3,f64)>,
     loading:Option<std::sync::mpsc::Receiver<Card<Desert>>>,
 }
 impl Outside {
     pub fn new(land:Desert,format:T)->Self {
-        Self{land,plan:land.plan(),format,card:None,last:None,loading:None}
+        Self{land,anchor:None,plan:Plan::default(),format,card:None,last:None,loading:None}
     }
     pub fn support(&self,ground:&mut crate::ground::Ground,need:&crate::ground::Need) {
         self.plan.support(&self.land,ground,need);
@@ -30,7 +31,8 @@ impl Outside {
                 self.loading=Some(recv);
             }
             match self.loading.as_ref().unwrap().try_recv() {
-                Ok(card)=>{
+                Ok(mut card)=>{
+                    card.plan=self.plan.clone();
                     self.loading=None;
                     if (card.w,card.h)!=size {return false;}
                     self.card=Some(card);
@@ -142,7 +144,7 @@ pub struct View {
     pub fast:bool, pub torch:f32, pub time:f64, pub wind:f32, pub turn:glam::Quat,
 }
 pub struct Card<P> {
-    land:P, stream:Stream, plan:Plan, pub g:Arc<Gpu>, w:u32,h:u32, brightness:f32,
+    land:P, stream:Stream, pub(super) plan:Plan, pub g:Arc<Gpu>, w:u32,h:u32, brightness:f32,
     cuts:wgpu::Buffer, feet:wgpu::Buffer,
     samples:wgpu::Buffer, frame:wgpu::Buffer, bodies:wgpu::Buffer, draw_view:wgpu::Buffer,
     index:Vec<(wgpu::Buffer,u32)>, bed:RenderPipeline, shell:RenderPipeline,

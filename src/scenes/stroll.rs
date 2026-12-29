@@ -184,6 +184,7 @@ fn atlas(seed: u32) -> Vec<Parcel> {
         let origin = p.origin.delta(Point::metres(DVec2::ZERO));
         p.spaces.retain(|s|(origin+s.plan.centre).abs().max_element() <= 2000.);
     }
+    all.retain(|p|!p.spaces.is_empty());
     all
 }
 

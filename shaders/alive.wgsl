@@ -146,6 +146,15 @@ struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f,
     n = normalize(v.n.xyz + (A+B)*scratch*0.032);
     alb *= 1.0 + 0.17*scratch + 0.22*gn(vec3f(X*4.0,Y*3.0,id*22.0));
     alb = mix(alb,vec3f(0.22,0.14,0.083),edge*0.48);
+    if (lb > 0.55 && la > 0.23) {
+      let kick = 1.0 - smoothstep(0.18, 0.20, Y+lb);
+      let hand = 1.0 - smoothstep(0.07,0.36,length(vec2f(la-X-0.14,Y+lb-1.0)));
+      let pits = gn(vec3f(X*19.0,Y*13.0,id*61.0)) + 0.55*scratch;
+      let wear = smoothstep(0.18,0.59,pits+0.42*hand+0.32*kick+0.47*edge);
+      alb = mix(alb,vec3f(0.072,0.057,0.041),wear);
+      alb = mix(alb,vec3f(0.18,0.17,0.147)*(1.0+scratch*0.37),0.61*kick);
+      rough -= 0.19*hand + 0.14*kick;
+    }
     rough -= 0.18*edge;
   } else if (v.y.w > 0.0 && v.y.w != 9.0) {
     let vein = 1.0 - smoothstep(0.0, max(0.00032, px), abs(X));

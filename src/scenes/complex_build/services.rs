@@ -1,9 +1,9 @@
 use super::*;
 
 impl Build<'_> {
-    pub(super) fn plate(&mut self, a: Frame, x: f32, y: f32, word: u32, builder: u32) {
+    pub(super) fn plate(&mut self, a: Frame, x: f32, y: f32, word: u32, _builder: u32) {
         let f = a.on(x, y, 0.013, 0.);
-        let label = word + 6*(builder & 1);
+        let label = word % 6;
         self.out.add(f.block([0.; 3], [0.234, 0.079, 0.006]).mat(26).seed(label).layer(8));
         for k in [-1., 1.] {
             self.bar(f, [0.212*k, 0., -0.018], [0.212*k, 0., 0.012], 0.009, IRON);
@@ -16,8 +16,40 @@ impl Build<'_> {
     // A branch runs through the lintel to a tee in the passage main.
     // Both parts are measured from the surveyed passage axis.
     pub(super) fn branch(&mut self, p: &Parcel, s: &Space, f: Frame, h: f32, l: f32) {
-        if !matches!(s.usage,"Passage"|"Branch"|"Block"|"Heading"|"Approach"|"Gallery"|"Cross passage"|"Bypass"|"Service"|"Mine"|"Freight"|"Chord") || h<2.47 {return}
-        use crate::scenes::complex_map::{WATER,AIR,ORDERS,POWER};
+        if !matches!(s.usage,"Passage"|"Branch"|"Block"|"Heading"|"Approach"|"Gallery"|"Cross passage"|"Bypass"|"Service"|"Mine"|"Drift"|"Freight"|"Chord"|"Water main"|"Assembly hall"|"Turbine hall"|"Quarry hall"|"Settling hall"|"Haul road") || h<2.47 {return}
+        use crate::scenes::complex_map::{WATER,AIR,ORDERS,POWER,HEAT};
+        // Keep mains out of the crane envelope. The two wall racks
+        // carry supply and return, with short tap-offs on the door side.
+        if matches!(s.usage,"Assembly hall"|"Turbine hall"|"Quarry hall"|"Settling hall") {
+            let w=s.plan.half.y as f32-0.49;
+            let level=(h*0.36).clamp(3.38,4.2);
+            let n=(l/2.4).ceil() as i32;
+            for k in [-1.,1.]{
+                let x=k*w;
+                for i in 0..=2 {
+                    let y=level+0.32*i as f32;
+                    let r=if i==2 {0.044}else if s.traffic.has(HEAT|WATER) {0.129}else{0.086};
+                    self.bar(f,[x,y,-l],[x,y,l],r,if i==2 {8}else if i==1 {ZINC}else{5});
+                    for j in 0..n {
+                        let z=l*((2*j+1) as f32/n as f32-1.);
+                        self.bar(f,[x,y,z-0.044],[x,y,z+0.044],r+0.028,IRON);
+                        self.bar(f,[x,y,z],[x+k*0.58,y,z],0.031,IRON);
+                    }
+                }
+                for o in p.arrivals(s) {
+                    if o.door==Door::Bricked {continue}
+                    let q=f.q.conjugate()*(world(origin(p)+o.at,o.sill)-f.p);
+                    if q.x*k<w-0.29 {continue}
+                    let r=if o.traffic.has(WATER){0.071}else{0.037};
+                    let y=if o.traffic.has(POWER) && !o.traffic.has(WATER){level+0.64}else{level};
+                    let tap=o.height as f32+0.23;
+                    self.bar(f,[x,y,q.z],[x,tap,q.z],r,5);
+                    self.bar(f,[x,tap,q.z],[q.x+k*0.44,tap,q.z],r,5);
+                    self.bx(f,[x,tap,q.z],[r+0.051,r+0.051,r+0.051],CAST);
+                }
+            }
+            return
+        }
         let y = (h-0.194).min(2.82);
         let l=l+if matches!(s.usage,"Freight"|"Mine"){0.}else{0.13};
         let radius=if s.traffic.has(WATER){0.067}else if s.traffic.has(AIR){0.083}else{0.032};

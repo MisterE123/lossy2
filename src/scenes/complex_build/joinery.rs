@@ -4,7 +4,20 @@ impl Build<'_> {
     pub(super) fn cot(&mut self, a: Frame, width: f32, length: f32, double: bool, loss: f32, builder: u32) {
         let x = width*0.5;
         let z = length*0.5;
-        let low = self.r.range(0.32, 0.44);
+        // Ward beds are high enough to transfer a patient by stretcher.
+        // Raised side guards keep feet out of the gaps between slats.
+        let ward = width>=0.90 && !double;
+        let low = self.r.range(0.32, 0.44) + if ward {0.274}else{0.};
+        if ward {
+            for side in [-x,x] {
+                for end in [-z*0.69,z*0.69] {
+                    self.bar(a,[side,low,end],[side,low+0.32,end],0.022,ZINC);
+                }
+                for y in [low+0.18,low+0.32] {
+                    self.bar(a,[side,y,-z*0.69],[side,y,z*0.69],0.021,ZINC);
+                }
+            }
+        }
         let high = low+self.r.range(0.85, 1.03);
         // Keep personal effects independent of the builder's order for
         // the frames. Moving a bed does not change the adjacent beds.

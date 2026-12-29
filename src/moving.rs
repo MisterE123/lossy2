@@ -24,7 +24,7 @@ impl Hinge {
     pub fn draw(self,angle:f32)->Alive{
         let a=self.yaw-angle;
         Alive{pos:self.pivot,kind:LEAF,size:Vec3::splat(3.3),count:6*12,
-            color:if self.metal{vec3(0.151,0.176,0.138)}else{vec3(0.26,0.141,0.069)},
+            color:if self.metal{vec3(0.151,0.176,0.138)}else{vec3(0.116,0.158,0.164)},
             seed:self.key as u32,par:vec4(a,self.width,self.height,1000.)}
     }
 }
