@@ -144,17 +144,20 @@ impl Conduit {
             let (a,b)=(w[0],w[1]);
             let side=flat(b-a).normalize_or(Vec3::X).cross(Vec3::Y);
             let centre=(a+b)*0.5+side*self.width*0.32;
-            let up=Vec3::Y*if open {0.09} else {0.006};
-            let h=if open {0.17} else {NO_BODY*0.67};
+            // Deep enough to be seen as a stream, and behind the mouth nearly
+            // as high as in it, so that one looks into the dark. No body fits.
+            let up=Vec3::Y*if open {0.07} else {0.04};
+            let h=if open {0.18} else {0.15};
             let w=self.width;
             let radius=|p| w*(0.93-0.52*strata::strata(p).r);
-            let mut p=Prim::bezier(a+up,centre+up,b+up,radius(a),radius(b),h/w)
-                // Macro relief belongs to the parent wall. Reapplying a whole
-                // bed displacement to the polished throat can seal it, or open
-                // it to body size. The rock still sets its section and strike.
-                .mat(if open {COBBLE} else {WORN}).carve().layer(L_DUG).blend(if open {0.05} else {0.008});
+            let (ra,rb)=(radius(a),radius(b));
+            // Washed gravel wherever the water runs, never the mud of the
+            // room (marks 1, and no flood mark); steep cuts show the rock of the country.
+            let mut p=Prim::bezier(a+up,centre+up,b+up,ra,rb,h*2.0/(ra+rb))
+                .mat(COBBLE).tag(1.0,0.01).carve().layer(L_DUG).blend(if open {0.14} else {0.008});
+            // Not flooded: the current keeps its own bed clean, or heaped
+            // stones would shut so low a mouth and hide the water.
             if open {
-                floods(&mut p,(self.rate*5.0).min(0.95),true);
                 let pos=if i==0 {b} else {a};
                 // Coarse lag on the shoulders, embedded in the scoured bed.
                 // Leave the centre clear even at the narrowest opening.
@@ -163,31 +166,36 @@ impl Conduit {
                 for hand in [-1.0,1.0] {
                     let mut inset=0.0;
                     while inset<a.distance(b).min(1.2) {
-                        let size=w*r.range(0.09,0.22);
-                        let at=pos+side*hand*w*r.range(0.74,0.94)
+                        let size=w*r.range(0.06,0.2);
+                        let at=pos+side*hand*w*r.range(0.6,1.5)
                             +along*inset*if i==0 {-1.0} else {1.0};
                         let half=vec3(size,size*r.range(0.44,0.78),size*r.range(1.0,1.6));
                         let q=yawq(facing(along)+r.range(-0.6,0.6));
-                        let stone=broken(r.u(),at-Vec3::Y*0.058,q,half,self.rock);
+                        let stone=broken(r.u(),at-Vec3::Y*0.095,q,half,self.rock);
                         plan.prims.push(stone.mat(COBBLE).layer(L_GROWN).blend(0.008));
-                        inset+=size*r.range(2.4,5.6);
+                        inset+=size*r.range(3.0,11.0);
                     }
                 }
-                // No mouth is a smooth arch: it is eaten out unevenly, and a
-                // thin bed beside it has gone further than the rest.
-                let at=|u:f32| a.lerp(b,u)+side*w*1.28*u*(1.0-u)*0.5;
-                for k in 0..4 {
-                    let u=k as f32/4.0+r.range(0.02,0.2);
-                    let c=at(u)+side*w*r.range(-0.55,0.55)+Vec3::Y*r.range(0.02,0.12);
-                    let mut bite=Prim::bezier(c-along*0.14,c,c+along*0.14,w*r.range(0.3,0.6),w*r.range(0.2,0.5),r.range(0.2,0.3))
-                        .mat(COBBLE).carve().layer(L_DUG).blend(0.025);
-                    floods(&mut bite,(self.rate*5.0).min(0.95),true);
-                    plan.prims.push(bite);
+                // The banks come down to the water: a wide shallow scour that
+                // the flood washed, with a gentle slope and no mud left on it.
+                let mid=(a+b)*0.5;
+                let q=yawq(facing(along));
+                let long=a.distance(b)*0.5;
+                let lift=Vec3::Y*0.055;
+                let bank=Prim::bezier(a+lift,centre+lift,b+lift,w*1.7,w*1.7,0.14/(w*1.7))
+                    .mat(COBBLE).tag(1.0,0.01).carve().layer(L_DUG).blend(0.14);
+                plan.prims.push(bank);
+                // Rock does not break round: it comes away bed by bed, each
+                // bed to a joint of its own.
+                for k in 0..5 {
+                    let lintel=k>=3;
+                    let hand=if k%2==0 {1.0} else {-1.0};
+                    let half=vec3(w*if lintel {r.range(0.2,0.4)} else {r.range(0.65,1.15)-0.12*k as f32},
+                        r.range(0.025,0.042),long*r.range(0.55,0.9));
+                    let y=if lintel {r.range(0.19,0.23)} else {0.01+0.068*k as f32};
+                    let c=mid+side*hand*w*r.range(0.2,0.55)+Vec3::Y*y;
+                    plan.prims.push(Prim::cuboid(c,q,half,0.012).mat(COBBLE).tag(1.0,0.01).carve().layer(L_DUG).blend(0.01));
                 }
-                let off=side*w*if r.chance(0.5) {0.55} else {-0.55}+Vec3::Y*r.range(0.13,0.19);
-                let slot=Prim::bezier(a+off,centre+off,b+off,w*r.range(0.7,1.0),w*r.range(0.7,1.0),0.07)
-                    .mat(WORN).carve().layer(L_DUG).blend(0.02);
-                plan.prims.push(slot);
                 plan.sounds.push(Sound {pos,kind:"stream",gain:(self.rate.sqrt()*1.8).min(0.85),seed:hash(&[pos.x.to_bits(),pos.z.to_bits()])});
             }
             plan.prims.push(p);
