@@ -5,13 +5,13 @@ use super::*;
 
 pub(in crate::scenes) fn sky(top: Vec3, r: f32, h: f32) -> Light {skylight(top, r, h)}
 
-pub(in crate::scenes) fn slab(s: u32, at: Vec3, q: Quat, half: Vec3) -> Prim {broken(s, at, q, half)}
+pub(in crate::scenes) fn slab(s: u32, at: Vec3, q: Quat, half: Vec3) -> Prim {broken(s, at, q, half, LIME)}
 
 fn shaft(seed: u32) -> Dress {
     // A square shaft in a single bed. Flat faces make it possible to move
     // the plant with its rooting plane, without bending individual fronds.
     let air = Prim::cuboid(vec3(0., 4., 0.), Q, vec3(1.65, 4., 1.65), 0.).mat(BLOCK).carve();
-    Dress { base: 0., dry: false, ice: false, cold: false, f: Field::new(vec![air]),
+    Dress { bank: false, family: LIME, base: 0., dry: false, ice: false, cold: false, f: Field::new(vec![air]),
     o: Plan::default(), r: Dice(std::cell::RefCell::new(Rng::new(&[seed]))),
     seed, keep: vec![], banks: vec![], others: vec![], rooms: vec![], jets: vec![],
     seen: HashMap::new(), skins: vec![], why: [0.; NC], many: HashMap::new() }

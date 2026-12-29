@@ -122,7 +122,25 @@ fn fallen(seed: u32, m: &Mouth, o: &mut Plan) -> Vec<(Jet, Option<Course>)> {
     let follow = |ar: &Around, base: &Jet, off: f32| -> Option<(Jet, Course, End)> { let way = |j: Jet| { let (c, e) = way_down(&ar.fl, &j, &|p| ar.level(p)); (e != End::Buried).then_some((j, c, e)) };
         if edge { /* back from the drop to where the bed still carries it; where that is level to the end, from its very end, where the ground is last seen under the water */ let last = (0..32).map(|k| k as f32 * 0.05 - 0.25).find(|b| { let q = m.p + side * off - m.dir * *b + Vec3::Y * 0.10; ar.fl.d(q) > 0.03 && ar.fl.cast(q, Vec3::NEG_Y, 0.32).is_some() }); return [0.7f32, 0.5, 0.3, 0.15, 0.0].into_iter().chain(last.into_iter().flat_map(|b| [b, b + 0.03, b + 0.08])).find_map(|b| { let o = m.p + side * off - m.dir * b + Vec3::Y * 0.10; if ar.fl.d(o) < 0.03 { return None; } let g = bedded_at(&ar.fl, o, 0.45)?; way(Jet { p: g, ..*base }).filter(|(_, c, e)| *e == End::Beyond || c.end.y < m.p.y - 0.35 && !c.legs.is_empty()) }); }
         if base.drops { return way(*base); }
-        /* on the bed as it is in the end; where a neighbour's digging closed the place, a little farther out */ let mut some = None; for b in [0.0f32, 0.08, 0.16, 0.26, 0.38, 0.50] { let o = base.p + base.dir * b + Vec3::Y * if b > 0.0 { 0.06 } else { 0.02 }; let Some(p) = bedded_at(&ar.fl, o, 0.6) else { continue }; let Some(w) = way(Jet { p, ..*base }) else { continue }; if w.2 != End::Rest || w.1.end.distance(w.0.p) > 0.6 { return Some(w); } some = some.or(Some(w)); } some };
+        /* on the bed as it is in the end; where a neighbour's digging closed the place, a little farther out */ let mut some = None; for b in [0.0f32, 0.08, 0.16, 0.26, 0.38, 0.50] { let o = base.p + base.dir * b + Vec3::Y * if b > 0.0 { 0.06 } else { 0.02 }; let Some(p) = bedded_at(&ar.fl, o, 0.6) else { continue }; let Some(w) = way(Jet { p, ..*base }) else { continue }; if w.2 != End::Rest || w.1.end.distance(w.0.p) > 0.6 { return Some(w); } some = some.or(Some(w)); }
+        // A flake can leave the lip higher or set it farther back in
+        // the cleft. Search across the actual aperture and re-seat the
+        // jet on rock. Keep the original discharge and direction.
+        if some.is_none() {
+            let across = base.dir.cross(Vec3::Y);
+            for along in [0.0,-0.10,0.12,0.30,0.52,0.72] {
+                for lateral in [0.0,0.7,-0.7] {
+                    for up in [base.w,2.0*base.w] {
+                        let o = base.p + base.dir*along + across*(lateral*base.w) + Vec3::Y*up;
+                        if ar.fl.d(o) < 0.012 { continue; }
+                        if let Some(p) = bedded_at(&ar.fl,o,0.6+up) {
+                            if let Some(w) = way(Jet { p, ..*base }) { return Some(w); }
+                        }
+                    }
+                }
+            }
+        }
+        some };
     let mut all: Vec<Option<(Jet, Option<Course>)>> = vec![None; strands.len()]; let mut todo: Vec<usize> = (0..strands.len()).collect(); let steps: [(f32, f32); 3] = if edge { [(1.6, 2.2), (9.0, 3.5), (30.0, 6.0)] } else { [(1.6, 2.2), (4.0, 3.5), (9.0, 5.0)] };
     for (s, (deep, r)) in steps.into_iter().enumerate() { if todo.is_empty() { break; } /* and never farther than a mouth may reach (mouths_at) */ let r = (r + near).min(REACH - 0.5 - near); let ar = Around::new(seed, vec3(mid.x - r, low - deep, mid.z - r), vec3(mid.x + r, top, mid.z + r)); let last = s + 1 == steps.len();
         todo.retain(|&k| { let (base, off) = &strands[k]; if !edge && ar.level(base.p).is_some() { all[k] = Some((*base, Some(Course { legs: vec![], hits: vec![], end: base.p, v: 0.0, w: base.w, wet: true }))); return false; } let got = follow(&ar, base, *off); if matches!(got, Some((.., End::Beyond))) && !last { return true; } all[k] = Some(match got { Some((j, c, _)) if !edge || c.end.y < m.p.y - 0.35 => (j, Some(finish_fall(&ar, j, c, m.does, o))), _ => (*base, None) }); false });

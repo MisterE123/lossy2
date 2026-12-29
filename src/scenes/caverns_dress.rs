@@ -61,7 +61,7 @@ fn laid(seed: u32, f: &Arc<Feat>) -> Arc<Vec<Prim>> {
 /// what broke off a wall of ice is ice: smooth lumps, no beds. There is no stone over a glacier's cave that could fall into it
 fn icy(p: &mut Prim) { if matches!(p.mat, BLOCK | RUBBLE) && p.op != Op::Paint as u32 {
     // A block with its foot in basal till is broken bedrock.
-    if p.mat == BLOCK && p.kind == 7 && p.lo.y < glacier_bed(p.pos) + 0.08 {
+    if p.mat == BLOCK && p.kind == 7 && p.par.y >= 0.0 && p.lo.y < glacier_bed(p.pos) + 0.08 {
         p.par.y = 2.0;
         return;
     }
@@ -82,28 +82,38 @@ fn thaw(fl: &Field, prims: &mut Vec<Prim>) {
 fn in_ice(seed: u32, w: &What) -> bool { let dug = |k: Prov, p: Vec3| k == Prov::Ice && Lands::near(seed, p, 60.0).at(p).a.rock() == Prov::Ice; match w { What::E(e) => e.prov == Prov::Ice, What::N(n, _) => n.prov == Prov::Ice, What::P(e) => dug(e.prov, e.pts[e.pts.len() / 2].p), What::C(c) => dug(c.h.prov, c.h.p), What::S(_) => false } }
 fn dressed(seed: u32, f: &Arc<Feat>) -> Arc<Plan> {
     static C: Kept<(u32, (u32, u32, u32)), Arc<Plan>> = OnceLock::new(); once(&C, (seed, f.id()), 1500, || {
-    if let What::N(n, _) = &f.what { if n.room == Room::Pocket { return Arc::default(); } } if matches!(f.what, What::S(_)) { return Arc::default(); }
+    if let What::N(n, _) = &f.what { if n.room == Room::Pocket { return Arc::default(); } } if matches!(f.what, What::S(_)) && f.events.is_empty() { return Arc::default(); }
     let a = Aabb { lo: f.lo, hi: f.hi }.grow(3.0); let mut all = Plan::default(); let mut keep = vec![]; for q in feats(seed, &a) { all.prims.extend(laid(seed, &q).iter().cloned()); let w = wets(seed, &q); all.prims.extend(w.plan.prims.iter().filter(|p| a.hits(p.lo, p.hi)).map(|p| roomy(*p))); keep.extend(w.keep.iter().copied()); } /* nothing stands on a path that was laid */ let (slabs, lamps) = built(&all.prims); keep.extend(slabs.iter().map(|p| (p.pos, 1.45))); keep.extend(lamps.iter().map(|p| (*p, 0.8))); all.prims.retain(|p| !matches!(p.mat, PIPE | ENAM | LENS | WOOD | ROPE)); all.finish(&a);
     let me = wets(seed, f); let mut d = Dress::new(seed, f, 31, Field::over(all.prims, a.lo, a.hi)); d.keep = keep; d.skins = me.skins.clone();
+    // Growth uses the whole contact solution, including the minor props.
+    // Aggregating them for drawing must not reroll a distant formation.
+    let mut contacts = vec![];
+    let fallen = rockfall(seed, f, &d.f, &d.keep, &mut contacts);
+    if matches!(f.what, What::S(_)) {
+        d.o.prims = fallen;
+        return Arc::new(d.o);
+    }
+    for p in contacts { d.f.push(p); }
     for h in &f.heaps { d.heap(*h); } for (c, s, n) in &me.banks { d.stones(*c, *s, *n); }
     match &f.what { What::E(e) => d.edge(e), What::N(n, ways) => d.node(n, ways), What::P(e) => d.piece(e), What::C(c) => d.chamber(c), What::S(_) => {} }
     for lamp in f.body.lights.iter().filter(|l| l.seed == Light::SKY) {
         d.motes(lamp, f.key);
     }
-    d.sure(); let mut o = d.o; if !slabs.is_empty() { o.sets.retain(|s| !on_path(&slabs, s.pos, 0.12) && !s.until.iter().any(|p| p.op == Op::Add as u32 && in_way(&slabs, &lamps, p) && in_way_up(&slabs, &lamps, p, if s.pos.y > p.pos.y { (p.hi.y - p.lo.y) * 0.33 } else { 0.0 }))); o.prims.retain(|p| p.op != Op::Add as u32 || matches!(p.mat, CONC | PIPE | ENAM | LENS | WOOD | ROPE) || !on_path(&slabs, p.pos, if matches!(p.kind, 0 | 1 | 3 | 7) { p.size.x.min(p.size.z) * 0.8 } else { 0.12 }) && !in_way(&slabs, &lamps, p)); } if in_ice(seed, &f.what) { thaw(&d.f, &mut o.prims); } o.prims.extend(me.plan.prims.iter().cloned()); o.waters.extend(me.plan.waters.iter().cloned()); if seed & GAME != 0 { /* each small pool gets the outline of its own basin */ let v = std::mem::take(&mut o.waters); for w in &v { /* whether the water of the map fills this hollow already is asked where both come together (plan): then the dressing of a big room need not wait for all water in it to be worked out */ basin(&d.f, w, &mut o); } } o.sounds.extend(me.plan.sounds.iter().cloned());
+    d.sure();
+    let mut o = d.o; if !slabs.is_empty() { o.sets.retain(|s| !on_path(&slabs, s.pos, 0.12) && !s.until.iter().any(|p| p.op == Op::Add as u32 && in_way(&slabs, &lamps, p) && in_way_up(&slabs, &lamps, p, if s.pos.y > p.pos.y { (p.hi.y - p.lo.y) * 0.33 } else { 0.0 }))); o.prims.retain(|p| p.op != Op::Add as u32 || matches!(p.mat, CONC | PIPE | ENAM | LENS | WOOD | ROPE) || !on_path(&slabs, p.pos, if matches!(p.kind, 0 | 1 | 3 | 7) { p.size.x.min(p.size.z) * 0.8 } else { 0.12 }) && !in_way(&slabs, &lamps, p)); } if in_ice(seed, &f.what) { thaw(&d.f, &mut o.prims); } o.prims.extend(fallen); o.prims.extend(me.plan.prims.iter().cloned()); o.waters.extend(me.plan.waters.iter().cloned()); if seed & GAME != 0 { /* each small pool gets the outline of its own basin */ let v = std::mem::take(&mut o.waters); for w in &v { /* whether the water of the map fills this hollow already is asked where both come together (plan): then the dressing of a big room need not wait for all water in it to be worked out */ basin(&d.f, w, &mut o); } } o.sounds.extend(me.plan.sounds.iter().cloned());
     Arc::new(o) })
 }
 fn count(seen: &mut HashMap<[i32; 3], u32>, p: &Prim) { let (a, b) = (((p.lo - 1.5) * 0.5).floor(), ((p.hi + 1.5) * 0.5).floor()); for x in a.x as i32..=b.x as i32 { for y in a.y as i32..=b.y as i32 { for z in a.z as i32..=b.z as i32 { *seen.entry([x, y, z]).or_default() += 1; } } } }
 /// the same dice, usable while something else is being put down
 struct Dice(std::cell::RefCell<Rng>);
 impl Dice { fn u(&self) -> u32 { self.0.borrow_mut().u() } fn f(&self) -> f32 { self.0.borrow_mut().f() } fn range(&self, a: f32, b: f32) -> f32 { self.0.borrow_mut().range(a, b) } fn int(&self, a: i32, b: i32) -> i32 { self.0.borrow_mut().int(a, b) } fn chance(&self, p: f32) -> bool { self.0.borrow_mut().chance(p) } fn about(&self, m: f32, s: f32) -> f32 { self.0.borrow_mut().about(m, s) } fn dir2(&self) -> Vec3 { self.0.borrow_mut().dir2() } fn dir(&self) -> Vec3 { self.0.borrow_mut().dir() } }
-struct Dress { base: f32, dry: bool, ice: bool, f: Field, o: Plan, r: Dice, seed: u32, keep: Vec<(Vec3, f32)>, banks: Vec<(Vec3, f32, i32)>, others: Vec<(Vec3, f32, bool)>, rooms: Vec<(Vec3, f32, f32, u32, bool)>, jets: Vec<Jet>, seen: HashMap<[i32; 3], u32>, skins: Vec<(Vec3, f32)>, /// the causes here (caverns_grow.rs), and how many grown bodies each 2 m of space holds
+struct Dress { bank: bool, family: u32, base: f32, dry: bool, ice: bool, f: Field, o: Plan, r: Dice, seed: u32, keep: Vec<(Vec3, f32)>, banks: Vec<(Vec3, f32, i32)>, others: Vec<(Vec3, f32, bool)>, rooms: Vec<(Vec3, f32, f32, u32, bool)>, jets: Vec<Jet>, seen: HashMap<[i32; 3], u32>, skins: Vec<(Vec3, f32)>, /// the causes here (caverns_grow.rs), and how many grown bodies each 2 m of space holds
     /// a cave in rock so cold that what drips freezes
     cold: bool,
     why: [f32; NC], many: HashMap<[i32; 3], u32> }
 const Q: Quat = Quat::IDENTITY;
 impl Dress {
-    fn new(seed: u32, f: &Arc<Feat>, dice: u32, fl: Field) -> Dress { let k = match &f.what { What::E(e) => e.prov, What::N(n, _) => n.prov, What::P(e) => e.prov, What::C(c) => c.h.prov, What::S(_) => Prov::Sea }; let mut d = Dress { base: match k { Prov::Marble => 2.0, Prov::Gypsum => 4.0, _ => 0.0 }, dry: matches!(k, Prov::Gypsum | Prov::Hypogene), ice: in_ice(seed, &f.what), cold: k == Prov::Ice && !in_ice(seed, &f.what), f: fl, o: Plan::default(), r: Dice(std::cell::RefCell::new(Rng::new(&[seed, f.key, dice]))), seed, keep: vec![], banks: vec![], others: vec![], rooms: vec![], jets: vec![], seen: HashMap::new(), skins: vec![], why: [0.0; NC], many: HashMap::new() };
+    fn new(seed: u32, f: &Arc<Feat>, dice: u32, fl: Field) -> Dress { let k = match &f.what { What::E(e) => e.prov, What::N(n, _) => n.prov, What::P(e) => e.prov, What::C(c) => c.h.prov, What::S(_) => Prov::Sea }; let mut d = Dress { bank: f.events.is_empty() && matches!(&f.what, What::P(e) if !matches!(e.prov, Prov::Ice | Prov::Lava)), family: rockmat(k), base: match k { Prov::Marble => 2.0, Prov::Gypsum => 4.0, _ => 0.0 }, dry: matches!(k, Prov::Gypsum | Prov::Hypogene), ice: in_ice(seed, &f.what), cold: k == Prov::Ice && !in_ice(seed, &f.what), f: fl, o: Plan::default(), r: Dice(std::cell::RefCell::new(Rng::new(&[seed, f.key, dice]))), seed, keep: vec![], banks: vec![], others: vec![], rooms: vec![], jets: vec![], seen: HashMap::new(), skins: vec![], why: [0.0; NC], many: HashMap::new() };
         for q in feats(seed, &Aabb { lo: f.lo, hi: f.hi }) { match &q.what { What::E(e) => d.others.extend((0..=40).map(|i| { let (p, w) = e.at(i as f32 / 40.0); (p, w, q.key == f.key) })), What::N(n, _) => d.rooms.push((n.p, n.r * 1.2, n.h, q.key, q.key == f.key)), What::P(e) => d.others.extend(e.pts.iter().map(|p| (p.p + Vec3::Y * p.pile, p.w, q.key == f.key))), What::C(c) => d.rooms.push((c.h.p, c.h.r * 0.9, c.h.h.min(9.0), q.key, q.key == f.key)), What::S(_) => {} } } d }
     fn add(&mut self, mut p: Prim) { if self.ice && matches!(p.mat, DRIP | CURTAIN | FLOW | SKIN) { if p.mat == SKIN { return; } p.mat = ICE; p = p.tag(1.0, 0.0); } if self.base == 2.0 && matches!(p.mat, DRIP | CURTAIN | FLOW) { p.par.w = self.milk(); } /* what flowed down a wall wears the same stone as the sheets round it */ if self.base != 2.0 && self.seed & GAME != 0 && p.mat == FLOW && p.op == Op::Add as u32 && p.layer == L_GROWN && p.size.max_element() > 0.24 && p.par.y < 10.0 { p.layer = L_DUG; p.par.y = crate::covers::tag("Flowstone sheet", 0.99); } count(&mut self.seen, &p); self.o.prims.push(p); }
     fn both(&mut self, mut p: Prim) { if self.ice && matches!(p.mat, DRIP | CURTAIN | FLOW) { p.mat = ICE; p = p.tag(1.0, 0.0); } if self.ice && p.mat == COBBLE { till(&mut p); } /* a hollow melted into the floor has the skin of that floor */ if p.mat == ICE && p.op == Op::Carve as u32 && p.par.y < 0.5 { p.par.y = crate::covers::tag("Floor ice", 0.99); } self.o.prims.push(p); self.f.push(roomy(p)); }
