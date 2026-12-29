@@ -11,20 +11,7 @@ impl Hearing {
         if self.turn % 9 == 0 { /* one that is not there yet, a picture */ let i0 = (a0 / TAU * many).round() as i32; /* only what can be heard from here may stand first in the row: else one that is too far off keeps all others waiting */ let want = (-3..=3).map(|k| (i0 + k).rem_euclid(many as i32)).filter(|n| at(*n).0.0.distance(eye) < NEAR).chain([-1, -2, -3]).find(|n| !self.bays.iter().any(|b| b.n == *n)); if let Some(n) = want {
             let ((at, d), mut r) = if n < 0 { ((Vec3::ZERO, Vec3::X), Rng::new(&[n as u32, 71])) } else { at(n) }; { let sand = n >= 0 && w.floor(at - d * 1.5 + Vec3::Y * 2.2, 6.0).is_some_and(|y| y > q.level - 0.9); let kind = match n { -1 | -2 => Live::Sea, -3 => Live::Lap, _ if sand => Live::Wash, _ => Live::Legs }; let way = Way { pos: eye - Vec3::Y * 3.0, gain: 0.0, cut: 900.0, size: width(kind) }; let slot = self.going(live(kind, &mut r), &way, 0.0, eye); if slot.is_some() { self.bays.push(Bay { n, at: at - d * 0.6 + Vec3::Y * 0.3, sand, slot, via: None, way, loud: 0.0 }); } } } }
         let mut all = std::mem::take(&mut self.bays); for (k, b) in all.iter_mut().enumerate() { let Some(s) = b.slot else { continue }; if b.n >= 0 && b.at.distance(eye) > NEAR + 8.0 { self.end(s, 1.0); b.slot = None; continue; }
-            if b.n >= 0 { /* the waves are heard where they are seen (plan.rs, swell) */ // The centre of a raised beach can be dry. Listen where the
-                // incoming set reaches the bank, on its wet side.
-                let mut p = b.at;
-                if b.sand {
-                    let out = vec3(p.x-c.x,0.,p.z-c.z).normalize_or_zero();
-                    if let Some(chart)=&w.plan.waves {
-                        for _ in 0..8 {
-                            if chart.crest(vec2(p.x,p.z))>0.45 { break; }
-                            p -= out*1.5;
-                        }
-                    }
-                }
-                let h = w.plan.swell(p, time).unwrap_or(0.0) / q.amp().max(0.05);
-                let hit = smooth(0.04, if b.sand { 0.52 } else { 0.9 }, h);
+            if b.n >= 0 { /* the waves are heard where they are seen (plan.rs, swell) */ let h = w.plan.swell(b.at, time, None).unwrap_or(0.0) / q.amp().max(0.05); let hit = if b.sand { let t = (1.627 + time / 7.3 + 0.55 * gn(vec3(b.at.x * 0.05, b.at.z * 0.05, 3.0)) + 0.14 * gn(vec3(b.at.x * 0.19, b.at.z * 0.19, 5.0))).rem_euclid(1.0); smooth(0.0, 0.10, t) * (1.0 - smooth(0.12, 0.34, t)) + 0.55 * smooth(0.26, 0.5, t) * (1.0 - smooth(0.6, 0.97, t)) } else { smooth(0.1, 1.1, h) };
                 b.loud += (hit - b.loud) * (1.0 - (-dt / if hit > b.loud { 0.12 } else { 0.55 }).exp()); let l = b.loud; self.ring.put(Msg::Hands(s, if b.sand { [0.10 + 1.0 * l, 0.75 + 0.35 * l, 0.6 + 0.6 * l, 0.25 + l] } else { [0.16 + 0.75 * l, 0.6 + 0.5 * l, 0.35 + 0.8 * l, 0.25 + 0.9 * l] })); }
             if (self.turn + k * 5) % 20 == 0 { let (pos, gain, cut) = match b.n { -1 | -2 => { /* the whole of it: out on the water it is on every side, inland it comes in by the mouths of the caves */ let a = a0 + if b.n == -1 { 0.7 } else { -0.7 }; let (p, d) = edge(a); (p - d * 14.0 + Vec3::Y * 2.0, 0.55, 1500.0) } -3 => { /* at the walls close by, in the caves */ let wet = w.plan.wet_at(vec3(eye.x, q.level - 0.1, eye.z), 0.6).is_some_and(|v| v.0.flow > 1.0); (vec3(eye.x + 2.5 * (self.now * 0.05).sin(), q.level, eye.z + 2.5 * (self.now * 0.05).cos()), if wet { smooth(-3.0, 4.0, off) * (0.35 + 1.1 * crate::plan::Water::calmed(off)) } else { 0.0 }, 5000.0) } _ => (b.at, 0.55, 14000.0) };
                 let size = b.way.size; b.way = if b.n == -3 { Way { pos, gain, cut, size } } else { let v = self.way(w, eye, pos, &mut b.via); Way { gain: v.gain * gain, cut: v.cut.min(cut), size, ..v } }; let at = self.place(&b.way, eye, 1.0); self.ring.put(Msg::Move(s, at)); } }
