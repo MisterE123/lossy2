@@ -1,4 +1,4 @@
-mod art; mod books; mod air;
+mod waves; mod art; mod books; mod air;
 mod far;
 mod far_card;
 mod far_trial;

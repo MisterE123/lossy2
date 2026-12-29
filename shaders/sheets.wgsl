@@ -58,7 +58,7 @@ fn joined(a: Parcel,b: Parcel) -> bool {
   let speed = max(length(l.v),0.25);
   let flow = (a.p+b.p-c.p-d.p)*0.5;
   // Keep one continuous texture coordinate across the clock wrap.
-  let birth = select(p.born,32768u,p.born==0u && r==row && c.born>a.born);
+  let birth = select(birthOf(p),32768u,birthOf(p)==0u && r==row && birthOf(c)>birthOf(a));
   let w = f32(birth)*speed/60.0;
   o.tu = du/l.ds;
   o.tw = normalize(-p.v+vec3f(1e-5))*max(length(flow)*60.0/(speed*f32(l.stride)),0.1);
@@ -170,7 +170,7 @@ struct D {
     if ((l.links&1u)!=0u && joined(p,ps[id-ROWS]) && distance(p.p,ps[id-ROWS].p)<=4.5*l.ds) {return o;}
     if ((l.links&2u)!=0u && joined(p,ps[id+ROWS]) && distance(p.p,ps[id+ROWS].p)<=4.5*l.ds) {return o;}
   }
-  let r = h33(vec3f(l.u*120.0,f32(p.born),f32(l.seed&4095u)));
+  let r = h33(vec3f(l.u*120.0,f32(birthOf(p)),f32(l.seed&4095u)));
   let e = p.p-vw.eye.xyz;
   let t = max(length(e),0.001);
   let v = p.v - e*dot(p.v,e)/(t*t);
@@ -201,7 +201,7 @@ struct D {
     o.k = vec4f(radius,L-R,0.0,L);
     o.gas = 0.15*sat(p.hurt);
   } else {
-    let lump = gn(vec3f(l.u*4.6,f32(p.born)*0.165,41.2));
+    let lump = gn(vec3f(l.u*4.6,f32(birthOf(p))*0.165,41.2));
     let tau = volume*1.5/(size*3.14159*R*L)*exp(2.8*lump-0.48);
     o.k = vec4f(size,halfBlur,tau,L);
     // Even a slow runnel has water-air interfaces once it parts.

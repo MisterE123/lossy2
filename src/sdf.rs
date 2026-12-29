@@ -366,7 +366,7 @@ fn board_d(p: &Prim, l: Vec3) -> f32 { let s = p.size; let ss = |a: f32, b: f32,
 // One 4 x 4 patch of the deposit. Both skins are stored in centimetres
 // (3 cm steps) so the bottom can follow a sloping ledge without sealing
 // the passage underneath. See talusD in prim.wgsl.
-fn talus(p: &Prim, w: Vec3) -> f32 {
+fn talus_layers(p: &Prim, w: Vec3) -> (f32,f32,f32) {
     let v = w-p.pos;
     let rim = v.x.abs().max(v.z.abs())-p.size.x;
     let a = (v*(1.5/p.size.x)+1.5).clamp(Vec3::ZERO,Vec3::splat(2.99999));
@@ -383,7 +383,10 @@ fn talus(p: &Prim, w: Vec3) -> f32 {
     };
     let top = v.y-skin(p.rot);
     let bottom = skin(p.par)-v.y;
-    if top > 0.20 || rim > 0.04 || bottom > 0.0 { return rim.max(0.68*top.max(bottom)); }
+    (rim,top,bottom)
+}
+
+fn talus_rise(w:Vec3)->f32 {
     let chip = |x:f32,z:f32| {
         let x = x + (z.floor()*0.618).rem_euclid(1.0);
         let h = hash3(x.floor() as i32 as u32,z.floor() as i32 as u32);
@@ -395,8 +398,18 @@ fn talus(p: &Prim, w: Vec3) -> f32 {
             .min(0.32+0.12*h.y-v.abs()).min(0.44+0.17*h.x-u.abs()-v.abs()*0.69);
         (edge*1.1).min(0.045+0.20*h.x+(h.z-0.5)*u+0.09*v).max(0.0)
     };
-    let rise = 0.39*chip(2.33*w.x+0.61*w.z,2.89*w.z-0.38*w.x)
-        + 0.165*chip(4.51*w.x-3.57*w.z,4.31*w.z+3.25*w.x);
+    0.39*chip(2.33*w.x+0.61*w.z,2.89*w.z-0.38*w.x)
+        + 0.165*chip(4.51*w.x-3.57*w.z,4.31*w.z+3.25*w.x)
+}
+
+pub(crate) fn talus_top(p:&Prim, w:Vec3)->f32 {
+    w.y-talus_layers(p,w).1+talus_rise(w).min(0.20)
+}
+
+fn talus(p:&Prim,w:Vec3)->f32 {
+    let (rim,top,bottom)=talus_layers(p,w);
+    if top > 0.20 || rim > 0.04 || bottom > 0.0 { return rim.max(0.68*top.max(bottom)); }
+    let rise=talus_rise(w);
     rim.max(0.68*(top-rise).max(bottom))
 }
 

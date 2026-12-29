@@ -1,5 +1,30 @@
 # What is new
 
+## BG
+
+Bigger seas, and falls that move their pools.
+
+- **Much bigger swell.** A few centimetres on a calm day, about 1.3 m on an ordinary one, more than 3 m in a storm.
+- **No more painted light on the sea floor.** The bright net on the sand is daylight bent by the very waves above it, and it changes with the depth.
+- **Falling water reaches its pool.** At some falls more than half of it ended on a ledge that nobody saw. Now all of it lands, and its push makes waves that run out through the pool and come back from the walls.
+- Steep brooks have broken white water with stones showing through, calm ones have running ripples again. Blocky water on slopes is less, not gone.
+
+Known: surf, spray and foam at the rocks are still painted by formula, and that is next but one. Fog over the sea still makes curtains and white strips in sea caves (in work). The sea costs about 2 ms more of each picture. A straight edge can remain in water on slopes, and white water of several jets runs together.
+
+## BF
+
+Rock that fell, one level for the sea, and curtains.
+
+- **Fallen rock has fallen.** A roof breaks along its own beds and cracks, and the pieces come down, turn over and lie on each other. Thin beds give plates, massive limestone gives big blocks, lava gives cinders. The heap has the volume of the gap above it.
+- **One sea level for the whole world.** Near a coast the ground water comes down to it, so no cave lies dry below the sea beside it, and no limestone spring comes out of a sea cliff. Places near the sea have moved.
+- **Curtains.** Thin sheets of calcite hang where water runs down a slanted roof, with bands of iron and light coming through.
+- **Living ground under openings.** Washed earth, crumbs, roots, moss and ferns are bodies grown by rule, not a painted floor. This is a first round, and it is not photoreal yet.
+- **The water simulation runs in every level**, not in the caves and the sewers alone.
+- No more square holes in pools, and no pieces of rock left hanging over the sea.
+- Falls and springs are brighter in the light of the torch. In The Complex some squeezes are hacked through the rock by hand.
+
+Known: foam at the sea is still painted on rock and water by formula. Falling water hardly moves the pool below it. Shallow water can show square patches. In sea caves white strips can lie along the walls. The Complex is an early draft and will be built again, with a desert above it. Versions now come out quickly and with few checks: please report what is broken.
+
 ## BE
 
 Falling water, The Complex, and a Museum.
