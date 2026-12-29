@@ -76,6 +76,10 @@ pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
         src.push('\n');
         src.push_str(&shader("sea_net.wgsl"));
     }
+    if name == "shade" && own.contains("const ACRYLIC_") {
+        src = src.replace("//ACRYLIC ", "");
+        src.push_str(&shader("acrylic.wgsl"));
+    }
     if bodies && name == "shade" && own.contains("fn iceDeep(") {
         src = src.replace("//GLACIER ", "");
         src.push('\n');

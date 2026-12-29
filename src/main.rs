@@ -1,4 +1,8 @@
-mod waves; mod art; mod books; mod air;
+mod waves; mod art; mod books; mod air; mod seen;
+mod far;
+mod far_stream;
+mod far_trial;
+mod far_walk;
 mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
@@ -7,7 +11,20 @@ fn main() {
     let seed = get("seed").map_or(7, |v| {
         if cmd=="play" { return menu::title::number(&v); }
         v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })
-    }); if cmd == "stroll" {
+    });
+    if matches!(cmd.as_str(),"play"|"far"|"splat"|"shot") {
+        let level=get("scene").unwrap_or_else(||if cmd=="far" {"desert".into()} else {String::new()});
+        if let Some(d)=scenes::landscape(&level,seed) {
+            if cmd=="play" { return far_walk::play(d,get("pos")); }
+            if a.iter().any(|s|s=="--survey") {
+                use far::Surface;
+                for (name,p) in d.sites() { println!("{name} {},{:.4},{} 0 -0.16",p.x,d.floor(p)+1.65,p.y); }
+                return;
+            }
+            return far_trial::command(d,get);
+        }
+    }
+    if cmd == "stroll" {
         if let Err(e) = scenes::stroll::command(seed, get) {
             eprintln!("stroll: {e}");
             std::process::exit(2);
