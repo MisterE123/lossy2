@@ -62,6 +62,9 @@ fn pageHead(c: vec2i) -> i32 {
 }
 // The contact being queried supplies the height. An explicit sheet
 // number takes precedence for the sight line, even under another pool.
+// Light travels down to the first exposed surface below its source.
+// A second storey above the lamp cannot receive this ray.
+const BELOW_LIGHT = -2;
 fn waterPage(c: vec2i, y: f32, sheet: i32) -> i32 {
   var best = -1;
   var distanceToWater = 1e9;
@@ -70,9 +73,14 @@ fn waterPage(c: vec2i, y: f32, sheet: i32) -> i32 {
     if (sheet>=0) {
       if (pageWord(slot,0u).z==sheet) {return slot;}
     } else {
-      let b = wbd[256u*u32(slot)+pageLocal(c)];
-      if (b.w>0.5) {
-        let gap = max(0.0,max(b.x-y,y-b.y))+0.002*abs(b.y-y);
+      let at=256u*u32(slot)+pageLocal(c);
+      let b=wbd[at];
+      if (b.w>0.5 && (sheet!=BELOW_LIGHT ||
+          (b.y<y-0.05 && b.x<b.y && wsa[at+DRIFT].z<0.5))) {
+        // The dry continuation of an upper course must not steal
+        // light or a landing from the exposed water underneath.
+        let dry=select(0.0,16.0,b.w<0.9 || b.x>=b.y);
+        let gap = dry+max(0.0,max(b.x-y,y-b.y))+0.002*abs(b.y-y);
         if (gap<distanceToWater) {best=slot; distanceToWater=gap;}
       }
     }
@@ -116,6 +124,10 @@ fn wvBed(c: vec2i) -> vec4f {
   if (!wvIn(c)) {return vec4f(0);}
   return wvInside(c);
 }
+fn litBed(c:vec2i) -> vec4f {
+  waterQuery(c,wu.torch.y,BELOW_LIGHT);
+  return wvBed(c);
+}
 fn bedNear(c:vec2i,y:f32) -> vec4f {
   waterQuery(c,y,-1);
   return wvBed(c);
@@ -136,12 +148,29 @@ fn shortWord(x: vec4f) -> vec2f {
 fn waveAt(q: vec2f) -> Wave {return waveOn(q,wu.eye.y,-1);}
 fn waveOn(q: vec2f,y:f32,sheet:i32) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { return o; } let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return o; } let f = p - vec2f(c);
   waterQuery(c,y,sheet);
-  let mid = wvInside(c); if (mid.w < 0.5) { return o; } let m = wsa[wvAt(c)];
+  let mid = wvInside(c); if (mid.w < 0.5) { return o; }
+  let centre=wvAt(c);
+  let inside=wu.org.w==2 && all((c&vec2i(15))<vec2i(15)) && all((c&vec2i(15))>vec2i(0));
+  let m = wsa[centre];
   let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); let dx = vec3f(f.x - 0.5, -2.0 * f.x, f.x + 0.5); let dz = vec3f(f.y - 0.5, -2.0 * f.y, f.y + 0.5);
-  o.ok = true; for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvInside(k); var s = m; var r = mid.y; var d = mid.x; if (b.w > 0.5 && abs(b.y - mid.y) < 0.3) { s = wsa[wvAt(k)]; r = b.y; d = b.x; } let w = wx[i + 1] * wz[j + 1]; if (wu.rain.x>0.0 && b.w>0.5 && abs(b.y-mid.y)<0.3) {
-      let mix_ = wsa[wvAt(k)+MIX];
-      o.moment += w*mix_.x;
-      o.short += w*bands(mix_.zw);
+  o.ok=true;
+  for (var j=-1;j<=1;j++) {for (var i=-1;i<=1;i++) {
+    let k=c+vec2i(i,j);
+    var at=u32(i32(centre)+j*16+i);
+    if (!inside) {at=wvAt(k);}
+    var b=wbd[at];
+    if (at==SILT || (wu.org.w!=2 && b.z!=rockKey(k))) {b=vec4f(0);}
+    var s=m;
+    var r=mid.y;
+    var d=mid.x;
+    let w=wx[i+1]*wz[j+1];
+    if (b.w>0.5 && abs(b.y-mid.y)<0.3) {
+      s=wsa[at]; r=b.y; d=b.x;
+      if (wu.rain.x>0.0) {
+        let mix_=wsa[at+MIX];
+        o.moment+=w*mix_.x;
+        o.short+=w*bands(mix_.zw);
+      }
     }
     o.e += w * s.x; o.rest += w * r; o.v += w * s.yz; var lift = 0.0;
     if (s.w != 0.0) {

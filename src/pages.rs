@@ -37,6 +37,7 @@ pub(super) struct Pages {
     slots: HashMap<(IVec2, [u32; 6]), (usize, i32)>,
     serial: i32,
     pub count: u32,
+    pub running: bool,
     last: Option<(IVec2, Vec<[u32; 6]>, usize, i32, Vec<bool>)>,
 }
 
@@ -47,23 +48,31 @@ fn identity(w: &Water) -> [u32; 6] {
      w.hi.x.to_bits(), w.hi.z.to_bits(), 0]
 }
 
-// Survey the course, including one bank sample beyond the tile. Only
-// existence matters here. The solid field supplies every bed height.
-fn reaches(w: &Water, marks: &[u32], lo: Vec2) -> bool {
+// Survey the course, including one bank sample beyond the tile. Check
+// both presence and supply. The solid field supplies every bed height.
+fn activity(w: &Water, marks: &[u32], lo: Vec2) -> Option<bool> {
     let hi = lo + SPAN;
-    if w.lo.x >= hi.x || w.lo.z >= hi.y || w.hi.x <= lo.x || w.hi.z <= lo.y { return false; }
-    if w.round() { return w.off(marks, lo.x+SPAN*0.5, lo.y+SPAN*0.5) < 13.0; }
-    if !w.celled() { return true; }
+    if w.lo.x >= hi.x || w.lo.z >= hi.y || w.hi.x <= lo.x || w.hi.z <= lo.y { return None; }
+    if w.round() { return (w.off(marks, lo.x+SPAN*0.5, lo.y+SPAN*0.5) < 13.0).then_some(false); }
+    if !w.celled() { return Some(false); }
     let size = ivec2(w.mask[1] as i32, w.mask[2] as i32);
     let corner = vec2(w.lo.x,w.lo.z);
     let a = (((lo-corner)*4.0).floor().as_ivec2()-1).max(IVec2::ZERO);
     let b = (((hi-corner)*4.0).ceil().as_ivec2()+1).min(size);
-    if a.x>=b.x || a.y>=b.y {return false;}
+    if a.x>=b.x || a.y>=b.y {return None;}
+    // Zero surface fall does not imply zero current. The second
+    // plane stores two signed 12-bit velocity components.
+    let stride = (size.x*size.y) as usize;
+    let mut wet = None;
     for j in a.y..b.y {
-        let k = w.mask[0] as usize - 1 + (j*size.x) as usize;
-        if marks[k+a.x as usize..k+b.x as usize].iter().any(|c| c & (1<<25) != 0) {return true;}
+        let row = w.mask[0] as usize - 1 + (j*size.x) as usize;
+        for k in row+a.x as usize..row+b.x as usize {
+            if marks[k] & (1<<25) == 0 {continue;}
+            if w.mask[3]&4095!=0 || marks.get(k+stride).is_some_and(|v| v&0xffffff!=0) {return Some(true);}
+            wet = Some(false);
+        }
     }
-    false
+    wet
 }
 
 // Priority under pressure. At this one resolution keep a baseline
@@ -96,21 +105,22 @@ impl Pages {
             for bucket in 0..CAP {
                 let tile = org/SIDE + ivec2(bucket as i32%WIDTH, bucket as i32/WIDTH);
                 let lo = tile.as_vec2()*SPAN;
-                if !reaches(w,&plan.marks,lo) {continue;}
+                let Some(moving) = activity(w,&plan.marks,lo) else {continue};
                 let p = lo+0.5*SPAN;
                 let delta = vec3(p.x, w.top(&plan.marks,p.x,p.y), p.y) - eye;
-                let score = demand(delta,forward,w.mask[3]&4095!=0);
-                wanted.push((score,bucket,tile,i));
+                let score = demand(delta,forward,moving);
+                wanted.push((score,bucket,tile,i,moving));
             }
         }
         if wanted.len()>CAP {
             wanted.sort_by(|a,b| b.0.total_cmp(&a.0));
             wanted.truncate(CAP);
         }
+        self.running = wanted.iter().any(|p| p.4);
         let mut pages = vec![EMPTY; CAP];
         let mut slots = HashMap::with_capacity(wanted.len());
         let mut used = [false; CAP];
-        for &(_,_,tile,i) in &wanted {
+        for &(_,_,tile,i,_) in &wanted {
             let key = (tile,stamp.1[i]);
             if let Some(&old) = self.slots.get(&key) {
                 used[old.0] = true;
@@ -119,7 +129,7 @@ impl Pages {
         }
         let mut free = (0..CAP).filter(|&i| !used[i]);
         let mut by_water = HashMap::with_capacity(wanted.len());
-        for (j,&(_,bucket,tile,i)) in wanted.iter().enumerate() {
+        for (j,&(_,bucket,tile,i,_)) in wanted.iter().enumerate() {
             let (s,generation) = *slots.entry((tile,stamp.1[i])).or_insert_with(|| {
                 self.serial = self.serial % 16_777_215 + 1;
                 (free.next().unwrap(), self.serial)

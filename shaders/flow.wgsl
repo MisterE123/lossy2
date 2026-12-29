@@ -86,7 +86,15 @@ fn flowSteady(go: vec2f, h: f32) -> vec2f { let c = 9.8 * 0.0016 / pow(max(h, FI
   var a = wsa[k]; var m = wsa[k + SILT]; let other = !known || r.y < 0.5 || old.w < 0.5 || abs(bed - old.x) > 0.3 || abs(r.x - old.y) > 0.3;
   let o = flowLand(r.x, bed, r.y); var full = select(0.0, max(r.x + o - bed, 0.0), r.y > 0.5); if (on.z > 0.5) { full = min(full, room); }
   if (other) { a = vec4f(o, select(vec2f(0.0), flowSteady(on.xy, full), full > FILM && on.z < 0.5), 0.0); m = vec4f(0.0, 0.0, full, kind + 0.99); } else if (on.z > 0.5 || !same) { /* under rock it is always full, up to the roof */ a.x = o; m = vec4f(m.xy, full, kind + fract(m.w)); } else { /* the surface stays where it is, though the ground was found some millimetres higher or lower */ a.x -= r.x - old.y; if (m.z > FILM) { m.z = max(m.z + old.x - bed, 0.0); } m.w = kind + fract(m.w); }
-  wsa[k] = a; wsa[k + SILT] = m; if (other || !same) { wsa[k + PRESS] = vec4f(0.0); wsa[k+MIX]=vec4f(0); wsb[k + HALF_PRESS] = vec4f(0.0); } if (other) { wsa[k + PASSED] = vec4f(0.0); } wbd[k] = vec4f(bed, r.x, wvKey(c), r.y); }
+  wsa[k] = a; wsa[k + SILT] = m; if (other || !same) {
+    wsa[k + PRESS] = vec4f(0.0);
+    wsa[k+MIX]=vec4f(0);
+    // The active halo reads its sleeping neighbours at the half step.
+    wsb[k]=a;
+    wsb[k+SILT]=m;
+    wsb[k + HALF_PRESS] = vec4f(0.0);
+    if (wu.org.w==2) {wsb[k+HALF_MIX]=vec4f(0);}
+  } if (other) { wsa[k + PASSED] = vec4f(0.0); } wbd[k] = vec4f(bed, r.x, wvKey(c), r.y); }
 // one cell: height of its surface, its ground, its rest, is there water of any kind, how far under its rest it is dry, how the water goes at its two far faces
 struct Pot { s: f32, b: f32, r: f32, ok: bool, dry: f32, v: vec2f }
 fn potOf(b: vec4f, a: vec4f) -> Pot { if (b.w < 0.5) { return Pot(0.0, 0.0, 0.0, false, 0.0, vec2f(0.0)); } return Pot(b.y + a.x, b.x, b.y, true, flowLand(b.y, b.x, b.w), a.yz); }
@@ -130,7 +138,17 @@ const PASSED = 196608u;
 // What goes through the middle of a cell leaves the one face and comes to the other: both have to count the same. Where the ground steps up or down only the water over the higher side can go through, and only that part of what moves along the step in the deeper cell counts. x: how deep it is, the mean of both sides, y, z: which part of each of the two columns
 fn sill(a: Pot, ha: f32, b: Pot, hb: f32) -> vec3f { let l = max(a.b, b.b); let x = max(a.b + ha - l, 0.0); let y = max(b.b + hb - l, 0.0); return vec3f(0.5 * (x + y), x / max(ha, FILM), y / max(hb, FILM)); }
 // the speed v of a face with m of water, after so much came in from its four sides (what went out is less than nothing), at these speeds
-fn handed(v: f32, m: f32, q: vec4f, w: vec4f) -> f32 { let i = max(q, vec4f(0.0)); return v + dot(i, w - v) / max(max(m, i.x + i.y + i.z + i.w), 1e-6); }
+// Inelastic mixing at a face loses exactly half the incoming
+// velocity variance. Accumulate both components once per dual cell.
+var<private> shearWork: f32;
+fn handed(v: f32, m: f32, q: vec4f, w: vec4f) -> f32 {
+  let incoming=max(q,vec4f(0));
+  let mass=max(max(m,dot(incoming,vec4f(1))),1e-6);
+  let dv=w-v;
+  let change=dot(incoming,dv)/mass;
+  shearWork+=0.5*max(0.0,dot(incoming,dv*dv)-mass*change*change);
+  return v+change;
+}
 // where the numbers of a cell lie, or -1 if there is no water of ours
 fn whose(c: vec2i) -> i32 { return select(-1, i32(wvAt(c)), wvBed(c).w > 0.5); }
 fn numbers(k: i32, plane: u32) -> vec4f { if (k < 0) { return vec4f(0.0); } return wsa[u32(k) + plane]; }
@@ -219,8 +237,48 @@ fn loadHead(c: vec2i, a: Pot) -> f32 {
   let radiation=0.5*dot(bands(m.zw),vec4f(1.0));
   return (waterLoad(t,h,m.y/max(t.y,1e-9)).x+ radiation/h)/9.8;
 }
+// A quiescent page keeps its columns, pressure and sediment in place.
+// Sample after ground and before the first kick. Wake a whole page
+// ahead of a front, including diagonals. Four steps cannot cross it.
+const PAGE_ACTIVE = 4u*SILT;
+var<workgroup> movingWater: atomic<u32>;
+@compute @workgroup_size(16,16)
+fn pageActivity(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
+  let slot=u32(pageWord(i32(group.x),3u).z);
+  let k=slot*256u+lane;
+  let b=wbd[k];
+  let a=wsa[k];
+  let m=wsa[k+SILT];
+  let drift=wsa[k+DRIFT];
+  let pressureState=wsa[k+PRESS];
+  let mobile=b.w>0.5 && (m.z>FILM || any(abs(a.yz)>vec2f(0.00001)));
+  if (mobile && (any(abs(a.xyz)>vec3f(0.0000001,0.00001,0.00001)) ||
+      any(drift.xy!=vec2f(0)) || waterStillChanging(a,m,pressureState,k))) {
+    atomicOr(&movingWater,1u);
+  }
+  workgroupBarrier();
+  if (lane==0u) {
+    let slope=wetFall(waters[pageWord(i32(slot),0u).z])>0.0;
+    wsb[PAGE_ACTIVE+slot]=vec4f(select(f32(atomicLoad(&movingWater)),1.0,slope));
+  }
+}
+fn waterStillChanging(a: vec4f,m:vec4f,state:vec4f,k:u32) -> bool {
+  return a.w!=0.0 || any(m.xy>vec2f(0.000001)) || any(abs(state)>vec4f(1e-8))
+    || any(wsa[k+MIX].zw!=vec2f(0));
+}
+fn pageMoving(slot:i32) -> bool {
+  return slot>=0 && wsb[PAGE_ACTIVE+u32(slot)].x>0.0;
+}
+fn waterAsleep() -> bool {
+  if (wu.org.w!=2 || wu.eye.w>0.5 || wu.bvel.w>0.5 || wu.rain.x>1.0 || wu.splash.w>0.0) {return false;}
+  if (pageMoving(waterSlot)) {return false;}
+  for (var i=0;i<4;i++) {
+    if (pageMoving(waterPrev[i]) || pageMoving(waterNext[i])) {return false;}
+  }
+  return true;
+}
 // how fast it goes: handed on, pulled down the slope, held back by the ground, pushed by legs
-@compute @workgroup_size(8, 8) fn shove(@builtin(global_invocation_id) g: vec3u) { let c = flowCellOf(g); let k = wvAt(c); let me = flowA(c); if (!me.ok) { wsb[k] = vec4f(0.0); wsb[k + SILT] = vec4f(0.0); return; } let o = wsa[k]; let dt = wu.at.y; let G = 9.8 * dt / WD; let ex = vec2i(1, 0); let ez = vec2i(0, 1); let e = flowA(c + ex); let s = flowA(c + ez); let p = vec2f(c); var u = 0.0; var v = 0.0; let bn = wvBed(c - ez); let bw = wvBed(c - ex); let kn = select(-1, i32(wvAt(c - ez)), bn.w > 0.5); let kw = select(-1, i32(wvAt(c - ex)), bw.w > 0.5); let vW = numbers(kn, 0u); let uN = numbers(kw, 0u); let P = wsa[k + PASSED]; let deep_ = wsa[k + SILT].z; let Pn = numbers(kn, PASSED); let Pw = numbers(kw, PASSED);
+@compute @workgroup_size(8, 8) fn shove(@builtin(global_invocation_id) g: vec3u) { let c = flowCellOf(g); if (waterAsleep()) {return;} let k = wvAt(c); let me = flowA(c); if (!me.ok) { wsb[k] = vec4f(0.0); wsb[k + SILT] = vec4f(0.0); return; } let o = wsa[k]; let dt = wu.at.y; let G = 9.8 * dt / WD; let ex = vec2i(1, 0); let ez = vec2i(0, 1); let e = flowA(c + ex); let s = flowA(c + ez); let p = vec2f(c); var u = 0.0; var v = 0.0; let bn = wvBed(c - ez); let bw = wvBed(c - ex); let kn = select(-1, i32(wvAt(c - ez)), bn.w > 0.5); let kw = select(-1, i32(wvAt(c - ex)), bw.w > 0.5); let vW = numbers(kn, 0u); let uN = numbers(kw, 0u); let P = wsa[k + PASSED]; let deep_ = wsa[k + SILT].z; let Pn = numbers(kn, PASSED); let Pw = numbers(kw, PASSED);
   let pa = pressure(k, false);
   let de = waveAcross(c + ex, me, e, pa, false);
   let ds = waveAcross(c + ez, me, s, pa, false);
@@ -245,7 +303,7 @@ fn loadHead(c: vec2i, a: Pot) -> f32 {
   // Manning drag has already taken this kinetic energy from the
   // faces. Only bed work in an open stream reaches the surface.
   if (wu.rain.x>0.0 && wsa[k+DRIFT].z<0.5 && deep_>FILM) {
-    let heat=max(0.0,bedWork);
+    let heat=max(0.0,bedWork)+shearWork;
     wsb[k+HALF_PRESS].w+=heat;
     wsb[k+HALF_MIX].y+=heat*min(0.5*deep_,0.3);
   }
@@ -267,7 +325,7 @@ fn away(v: vec4f) -> f32 { return dot(max(v, vec4f(0.0)), vec4f(1.0)); }
 const SPREAD = 0.0002;
 // How much water stands in a cell is not always what its level says: under rock it ends at the roof (`ground`), and no more than that carries silt or takes any up. This is the height at which the roof lies, for a cell whose water stands `deep`: without a roof, far up
 fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b + deep + 0.01); }
-@compute @workgroup_size(8, 8) fn heave(@builtin(global_invocation_id) g: vec3u) { let c = flowCellOf(g); let k = wvAt(c); let me = flowB(c);  if (!me.ok) { if (wbd[k].z == wvKey(c)) { wsa[k] = vec4f(0.0); wsa[k + SILT] = vec4f(0.0); wsa[k + PASSED] = vec4f(0.0); } return; } var o = wsb[k]; var m = wsb[k + SILT]; let dt = wu.at.y; let ex = vec2i(1, 0); let ez = vec2i(0, 1);
+@compute @workgroup_size(8, 8) fn heave(@builtin(global_invocation_id) g: vec3u) { let c = flowCellOf(g); if (waterAsleep()) {return;} let k = wvAt(c); let me = flowB(c);  if (!me.ok) { if (wbd[k].z == wvKey(c)) { wsa[k] = vec4f(0.0); wsa[k + SILT] = vec4f(0.0); wsa[k + PASSED] = vec4f(0.0); } return; } var o = wsb[k]; var m = wsb[k + SILT]; let dt = wu.at.y; let ex = vec2i(1, 0); let ez = vec2i(0, 1);
   let at = array<vec2i, 4>(c + ex, c - ex, c + ez, c - ez); let n = array<Pot, 4>(flowB(at[0]), flowB(at[1]), flowB(at[2]), flowB(at[3]));
   // the speeds out of this cell, and out of the four beside it by their other faces (a cell without water has none: shove)
   let go = vec4f(o.y, -n[1].v.x, o.z, -n[3].v.y); let nw = goB(c - ex - ez); let mine = gate(away(go));
@@ -368,7 +426,7 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
     // heat. Ventilation needs an overturning front or a normal load.
     let froude2=dot(o.yz,o.yz)/(9.8*depth);
     let breaking=max(smoothstep(0.75,2.0,froude2),sat(1000.0*impulse+loss/max(decay,1e-8)));
-    let air=0.065*breaking*decay/(9.81*reach+0.30);
+    let air=0.085*breaking*decay/(9.81*reach+0.30);
     gas.x += air;
     cloud.x += air*reach;
     // Four streams at 10 cm. Viscous energy decay 4 nu k² plus
@@ -378,7 +436,10 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
     // directions. Keep the sum and leave the signed flux to transport.
     waves=mix(waves,vec4f(dot(waves,vec4f(0.25))),min(1.0,dt*1.8));
     let left = 1.0-sat(0.5*max(-dh,0.0)/depth);
-    waves = max(waves,vec4f(0))*left*exp(-dt*(0.0205+0.65+30.0*gas.y)) + vec4f(0.00024*decay);
+    // Small eddies in clear water radiate short waves. When the
+    // surface overturns most of this share goes into the plume.
+    let fraction=mix(0.016,0.00096,breaking);
+    waves = max(waves,vec4f(0))*left*exp(-dt*(0.0205+0.65+30.0*gas.y)) + vec4f(0.25*fraction*decay);
   }
   if (m.z<=FILM || lid) {
     gas = vec2f(0); impulse = 0.0; turbulent = 0.0;
@@ -459,7 +520,7 @@ const HIGH = array<f32, 7>(0.25, 0.8, 2.0, 5.0, 0.12, 0.45, 1.5);
   }
   for (var l = 0u; l < select(u32(CL),11u,sea); l++) { atomicStore(&wcs[g.x + u32(CN) * (g.y + u32(CN) * l)], 0u); } }
 fn netput(l: i32, q: vec2f, w: f32) { let p = (q - wu.net.xy) / wu.net.z - 0.5; let c = vec2i(floor(p)); if (any(c < vec2i(0)) || any(c >= vec2i(CN - 1))) { return; } let f = p - floor(p); let k = u32(c.x) + u32(CN) * (u32(c.y) + u32(CN) * u32(l)); atomicAdd(&wcs[k], u32(w * (1.0 - f.x) * (1.0 - f.y))); atomicAdd(&wcs[k + 1u], u32(w * f.x * (1.0 - f.y))); atomicAdd(&wcs[k + u32(CN)], u32(w * (1.0 - f.x) * f.y)); atomicAdd(&wcs[k + u32(CN) + 1u], u32(w * f.x * f.y)); }
-@compute @workgroup_size(8, 8) fn netcast(@builtin(global_invocation_id) g: vec3u) { let q = wu.net.xy + (vec2f(g.xy) + 0.5) * wu.net.z; let w = waveOn(q,wu.torch.y,-1);
+@compute @workgroup_size(8, 8) fn netcast(@builtin(global_invocation_id) g: vec3u) { let q = wu.net.xy + (vec2f(g.xy) + 0.5) * wu.net.z; let w = waveOn(q,wu.torch.y,BELOW_LIGHT);
   //CAST if (basinHere() && wetTop(wetCell(waters[0],q)) && (!w.ok || abs(w.rest-waters[0].level)<0.1)) { seaCast(g.xy,q,w); return; }
   if (!w.ok || w.deep < 0.003 || wu.torch.w==0.) { return; } let t = wu.torch.xyz; var high = HIGH; let y = w.rest + w.e + bubbleLift(w.gas,w.deep); let a = t.y - y; if (a < 0.05) { return; }
   let s = waterSlope(w,q); let n = normalize(vec3f(-s.x, 1.0, -s.y)); let d = normalize(vec3f(q.x, y, q.y) - t); let R = reflect(d, n); if (R.y > 0.03) { for (var l = 0; l < 4; l++) { let H = high[l]; let X = q + R.xz / R.y * H; netput(l, t.xz + (X - t.xz) * a / (a + H), 256.0); } }
