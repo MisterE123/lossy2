@@ -48,7 +48,7 @@ fn countryRock(p: vec3f) -> CountryRock {
   let size = vec2u(idx[base + 2u], idx[base + 3u]);
   let q = p.xz * 0.5;
   let cell = vec2u(clamp(vec2i(floor(q)) - origin, vec2i(0), vec2i(size) - 2));
-  let i = base + 4u + cell.x + cell.y * size.x;
+  let i = base + 5u + cell.x + cell.y * size.x;
   let m = vec4u(idx[i], idx[i + 1u], idx[i + size.x], idx[i + size.x + 1u]);
   let f = fract(q);
   let w = vec4f(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4f(1.0 - f.y, 1.0 - f.y, f.y, f.y);
@@ -97,8 +97,8 @@ fn exposed(p: vec3f, up: f32, raw: Hit) -> Hit {
       let polished = select(0.0, 1.0, sediment || (m == 27u && h.tag.y < 0.0));
       h.tag = vec2f(select(polished, 2.0, m == 27u && raw.tag.y == -2.0), high);
     }
-    if (up > 0.48 && high < 0.30 && (sediment || m == 27u)) {
-      let thickness = 0.10 + 0.16 * gn(p * 1.9) + 0.055 * gn(p * 9.0);
+    if (up > 0.48 && high < 0.40 && (sediment || m == 27u)) {
+      let thickness = 0.145 + 0.23 * gn(p * 1.9) + 0.085 * gn(p * 9.0);
       if (high < thickness - 0.42 * (1.0 - up) && up > 0.63 - thickness) { h.mat = 3u; h.tag = vec2f(2.0, 0.0); }
     }
     return h;
@@ -326,7 +326,9 @@ fn scene_micro(p: vec3f, n: vec3f, raw: Hit) -> f32 {
   if (h1.mat == 27u && fld.cnt.w != 0u) {
     let polish = h1.tag.x;
     let skin = 0.003 * gn(p * 5.0) + 0.0012 * gn(p * 29.0) + 0.00085 * gn(p * 112.0);
-    return 0.012 + skin * select(1.0, select(0.65, 0.25, polish > 1.5), polish > 0.5);
+    let skinH = 0.012 + skin * select(1.0, select(0.65, 0.25, polish > 1.5), polish > 0.5);
+    let cap = iceCap(p + n * (skinH - raw.d), n);
+    return skinH + cap.w;
   }
   if (h1.mat == 1u && h1.tag.x < 0.0) {
     let top = smoothstep(0.12, 0.65, n.y);
@@ -351,11 +353,102 @@ fn lineSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let v = b - a; let t = clamp(d
 fn iceTakes(c: f32) -> vec3f { return vec3f(0.212, 0.056, 0.016) + c * vec3f(0.82, 1.0, 1.32); }
 // what a wall of it, thicker than the light goes, throws back
 fn iceTone(s: f32, c: f32) -> vec3f { let q = 2.67 * iceTakes(c) / s; let R = 1.0 + q - sqrt(q * q + 2.0 * q); return 0.49 * R / (1.0 - 0.5 * R); }
+// The two lattices are world anchored. A clast fits inside its own cell.
+// Both the relief pass (including shadow splats) and the transmitted ray
+// intersect this very same clipped ellipsoid. No body list for buried rock.
+struct Clast { centre: vec3f, radii: vec3f, axis: vec2f, tone: vec3f, key: u32 }
+struct CutStone { enter: f32, leave: f32, n: vec3f }
+fn iceSeed() -> u32 { return idx[fld.cnt.w + 4u]; }
+fn iceDice(cell: vec3i, salt: u32) -> vec3u {
+  return pcg3(bitcast<vec3u>(cell) ^ vec3u(iceSeed(), salt, 0x9252d7u));
+}
+fn iceRand(v: vec3u) -> vec3f { return vec3f(v >> vec3u(8u)) * (1.0 / 16777216.0); }
+fn stoneIn(cell: vec3i, span: f32, p: vec3f, d: vec3f) -> Clast {
+  let id = iceDice(cell, u32(1000.0 * span));
+  let a = iceRand(id);
+  var stone: Clast;
+  stone.key = id.x;
+  let large = span > 0.4;
+  let pick = f32(id.y & 65535u) / 65536.0;
+  if (pick > select(0.56, 0.19, large)) { return stone; }
+  let o = (vec3f(cell) + 0.5 + 0.36 * (a - 0.5)) * span;
+  // Cull before reading the four bed columns. For the melting skin d
+  // is zero and the original point itself must lie inside the sphere.
+  let b = iceRand(pcg3(id));
+  let radius = span * (0.063 + 0.25 * b.x * b.x);
+  let offset = o - p;
+  let across = offset - d * dot(offset,d);
+  if (dot(across,across) > radius * radius) { return stone; }
+  let base = countryRock(o);
+  let foot = 1.0 - smoothstep(0.2, 1.85, base.high);
+  if (base.family != 27u || base.high < 0.0 || pick > select(0.016 + foot * 0.54, foot * 0.19, large)) { return stone; }
+  stone.centre = o;
+  stone.radii = radius * vec3f(1.0, 0.38 + 0.50 * b.z, 0.54 + 0.42 * b.y);
+  stone.axis = normalize(a.xz - 0.5 + vec2f(1e-5));
+  stone.tone = mix(vec3f(0.025, 0.029, 0.032), vec3f(0.27, 0.245, 0.21), b.y * b.y);
+  if (b.z < 0.17) { stone.tone *= vec3f(1.40, 0.78, 0.41); }
+  return stone;
+}
+fn stoneCut(s: Clast, p: vec3f, d: vec3f) -> CutStone {
+  let u = vec3f(s.axis.x, 0.0, s.axis.y);
+  let v = vec3f(-s.axis.y, 0.0, s.axis.x);
+  let rot = mat3x3f(u, vec3f(0.0, 1.0, 0.0), v);
+  let a = ((p - s.centre) * rot) / s.radii;
+  let b = (d * rot) / s.radii;
+  let aa = dot(b, b);
+  let ab = dot(a, b);
+  let det = ab * ab - aa * (dot(a, a) - 1.0);
+  if (det <= 0.0) { return CutStone(1e3, -1e3, vec3f(0.0)); }
+  let root = sqrt(det);
+  var start = (-ab - root) / aa;
+  var end = (-ab + root) / aa;
+  var n = a + start * b;
+  let plane = vec3f(0.48, 0.81, -0.33);
+  let z = dot(plane, b);
+  let base = dot(plane, a);
+  if (abs(z) > 1e-5) {
+    let t0 = (-0.54 - base) / z;
+    let t1 = (0.61 - base) / z;
+    if (min(t0, t1) > start) { n = -sign(z) * plane; }
+    start = max(start, min(t0, t1));
+    end = min(end, max(t0, t1));
+  } else if (base < -0.54 || base > 0.61) { end = -1e3; }
+  let face = vec3f(-0.79, 0.21, 0.57);
+  let speed = dot(face, b);
+  let side = dot(face, a);
+  if (abs(speed) > 1e-5) {
+    let t0 = (-0.72 - side) / speed;
+    let t1 = (0.56 - side) / speed;
+    if (min(t0, t1) > start) { n = -sign(speed) * face; }
+    start = max(start, min(t0, t1));
+    end = min(end, max(t0, t1));
+  } else if (side < -0.72 || side > 0.56) { end = -1e3; }
+  return CutStone(start, end, normalize(rot * (n / s.radii)));
+}
+// The original skin must cut the stone. Never lift a detached chip.
+fn iceCap(p: vec3f, n: vec3f) -> vec4f {
+  var cap = vec4f(0.0);
+  for (var i = 0; i < 2; i++) {
+    let span = select(0.16, 0.76, i == 1);
+    let s = stoneIn(vec3i(floor(p / span)), span, p, vec3f(0.0));
+    if (s.radii.x <= 0.0) { continue; }
+    let cut = stoneCut(s, p, -n);
+    if (cut.enter < 0.0 && cut.leave >= 0.0) {
+      let lift = min(-cut.enter, min(cut.leave * 1.4, 0.053));
+      if (lift > cap.w) { cap = vec4f(s.tone, lift); }
+    }
+  }
+  return cap;
+}
+
+var<private> iceWindow_: f32;
+var<private> iceFoot_: f32;
 // how the glacier lies: one number that is the same all over one leaf of it. One tilt for a region, folds of tens of metres, small ones in them
 fn iceLie(p: vec3f) -> f32 { return dot(p, vec3f(0.46, 0.74, 0.27)) + 52.0 * gn(p / 190.0 + 9.0) + 2.4 * gn(p / 17.0 + 2.0) + 0.16 * gn(p / 2.9 + 5.0); }
 // healed crevasses: water froze in them, or they were pressed shut: clear bands, steep, running on for tens of metres, a few centimetres thick, one in some twenty a good deal more. x: metres from the middle of the nearest (over the wall's own measure: 1 at its edge), y: its half thickness
 fn iceScar(q: f32, gap: f32, key: f32, thin: f32) -> vec2f { let i = floor(q / gap); let h = h33(vec3f(i, key, 3.0)); let w = (0.007 + 0.030 * h.y * h.y + select(0.0, 0.05 + 0.22 * h.y, h.z > 0.94)) * thin; return vec2f(abs(q - (i + 0.2 + 0.6 * h.x) * gap), w); }
-// Straight into the wall, in the same three slices from everywhere. Along the bent line of sight it changed with every step, while the picture remembers what it found for some time and renews it square by square: a chequered mosaic of blue and white along every band. In ice full of bubbles the light has forgotten its way after a hand's breadth anyhow
+// Bubbly ice and the distant fallback. Cache only the opening in the skin.
+// The view through that opening is evaluated afresh in ice_view.wgsl.
 fn iceDeep(p: vec3f, n: vec3f, high: f32, polish: f32) -> Mat {
   // inwards from the wall as a whole: from each little hollow by its own slope the bands broke off at every crest, like feathers
   var d = -n;
@@ -371,11 +464,20 @@ fn iceDeep(p: vec3f, n: vec3f, high: f32, polish: f32) -> Mat {
   let bedl = high + 0.35 * gn(p * 0.7 + 3.0) + 0.05 * gn(p * 4.0);
   let veil = 0.45 * smoothstep(0.03, 0.40, gn(p / 29.0 + 33.0)); let w2 = 1.0 - smoothstep(0.03, 0.10, FOOT_); let w3 = 1.0 - smoothstep(0.008, 0.026, FOOT_);
   var T = vec3f(1.0); var L = vec3f(0.0); var face = 0.0;
+  iceFoot_ = 1.0 - smoothstep(0.0, 2.0, high);
   for (var i = 0; i < DEEP; i++) { let z = at[i + select(0, 3, DEEP == 2)]; let q = p + d * z.x; let l = l0 + lk * z.x; let far = 1.0 / (1.0 + 5.0 * z.y);
     // white ice full of air and blue leaves without it, each scale of leaf wedging out along its way
     let v = gn(vec3f(l * 2.9, 0.14 * q.x, 1.7 + 0.14 * q.z)) + 0.85 * far * w2 * gn(vec3f(l * 9.7, 0.31 * q.z, 8.1 + 0.2 * q.x)) + 0.55 * far * far * w3 * gn(vec3f(l * 34.0, 0.6 * q.x, 4.4 + 0.6 * q.z));
     var air = 0.70 + 0.45 * zone + 0.20 * v - 0.62 * smoothstep(-0.03, -0.20, v + 0.45 * zone + 0.05);
     let a = iceScar(c0 + ck * z.x, 5.3, 7.0, thin); let b = iceScar(e0 + ek * z.x, 9.7, 13.0, thin); let near = select(b, a, a.x - a.y < b.x - b.y); let soft = 0.002 + 0.5 * FOOT_ + 0.15 * z.y; let band = smoothstep(soft, -soft, near.x - near.y) * sat(near.y * 2.0 / (soft + 0.001)); let line = smoothstep(0.0012 + FOOT_, 0.0, near.x - 0.0012) * band * step(0.012, near.y);
+    if (i == 0) {
+      // Pressure folds the clear leaves into lenses above the dirty sole.
+      let lens = smoothstep(0.08, 0.23, high) * (1.0 - smoothstep(0.92, 1.82, high))
+        * smoothstep(-0.23, 0.12, hand + 0.15 * gn(vec3f(l * 3.0, p.xz * 0.35)));
+      let leaf = 1.0 - smoothstep(-0.24, -0.065, v + 0.22 * zone);
+      let frozen = max(select(0.0, 0.97, polish > 1.5), smoothstep(0.55, 0.98, n.y) * smoothstep(-0.05, 0.29, hand + 0.12 * polish));
+      iceWindow_ = max(max(leaf, band * (1.0 - line)), max(lens, frozen));
+    }
     air = mix(air, 0.06 + 0.45 * line, band);
     // Ordinary cuts polish the skin, leaving the same leaves inside it.
     air *= select(1.0, 0.38, polish > 1.5);
@@ -388,12 +490,7 @@ fn iceDeep(p: vec3f, n: vec3f, high: f32, polish: f32) -> Mat {
   // what gets through all that comes to ice of the middling kind; the lamp's spot has spread wide by then
   let s1 = exp(mix(-0.4, 1.9, sat(0.5 + zone)));
   var color = L + T * iceTone(s1, 0.4 * veil + 1.5 * foot) * s1 / (s1 + 1.2);
-  if (foot > 0.02) {
-    // Stone inclusions in the basal ice, showing through its wet skin.
-    let stone = cellsn(p * vec3f(6.5, 9.0, 6.5) + 0.24 * hand);
-    let inset = smoothstep(0.40, 0.26, stone.x + 0.11 * stone.z) * foot;
-    color = mix(color, vec3f(0.045, 0.048, 0.049) * (0.55 + 1.15 * stone.z + 0.48 * gn(p * 72.0)), inset);
-  }
+  // Resolve actual inclusions at the skin in scene_material.
   if (polish > 1.5) { color *= vec3f(0.63, 1.12, 1.13); }
   return mat0(color, select(0.12 + 0.10 * face, 0.085 + 0.04 * face, polish > 0.5));
 }
@@ -453,12 +550,12 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
 // The ground a glacier lies on (till() in caverns_new.rs marks it): it was ground from one grey rock, sharp grit and splinters, dark with wet; here and there a hump of the rock itself, planed, with scratches all one way for a whole country. x: how much of a hump is here, y: its scratches (m)
 fn isTill(h: Hit) -> bool { return h.mat == 3u && h.tag.x > 1.5 && h.tag.x < 2.5; }
 fn planed(p: vec3f, bare: bool) -> vec2f { let hump = select(smoothstep(0.20, 0.27, gn(vec3f(p.x, 0.0, p.z) * 0.42 + 3.0) + 0.30 * gn(p * 1.9) + 0.10 * gn(p * 9.0)), 1.0, bare); if (hump <= 0.0) { return vec2f(0.0); } let a = 2.4 * gn(vec3f(p.x, 0.0, p.z) / 700.0 + 31.0); let u = p.x * cos(a) + p.z * sin(a); let v = p.z * cos(a) - p.x * sin(a); let fine = 1.0 - smoothstep(0.002, 0.008, FOOT_); return vec2f(hump, hump * (0.0045 * gn(vec3f(u * 0.5, 7.0, v * 9.0)) - fine * 0.0016 * smoothstep(0.12, 0.42, gn(vec3f(u * 1.1, 3.0, v * 75.0))) + fine * 0.0006 * gn(vec3f(u * 2.0, 5.0, v * 210.0)))); }
-fn tillTone(m0: Mat, p: vec3f, h: Hit) -> Mat { var m = m0; let stone = h.tag.y < -15.0; let l = lum(m.albedo); var a = mix(m.albedo, vec3f(l), 0.92) * vec3f(0.84, 0.89, 0.92); if (stone) { let id = fract(f32(h.seed % 4001u) * 0.6180339); a = min(a, vec3f(0.30)) * (0.50 + 0.45 * id); if (fract(id * 17.0) > 0.95) { a = mix(a, vec3f(0.26, 0.27, 0.27), 0.6); } } else { let k = planed(p, false); a = mix(a * 1.25, vec3f(0.112, 0.120, 0.124) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(k.y, 0.0)), k.x); m.rough = mix(m.rough, 0.45, k.x); }
-  m.albedo = a; return wetten(m, 0.25 + 0.5 * smoothstep(-0.25, 0.30, gn(p * 0.8 + 13.0) + 0.3 * gn(p * 4.7))); }
+fn tillTone(m0: Mat, p: vec3f, h: Hit) -> Mat { var m = m0; let stone = h.tag.y < -15.0; let l = lum(m.albedo); var a = mix(m.albedo, vec3f(l), 0.92) * vec3f(0.84, 0.89, 0.92); if (stone) { let id = fract(f32(h.seed % 4001u) * 0.6180339); a = min(a, vec3f(0.22)) * (0.21 + 1.45 * id * id); if (fract(id * 17.0) > 0.95) { a = mix(a, vec3f(0.26, 0.27, 0.27), 0.6); } } else { let k = planed(p, false); a = mix(a * 0.72, vec3f(0.072, 0.080, 0.084) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(k.y, 0.0)), k.x); m.rough = mix(m.rough, 0.45, k.x); }
+  m.albedo = a; return wetten(m, 0.42 + 0.40 * smoothstep(-0.25, 0.30, gn(p * 0.8 + 13.0) + 0.3 * gn(p * 4.7))); }
 fn scoured(p: vec3f, up: f32) -> Mat {
   let cut = planed(p, true).y * smoothstep(0.12, 0.65, up);
-  let a = vec3f(0.112, 0.120, 0.124) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(cut, 0.0));
-  return wetten(mat0(a, 0.44), 0.80);
+  let a = vec3f(0.069, 0.078, 0.081) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(cut, 0.0));
+  return wetten(mat0(a, 0.51), 0.50 + 0.32 * smoothstep(-0.2,0.25,gn(p*3.1)));
 }
 // The wet rock shows through the last few centimetres of dirty ice.
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
@@ -469,11 +566,19 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
     if (fld.cnt.w != 0u) { mixI_ = 1.0; }
     let high = select(p.y - table(p), h.tag.y, fld.cnt.w != 0u);
     let polish = select(0.0, h.tag.x, fld.cnt.w != 0u);
+    if (fld.cnt.w != 0u) {
+      let cap = iceCap(p - ng * 0.0015, ng);
+      if (cap.w > 0.0002) {
+        mixI_ = 0.0;
+        return wetten(mat0(cap.rgb * (0.93 + 0.36 * gn(p * 123.0)), 0.42), 0.65);
+      }
+    }
     var ice = iceDeep(p, ng, high, polish);
     if (fld.cnt.w != 0u && high < 0.14) {
       let depth = clamp(0.075 + 0.12 * gn(p * 3.0) + 0.06 * gn(p * 17.0), 0.015, 0.14);
       let through = 1.0 - smoothstep(0.0, depth, high);
       let base = scoured(p, ng.y);
+      iceWindow_ *= 1.0 - through;
       ice.albedo = mix(ice.albedo, base.albedo, through);
       ice.rough = mix(ice.rough, base.rough, through);
       ice.wet = mix(ice.wet, base.wet, through);
@@ -498,7 +603,12 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
     }
     if (h.mat == 1u || h.mat == 10u || (h.mat >= 24u && h.mat <= 26u) || isTill(h)) { mixI_ = 0.0; }
   }
-  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, exposedHit); } 
+  if (h.mat == 5u && h.tag.x == 2.0 && fld.cnt.w != 0u) {
+    mixI_ = 0.0;
+    let grey = 0.035 + 0.17 * hash3(h.seed, 59u).x;
+    return wetten(mat0(vec3f(grey) * (1.0 + 0.47 * gn(p * 27.0) + 0.32 * gn(p * 113.0)), 0.53), 0.73);
+  }
+  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, exposedHit); }
   //CAST if (seaHere()) { m = tide(m, p, n, isRock(h.mat) || h.mat == 20u || h.mat == 5u, h.mat == 4u); }
   if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
 }

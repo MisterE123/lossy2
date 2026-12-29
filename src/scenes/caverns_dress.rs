@@ -59,7 +59,13 @@ fn laid(seed: u32, f: &Arc<Feat>) -> Arc<Vec<Prim>> {
     Arc::new(v) })
 }
 /// what broke off a wall of ice is ice: smooth lumps, no beds. There is no stone over a glacier's cave that could fall into it
-fn icy(p: &mut Prim) { if matches!(p.mat, BLOCK | RUBBLE) && p.op != Op::Paint as u32 { p.mat = ICE; if p.kind != 7 { *p = p.tag(1.0, 0.0); return; }
+fn icy(p: &mut Prim) { if matches!(p.mat, BLOCK | RUBBLE) && p.op != Op::Paint as u32 {
+    // A block with its foot in basal till is broken bedrock.
+    if p.mat == BLOCK && p.kind == 7 && p.lo.y < glacier_bed(p.pos) + 0.08 {
+        p.par.y = 2.0;
+        return;
+    }
+    p.mat = ICE; if p.kind != 7 { *p = p.tag(1.0, 0.0); return; }
     /* a sheet of the roof, bent as that was, some 3 to 6 m round; how long it has lain there melting shows in its edges */ let u = hash3_(p.pos); let small = p.size.min_element(); let wide = p.size.x.max(p.size.z); let k = small * (0.35 + 0.75 * u.x); let bow = (wide * wide / (2.0 * (3.0 + 3.0 * u.y))).min(small * 0.9); p.round = 0.0; *p = p.tag(1.0, bow); p.par.z = -k; *p = p.fit(); } }
 /// All that fell here is ice, and melts; and what lay on something that melted away under it comes down, the lowest first. Where there is no ground for it, it is gone
 fn thaw(fl: &Field, prims: &mut Vec<Prim>) {

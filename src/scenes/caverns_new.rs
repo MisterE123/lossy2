@@ -57,8 +57,8 @@ fn geology(seed: u32, a: &Aabb) -> Vec<u32> {
     let hi = (a.hi * 0.5).ceil().as_ivec3() + 1;
     let size = hi - lo + 1;
     let lands = Lands::near(seed, (a.lo + a.hi) * 0.5, size.x.max(size.z) as f32 + CG);
-    let mut map = Vec::with_capacity(4 + (size.x * size.z) as usize);
-    map.extend([lo.x as u32, lo.z as u32, size.x as u32, size.z as u32]);
+    let mut map = Vec::with_capacity(5 + (size.x * size.z) as usize);
+    map.extend([lo.x as u32, lo.z as u32, size.x as u32, size.z as u32, seed]);
     for z in lo.z..=hi.z {
         for x in lo.x..=hi.x {
             map.push(column_rock(&lands, vec3(x as f32 * 2.0, 0.0, z as f32 * 2.0)));
@@ -84,11 +84,20 @@ fn on_bed(p: Vec3) -> bool { p.y <= glacier_bed(p) + 0.35 }
 /// reach the ice. The lens closes into the wall at both ends.
 fn undercut(v: &mut Vec<Prim>, p: Vec3, across: Vec3, w: f32, len: f32) {
     let reach = wide(p, 6.0, 0x1d0);
-    if reach.abs() < 0.29 || w < 0.55 { return; }
+    if reach.abs() < 0.22 || w < 0.55 { return; }
     let q = p + across * (w - 0.12) * reach.signum();
     let bed = glacier_bed(q);
-    if (bed - p.y).abs() > 0.26 { return; }
-    let h = (0.13 + 0.45 * (reach.abs() - 0.29)).min(0.34);
+    if (bed - p.y).abs() > 0.38 { return; }
+    let h = (0.15 + 0.50 * (reach.abs() - 0.22)).min(0.38);
+    // A bank of till in the lee of the lip. Leave the thread of the stream open.
+    if w > 1.15 && p.y < bed + 0.12 {
+        let side = across * reach.signum();
+        let mid = p + side * (w * 0.76);
+        let top = (bed - p.y + 0.09).clamp(0.12, 0.33);
+        v.push(Prim::ellipsoid(mid - 0.24 * Vec3::Y, yawq(facing(across)),
+            vec3((len * 0.56).clamp(0.63, 2.1), 0.24 + top, (w * 0.37).min(0.95)))
+            .mat(COBBLE).tag(2.0, -12.12).layer(L_FILL).blend(0.12));
+    }
     let at = vec3(q.x, bed + h * 0.55, q.z);
     v.push(Prim::ellipsoid(at, yawq(facing(across)), vec3((len * 0.62).clamp(0.65, 2.7), h, 0.48 + h))
         .mat(ICE).carve().layer(L_DUG).blend(0.12));
@@ -467,6 +476,108 @@ impl Scene for Caves {
 }
 
 #[cfg(test)] mod looks { use super::*;
+    // Exercise the assembled light shader, including the same half-float
+    // round trip as the history buffer. No scene or render loop needed.
+    #[test]
+    fn glacier_optics() {
+        let (gpu, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None);
+        let mut src = crate::gpu::compose("shade", &Caves.source(),
+            &["@", "field.wgsl", "wave.wgsl", "shade.wgsl"], true);
+        let taa = crate::gpu::shader("taa.wgsl");
+        src.push_str(&taa[taa.find("fn throughIce(").unwrap()..taa.find("@fragment fn taa(").unwrap()]);
+        src.push_str(r#"
+@group(0) @binding(31) var<storage, read_write> answers: array<f32>;
+@compute @workgroup_size(1) fn optics_test() {
+  let n = vec3f(0.0,1.0,0.0);
+  let d = vec3f(0.6,-0.8,0.0);
+  let face = crossing(vec3f(0.0),d,1.0,n,27u,1.0,1.31);
+  let a = splitRay(face,d);
+  let exit = crossing(face.p,a.through,0.1,-n,27u,1.31,1.0);
+  let b = splitRay(exit,a.through);
+  answers[0] = splitRay(face,-n).fresnel;
+  answers[1] = a.through.x;
+  answers[2] = distance(d,b.through);
+  answers[3] = splitRay(exit,vec3f(0.8,-0.6,0.0)).fresnel;
+  let dim = transmission(iceTakes(0.0),2.0);
+  answers[4] = dim.x;
+  answers[5] = dim.z;
+  let s = Clast(vec3f(0.0),vec3f(0.1,0.08,0.05),vec2f(1.0,0.0),vec3f(0.15),0u);
+  let cut = stoneCut(s,vec3f(0.0,0.0,0.3),vec3f(0.0,0.0,-1.0));
+  answers[6] = cut.enter;
+  answers[7] = cut.leave;
+  for (var i = 0u; i < 8u; i++) {
+    let dist_ = f32(i) + 0.117;
+    let v = rememberedRay(dist_,i & 4u,(i & 2u) != 0u,select(n,-n,(i & 1u) == 0u));
+    answers[8u+i] = historyDepth(unpack2x16float(pack2x16float(vec2f(v,0.0))).x);
+  }
+  answers[16] = historyDepth(-0.031);
+}
+"#);
+        let shader = gpu.compute(&src, "optics_test").unwrap();
+        let out = gpu.zeros(17 * 4, wgpu::BufferUsages::STORAGE);
+        let group = gpu.dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None, layout: &shader.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 31, resource: out.as_entire_binding() }],
+        });
+        let mut enc = gpu.dev.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&shader);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        gpu.queue.submit([enc.finish()]);
+        let bytes = gpu.read(&out);
+        let x = bytemuck::cast_slice::<_, f32>(&bytes);
+        // The second facet trims the near end of the 5 cm radius.
+        let want = [0.01801, 0.6 / 1.31, 0.0, 1.0, (-0.424f32).exp(), (-0.032f32).exp(), 0.30 - 0.05 * 0.56 / 0.57, 0.35];
+        for (i, v) in want.into_iter().enumerate() { assert!((x[i] - v).abs() < 0.0001, "{i}: {x:?}"); }
+        for i in 0..8 { assert!((x[i+8] - (i as f32 + 0.117)).abs() < 0.006, "{x:?}"); }
+        assert_eq!(x[16], 0.031);
+    }
+
+    // Repeatable wall survey. Each line of sight has room for both
+    // camera distances, and a second eye ten centimetres to the right.
+    #[test]
+    fn glacier_sights() {
+        let s = 7 | GAME;
+        let lands = Lands::near(s, Vec3::ZERO, 2200.0);
+        let c = lands.v.iter().filter(|c| c.rock() == Prov::Ice)
+            .min_by_key(|c| c.c.length() as i32).unwrap();
+        let mut pts: Vec<_> = all_points(s, c.c, 215.0).into_iter()
+            .map(|(n, a, b)| n.runs[a].pts[b])
+            .filter(|q| q.h > 2.1 && q.w > 0.95 && lands.at(q.p).a.rock() == Prov::Ice).collect();
+        let mut rng = Rng::new(&[s, 0xc1ea]);
+        for (i, low) in [true, false, true].into_iter().enumerate() {
+            let mut got = false;
+            for _ in 0..160 {
+                let j = rng.u() as usize % pts.len();
+                let q = pts.swap_remove(j);
+                if (q.p.y < glacier_bed(q.p) + 0.7) != low { continue; }
+                let p = q.p + Vec3::Y * if low { 1.06 } else { 1.52 };
+                let f = field(s, p - Vec3::splat(13.0), p + Vec3::splat(13.0));
+                if f.d(p) < 0.35 { continue; }
+                for _ in 0..32 {
+                    let d = (rng.dir2() - Vec3::Y * if low { 0.07 } else { -0.08 }).normalize();
+                    let Some(wall) = f.cast(p,d,10.0) else { continue };
+                    let high = wall.y - glacier_bed(wall);
+                    if p.distance(wall) < 4.05 || high < 0.23 || low && high > 1.45 ||
+                        -f.n(wall).dot(d) < 0.46 || lands.at(wall).a.rock() != Prov::Ice { continue; }
+                    let side = d.cross(Vec3::Y).normalize();
+                    if (1..=10).any(|j| f.d(wall - d * (0.4 * j as f32)) < 0.16) { continue; }
+                    for (r, x) in [(0.8,0.0),(4.0,0.0),(0.8,0.1)] {
+                        let eye = wall - d * r + side * x;
+                        println!("SIGHT {i} {high:.2} {:.4},{:.4},{:.4} {:.5} {:.5}",eye.x,eye.y,eye.z,(-d.x).atan2(-d.z),d.y.asin());
+                    }
+                    pts.retain(|t| t.p.distance(p) > 16.0);
+                    got = true;
+                    break;
+                }
+                if got { break; }
+            }
+            assert!(got);
+        }
+    }
     /// Sample intersections with parallel lines. A patch da covers
     /// |nx| da on the yz plane and |nz| da on xy, so undo that bias.
     /// Use the actual shader on those hits, including cuts added by pools_in.
