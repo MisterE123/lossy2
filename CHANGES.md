@@ -1,5 +1,51 @@
 # What is new
 
+## BN
+
+Water comes to rest.
+
+- **The jiggling water in tanks and pools is repaired at its cause.** Where the bottom rose steeply (a post, a ladder, a stone just under the surface) the waves fed themselves without end. Now they cannot gain anything, and small ripples die away within seconds, as real ones do.
+- **The current of a tank is smooth.** It was given in blocks of 25 cm, with a jump at every seam.
+- **Water levels stand still** unless somebody disturbs them. Floods in the caves stay.
+
+## BM
+
+Smoother pictures while moving.
+
+- **While you move, a picture takes much less time:** 46 ms instead of 76 on one recorded walk, 36 instead of 51 in the giant hall. The game looked for the same rock surfaces again and again.
+- **"The Caverns, first try" is gone** from the list, with its old map maker. The Grottos keep everything they had.
+
+
+## BL
+
+A body, and a new Complex.
+
+- **You move with a simulated body** in every level: it walks, stoops, crawls, squeezes and swims by its own limbs, and pulls itself up ledges, wet banks and chimneys with its hands. Arms get tired. Feet and strokes splash and can be heard. The body is not visible yet.
+- **Gear:** I goes through what you wear, U takes it off or puts it on, B sets the bag down or takes it up. The suit always stays on.
+- **The Complex, a first whole draft:** works of five eras with railways, mine workings, shafts and quarters; doors open with E; water that flows.
+
+- **Falling:** specks of dust that you fall past, and nothing else. A place is now made in the background, so the fall no longer stands still while it is prepared.
+
+Known: the works are far too small and too alike, their signs are still German, and their bricks too large: the next round is about that. Nobody has yet walked the whole caves with the new body; where it gets stuck, R brings it back.
+
+## BK
+
+A desert to walk in, and an aquarium that is no longer one building repeated.
+
+- **The Salt Road**, new in the list: the desert above The Complex. A salt flat, dunes, ravines and dry washes, seen for tens of kilometres; footprints in the sand, salt that cracks underfoot, wind, dusk and stars. A stair on the salt leads down to a short corridor.
+- **Aquarius, second round:** each building grows round its own exhibit, with ramps, stacked courts, bridges and later additions; shared parking lots with approaches and covered walks; fuller laboratories and stores; kelp that bends with the current; waves seen from under water.
+- **The Pools are gone** from the game.
+
+Known: desert cliffs look too regular, its first seconds stutter, and light below ground there is simple. In the aquarium fittings repeat and the asphalt is wide and empty. Saving in the desert has not been tried.
+
+## BJ
+
+One engine for all levels.
+
+- **Every level loads what you see first**, not only the caves.
+
+Known: leaving out what lies behind closed walls still works only where the level is cut out of rock; levels that begin as open air follow.
+
 ## BI
 
 What you can see loads first.

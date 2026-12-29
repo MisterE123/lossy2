@@ -50,6 +50,8 @@ impl Ground {
     pub fn sure_of(&self, n: &Need) -> Option<&Feel> { self.have.iter().rev().find(|b| b.turn == self.turn && b.feel.holds(n)).map(|b| &b.feel) }
     /// how far it is to the rock from here, by the newest that knows it
     pub fn tell(&self, p: Vec3) -> Option<f32> { self.have.iter().rev().find_map(|b| b.feel.tell(p)) }
+    /// the number the solids have now
+    pub fn number(&self) -> u32 { self.turn }
     /// the body has gone elsewhere: nothing that is known, or on its way, is the rock there
     pub fn forget(&mut self) { self.have.clear(); self.ask.clear(); self.at = None; self.go = Vec3::ZERO; }
     /// other solids, all of them

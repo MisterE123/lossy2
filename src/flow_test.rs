@@ -323,7 +323,7 @@ impl Cave {
         Self::with_ground(prims,w,cells,None)
     }
     fn with_ground(prims: Vec<crate::plan::Prim>, mut w: Vec<crate::plan::Water>, cells: &[Vec<u32>], ground: Option<&str>) -> Option<Cave> {
-        if std::env::var("ALIKE").is_err() { return None; } use crate::plan::*; use glam::*; let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; /* a scene without broad shapes of its own, and mud on every floor */ let own = crate::scenes::get("pools").unwrap().source(); let of = "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 0u; }"; assert!(own.contains(of)); let src = crate::gpu::compose("flow", &own.replace(of, "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 1u; }"), &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], false);
+        if std::env::var("ALIKE").is_err() { return None; } use crate::plan::*; use glam::*; let g = crate::gpu::Gpu::new(&wgpu::Instance::default(), None).0; /* a scene without broad shapes of its own, and mud on every floor */ let own = crate::scenes::get("dark").unwrap().source(); let of = "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 0u; }"; assert!(own.contains(of)); let src = crate::gpu::compose("flow", &own.replace(of, "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 1u; }"), &["@", "field.wgsl", "wave.wgsl", "flow.wgsl"], false);
         let src = match ground {
             None => src,
             Some(field) => src.replace("fn map(p: vec3f) -> Hit {", &format!("{field}\nfn fullScene(p: vec3f) -> Hit {{")),
