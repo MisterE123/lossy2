@@ -1,0 +1,12 @@
+# Experiments for docs/ONE_WATER.md. Not part of the game.
+[package]
+name = "trial"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+wgpu = { version = "*", default-features = false, features = ["std", "wgsl", "vulkan", "dx12"] }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+glam = { version = "0.30", features = ["bytemuck"] }
+png = "0.17"
