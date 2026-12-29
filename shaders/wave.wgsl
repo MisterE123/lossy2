@@ -32,7 +32,10 @@ fn impactAt(p: vec3f, sprayRock: bool) -> f32 {
     let v = wu.impacts[i];
     if (!sprayRock && v.w < 0.0) { continue; }
     let radius = select(0.12 + 3.5 * abs(v.w), 0.18 + 10.0 * abs(v.w), sprayRock);
-    let x = (p - v.xyz) / radius;
+    var x = (p - v.xyz) / radius;
+    // Above a strike, spray wets a taller part of the wall than
+    // its spread across the pool. Leave the pool footprint alone.
+    if (sprayRock) { x.y *= select(1.0,0.41,x.y>0.0); }
     let weight = max(1.0 - dot(x, x), 0.0);
     gas += abs(v.w) * weight * weight;
   }

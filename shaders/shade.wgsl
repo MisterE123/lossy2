@@ -358,11 +358,11 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
       if (m.w!=wvKey(cell) || !wvIn(cell)) {continue;}
       let f = abs(site-vec2f(cell));
       let fade = exp(-0.13*max(wu.at.z-m.y,0.0));
-      let weight = (1.0-f.x)*(1.0-f.y)*smoothstep(0.36,0.04,abs(m.x-s.p.y));
+      let weight = (1.0-f.x)*(1.0-f.y)*smoothstep(0.57,0.06,abs(m.x-s.p.y));
       filmDepth += weight*fade*m.z;
     }
-    let wetRock = 1.0-exp(-filmDepth*275.0);
-    s.alb *= 1.0-0.50*wetRock;
+    let wetRock = 1.0-exp(-filmDepth*510.0);
+    s.alb *= 1.0-0.73*wetRock;
     s.rough = mix(s.rough,0.115,wetRock);
   }
   // Integrate contact with the four physical columns. Adjacent sheets
@@ -692,7 +692,7 @@ fn airLayer(p: vec3f, v: vec2f, gas: vec2f, time: f32, r: f32, path: f32, vertic
   }
   let column = gas.x + gas.y;
   let through = min(path / max(0.008, column * 2.7), 1.0);
-  let tau = through*gas.y*(16.0*density+112.0*rims.x)/max(abs(vertical),0.48);
+  let tau = through*gas.y*(12.0*density+156.0*rims.x)/max(abs(vertical),0.48);
   let cover = 0.52*(1.0-exp(-tau))*smoothstep(0.0,0.075,path);
   let churn = (1.0-exp(-column*105.0));
   return vec4f(tilt*(0.59+0.47*cover)*churn,cover,0.56+0.19*min(density,1.4)+1.3*rims.y);
@@ -816,15 +816,18 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   let f = 0.0204+0.9796*pow(rim,5.0);
   let ld = normalize(vw.tpos.xyz-p);
   let lamp = vw.torch.rgb*l.w;
-  // Backlighting and grazing incidence reveal the edge of a drop.
-  // Along the lamp axis most light goes straight through it.
-  let forward = pow(sat(0.5+0.5*dot(ld,d)),4.0);
+  // Clear water sends most of the light on through. Air in the
+  // broken part also returns light to an eye beside the lamp.
+  let phase = dot(ld,d);
+  let forward = pow(sat(0.5+0.5*phase),4.0);
+  let backscatter = pow(sat(-phase),4.0);
+  let broken = smoothstep(0.018,0.28,l.y);
   let blur = sat(1.0-length(sn.xyz));
   let rough = 0.17+0.27*blur;
   let spec = ggx(n,-d,ld,vec3f(0),rough,0.0,0.003);
   let edge = rim*rim;
-  var shine = lamp*(spec*0.23+vec3f(edge*(0.009+0.04*forward)));
-  var scatter = lamp*(0.046+0.22*forward+0.070*edge);
+  var shine = lamp*(spec*0.34+vec3f(edge*(0.014+0.04*forward)));
+  var scatter = lamp*(0.046+0.28*forward+0.070*edge+0.117*backscatter*broken);
   for (var i=0u;i<min(4u,u32(vw.misc.y));i++) {
     let light = lights[i];
     if (light.kind==3u) {
@@ -837,11 +840,13 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   // A curved thread sends part of the torch cone past the eye. Where
   // the slope turns away it catches the dim surroundings instead.
   let focus = exp(-3.8*rim-0.65*blur);
-  let clear = mix(behind*select(0.23+0.71*focus,0.43,l.y<0.0),bounce,f);
+  let clear = mix(behind*select(0.17+0.78*focus*focus,0.31,l.y<0.0),bounce,f);
   let glint = shine+abs(l.y)*scatter;
-  let shoulder = 0.34+0.52*max(behind.x,max(behind.y,behind.z));
+  // Reserve highlight headroom over pale stone, but keep the
+  // near field bounded even when the lamp is in the spray.
+  let shoulder = 0.30+0.066*broken+(0.52+0.48*broken)*max(behind.x,max(behind.y,behind.z));
   let litDrop = clear + glint/(1.0+max(glint.x,max(glint.y,glint.z))/shoulder);
-  return mix(behind,litDrop,1.0-exp(-sum.x));
+  return mix(behind,litDrop,1.0-exp(-sum.x*(1.0+0.23*broken)));
 }
 @fragment fn fs(@builtin(position) fp: vec4f) -> @location(0) vec4f {
   EYE = vw.eye.xyz; let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
@@ -1005,7 +1010,10 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
         let deeper = select(gas.x,below.gas.x,below.ok && abs(below.rest-wv.rest)<0.28);
         let airDepth = 0.48*gas.x+0.52*deeper;
         let path = smoothstep(0.025,0.27,depth);
-        let plume = 1.0-exp(-32.0*path*airDepth);
+        // The same moving folds and clear gaps that tilt the
+        // surface break up the light path into submerged air.
+        let boil = clamp(2.9*froth-1.14,0.45,1.65);
+        let plume = 1.0-exp(-30.0*path*airDepth*boil);
         let waterLight = torchAt(p+d1*depth*0.36);
         let beam = vw.torch.rgb*waterLight.w*0.025;
         let milky = vec3f(0.67,0.82,0.85)*(sky_*0.52+beam/(1.0+beam.g*2.7));
