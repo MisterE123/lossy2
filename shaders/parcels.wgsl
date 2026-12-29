@@ -14,3 +14,7 @@ const SLIDE = -1;
 const TORN_DROP = 2;
 const SPLASH = 3;
 fn laneWidth(l: Lip) -> f32 { return l.ds * select(0.5, 1.0, (l.links & 3u) == 3u); }
+// The history wraps at 32768 ticks. Carry the air fraction above
+// the birth tick, leaving sheet connectivity and the drop seed intact.
+fn birthOf(p: Parcel) -> u32 { return p.born & 65535u; }
+fn gasRatio(p: Parcel) -> f32 { return f32(p.born>>16u)/65535.0; }
