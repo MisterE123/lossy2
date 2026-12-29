@@ -1,9 +1,9 @@
 use super::*;
 
 impl Build<'_> {
-    pub(super) fn plate(&mut self, a: Frame, x: f32, y: f32, word: u32, _builder: u32) {
+    pub(super) fn plate(&mut self, a: Frame, x: f32, y: f32, word: u32, builder: u32) {
         let f = a.on(x, y, 0.013, 0.);
-        let label = word % 6;
+        let label = word + 6*(builder & 1);
         self.out.add(f.block([0.; 3], [0.234, 0.079, 0.006]).mat(26).seed(label).layer(8));
         for k in [-1., 1.] {
             self.bar(f, [0.212*k, 0., -0.018], [0.212*k, 0., 0.012], 0.009, IRON);
@@ -16,83 +16,26 @@ impl Build<'_> {
     // A branch runs through the lintel to a tee in the passage main.
     // Both parts are measured from the surveyed passage axis.
     pub(super) fn branch(&mut self, p: &Parcel, s: &Space, f: Frame, h: f32, l: f32) {
-        if !matches!(s.usage,"Passage"|"Branch"|"Block"|"Heading"|"Approach"|"Gallery"|"Cross passage"|"Bypass"|"Service"|"Mine"|"Drift"|"Freight"|"Chord"|"Water main"|"Assembly hall"|"Turbine hall"|"Quarry hall"|"Settling hall"|"Haul road") || h<2.47 {return}
-        use crate::scenes::complex_map::{WATER,AIR,ORDERS,POWER,HEAT};
-        // Keep mains out of the crane envelope. The two wall racks
-        // carry supply and return, with short tap-offs on the door side.
-        if matches!(s.usage,"Assembly hall"|"Turbine hall"|"Quarry hall"|"Settling hall") {
-            let w=s.plan.half.y as f32-0.49;
-            let level=(h*0.36).clamp(3.38,4.2);
-            let n=(l/2.4).ceil() as i32;
-            for k in [-1.,1.]{
-                let x=k*w;
-                for i in 0..=2 {
-                    let y=level+0.32*i as f32;
-                    let r=if i==2 {0.044}else if s.traffic.has(HEAT|WATER) {0.129}else{0.086};
-                    self.bar(f,[x,y,-l],[x,y,l],r,if i==2 {8}else if i==1 {ZINC}else{5});
-                    for j in 0..n {
-                        let z=l*((2*j+1) as f32/n as f32-1.);
-                        self.bar(f,[x,y,z-0.044],[x,y,z+0.044],r+0.028,IRON);
-                        self.bar(f,[x,y,z],[x+k*0.58,y,z],0.031,IRON);
-                    }
-                }
-                for o in p.arrivals(s) {
-                    if o.door==Door::Bricked {continue}
-                    let q=f.q.conjugate()*(world(origin(p)+o.at,o.sill)-f.p);
-                    if q.x*k<w-0.29 {continue}
-                    let r=if o.traffic.has(WATER){0.071}else{0.037};
-                    let y=if o.traffic.has(POWER) && !o.traffic.has(WATER){level+0.64}else{level};
-                    let tap=o.height as f32+0.23;
-                    self.bar(f,[x,y,q.z],[x,tap,q.z],r,5);
-                    self.bar(f,[x,tap,q.z],[q.x+k*0.44,tap,q.z],r,5);
-                    self.bx(f,[x,tap,q.z],[r+0.051,r+0.051,r+0.051],CAST);
-                }
-            }
-            return
-        }
-        let y = (h-0.194).min(2.82);
-        let l=l+if matches!(s.usage,"Freight"|"Mine"){0.}else{0.13};
-        let radius=if s.traffic.has(WATER){0.067}else if s.traffic.has(AIR){0.083}else{0.032};
-        self.bar(f,[0.,y,-l],[0.,y,l],radius,if radius>0.07 {ZINC}else{5});
-        if s.traffic.has(ORDERS|POWER) || s.gauge.is_some(){
-            for x in [0.108,0.165,0.222] {self.bar(f,[x,y,-l],[x,y,l],0.021,8)}
-        }
+        if !matches!(s.usage,"Passage"|"Branch"|"Block"|"Heading") || h<2.47 {return}
+        let y = h-0.194;
+        self.bar(f,[0.,y,-l],[0.,y,l],0.032,5);
         for i in 0..(l*0.8).ceil() as i32 {
             let z = (i as f32+0.5)*2.*l/(l*0.8).ceil()-l;
-            self.bar(f,[0.,y,z],[0.,h+0.09,z],0.015,IRON);
-            self.bx(f,[0.096,y-0.031,z],[0.17,0.013,0.027],IRON);
-            self.bar(f,[0.,y,z-0.026],[0.,y,z+0.026],radius+0.016,IRON);
+            self.bx(f,[0.,y+0.086,z],[0.018,0.117,0.019],IRON);
+            self.bar(f,[0.,y,z-0.026],[0.,y,z+0.026],0.047,IRON);
         }
         for door in p.openings.iter().filter(|o|o.pair.contains(&s.key)) {
             let Some(room) = p.spaces.iter().find(|r|door.pair.contains(&r.key) && r.shape==Shape::Room) else {continue};
-            if door.door==Door::Bricked {continue}
             let a = frame(p,room);
             let d = f.q.conjugate()*(world(origin(p)+door.at,door.sill)-f.p);
-            if d.x.abs()<0.34 {continue}
             let exit = f.at(0.,y,d.z);
             let local = a.q.conjugate()*(exit-a.p);
             let z = 0.32-room.plan.half.x as f32;
             let top = room.height as f32-0.34;
             let turn = a.at(local.x,local.y,z);
-            let load=door.faces[0].traffic;
-            let (r,metal)=if load.has(WATER){(0.045,5)}else if load.has(AIR){(0.069,ZINC)}else{(0.022,8)};
-            self.add(Prim::pipe(exit,turn,r,0.,0.002),metal);
-            self.bar(a,[local.x,local.y,z],[local.x,top,z],r,metal);
-            // Carry the branch to the room feed even for an off-centre door.
-            self.bx(a,[local.x,top,z],[0.108,0.083,0.115],5);
-            self.bar(a,[local.x,top,z],[0.,top,z],r,metal);
-            if room.usage=="Refuge" {
-                let back=room.plan.half.x as f32-0.17;
-                self.bar(a,[0.,top,z],[0.,top,back],0.025,8);
-                self.bar(a,[0.,top,back],[-0.43,top,back],0.025,8);
-                self.bar(a,[-0.43,top,back],[-0.43,1.49,back],0.022,8);
-                self.bx(a,[-0.43,1.47,back],[0.093,0.097,0.068],CAST);
-            }
-            self.bar(a,[local.x,local.y,z-0.29],[local.x,local.y,z-0.21],r+0.045,CAST);
-            if load.has(POWER|ORDERS) {
-                self.add(Prim::rod(exit+f.q*vec3(0.15,0.,0.),turn+a.q*vec3(0.13,0.,0.),0.019,0.019),8);
-                self.bx(a,[local.x+0.14,local.y,z],[0.091,0.09,0.078],5);
-            }
+            self.add(Prim::pipe(exit,turn,0.025,0.,0.002),5);
+            self.bar(a,[local.x,local.y,z],[local.x,top,z],0.029,IRON);
+            self.bx(a,[local.x,top,z],[0.108,0.064,0.083],5);
         }
     }
 
@@ -125,7 +68,7 @@ impl Build<'_> {
         }
     }
 
-    pub(super) fn drain(&mut self, a: Frame) {
+    fn drain(&mut self, a: Frame) {
         self.out.add(a.block([0., -0.058, 0.], [0.24, 0.087, 0.178]).carve().layer(7).mat(8));
         for k in [-1., 1.] {
             self.bx(a, [0., -0.018, k*0.17], [0.26, 0.023, 0.02], IRON);
@@ -137,9 +80,9 @@ impl Build<'_> {
 
     pub(super) fn services(&mut self, p: &Parcel, s: &Space, f: Frame, w: f32, l: f32, h: f32, builder: u32) {
         if w < 0.81 || l < 0.93 || h < 2.08 {return}
-        let plant = matches!(s.usage, "Engines"|"Fuel"|"Filter"|"Cooling"|"Workshop"|"Pumps"|"Pump recess"|"Fan room");
-        let wet = matches!(s.usage, "Water"|"Reservoir"|"Flood basin"|"Cooling"|"Kitchen"|"Wash"|"Pumps"|"Pump recess"|"Water gallery");
-        let electric = matches!(s.usage, "Command"|"Exchange"|"Receiving"|"Guard"|"Radio"|"Relay"|"Printer"|"Lamp room"|"Battery"|"Telephone"|"Cable");
+        let plant = matches!(s.usage, "Engines"|"Fuel"|"Filter"|"Cooling"|"Workshop"|"Pump room");
+        let wet = matches!(s.usage, "Water"|"Reservoir"|"Flood basin"|"Cooling"|"Kitchen"|"Wash");
+        let electric = matches!(s.usage, "Command"|"Exchange"|"Receiving"|"Guard");
         let stores = matches!(s.usage, "Stores"|"Racks"|"Powder store"|"Fuse store"|"Magazine");
         let beds = matches!(s.usage, "Bunks"|"Ward"|"Infirmary"|"Rest"|"Refuge"|"Shelter");
         let a = f.on(0., 0., l, PI);
@@ -198,7 +141,7 @@ impl Build<'_> {
                 if wet {
                     self.drain(a.on(-x, 0., 0.68, 0.));
                     if p.work.is_some_and(|v|v.state.water>0.17) {
-                        self.seep(a.at(-x,1.35,0.67),a.p.y);
+                        self.source(a.at(-x,1.35,0.67),"drip",0.64,44);
                     }
                     self.plate(a, -x+hand*0.64, 1.12, 2, builder);
                 }

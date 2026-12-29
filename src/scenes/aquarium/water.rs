@@ -12,14 +12,14 @@ pub fn habitats(s:&Campus,w:&Wing)->Vec<Habitat>{
     w.panes.iter().enumerate().map(|(i,&span)|{
         let key=hash(&[w.key,i as u32,0xf397]);
         let centre=left+span*0.5;left+=span;
-        let cave=s.way==Some(Way::Limestone) && w.key==s.wings[0].key && i==0;
-        let dry=!cave && span>=6. && key%17==0;
-        let leaking=!dry && !cave && mix(key)%11==0;
-        let bed=if cave {Bed::Limestone} else if span>9. && key%3!=0 {Bed::Kelp}
+        let cave=w.way==Some(Way::Limestone) && i==0;
+        let dry=!w.slide && !cave && span>=6. && key%17==0;
+        let leaking=w.front>w.depth/2.+6.35 && !w.slide && !dry && !cave && mix(key)%11==0;
+        let bed=if cave {Bed::Limestone} else if span>9. && (key%3!=0 || s.history.tide>0.6) {Bed::Kelp}
             else if span<6. {Bed::Roots} else if key%2==0 {Bed::Shoal}else{Bed::Outcrop};
         let bottom=if span<5. {0.73} else {0.12};
         let level=if dry {bottom}else if leaking {1.64} else if span<5. {2.16} else {w.deck-0.27};
-        Habitat{key,bed,centre,span,bottom,level,depth:s.depth,dry,leaking}
+        Habitat{key,bed,centre,span,bottom,level,depth:w.depth,dry,leaking}
     }).collect()
 }
 fn thickness(head:f32,span:f32)->f32{
@@ -50,7 +50,7 @@ impl Build<'_> {
         self.o.alive.push(Alive{kind:3,pos:tip,seed,count:12,color:Vec3::X,size:vec3(0.12,tip.y-floor+0.4,0.12),par:vec4(period,d.phase,tip.y-floor,d.size)})
     }
     pub(super) fn tanks(&mut self,s:&Campus,w:&Wing,f:F){
-        let d=s.depth;
+        let d=w.depth;
         let h=w.deck;
         let mut sources=Vec::new();
         let mut area=0.;
@@ -64,8 +64,9 @@ impl Build<'_> {
             let bottom=a.bottom;
             let level=a.level;
             let height=if width<5. {2.46}else{h};
-            let tint=match a.bed{Bed::Kelp=>vec3(0.066,0.58,0.75),Bed::Limestone=>vec3(0.42,0.68,0.66),
+            let mut tint=match a.bed{Bed::Kelp=>vec3(0.066,0.58,0.75),Bed::Limestone=>vec3(0.42,0.68,0.66),
                 Bed::Roots=>vec3(0.27,0.57,0.43),Bed::Shoal=>vec3(0.14,0.69,0.76),Bed::Outcrop=>vec3(0.08,0.39,0.69)};
+            tint=tint.lerp(vec3(0.24,0.44,0.29),0.34*(1.-s.history.tide));
             let centre=g.sub(0.,0.,-d*0.5,0.);
             if !a.dry{self.pool(centre,water,d-1.,bottom,level,tint,r.range(0.043,0.093),r.range(0.09,0.27))}
             self.b(centre,[0.,bottom*0.5,0.],[width,bottom,d],SAND);
@@ -356,7 +357,7 @@ impl Build<'_> {
             self.growth(a+Vec3::Y*0.26,1.54,&mut rng,j%2==0,w.old);
         }
     }
-    fn growth(&mut self,p:Vec3,head:f32,r:&mut Rng,tall:bool,old:bool){
+    pub(super) fn growth(&mut self,p:Vec3,head:f32,r:&mut Rng,tall:bool,old:bool){
         let h=if tall{head*r.range(0.68,0.98)}else{head.min(1.2)*r.range(0.34,0.8)};
         let seed=r.u();
         // The same marked cell that carries a floating object past this root.

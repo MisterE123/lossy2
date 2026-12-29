@@ -291,15 +291,21 @@ pub struct Sump {
     pub sheets: Vec<(u32, f32, f32)>, // mark, rest level, signed inverse area
 }
 impl Sump {
-    /// The world is at rest unless the player disturbs it: what leaks out is
-    /// pumped back as fast, and the level stands still.
-    fn volume(&self) -> f32 { self.capacity * self.inflow / self.pump }
+    fn volume(&self, time: f32) -> f32 {
+        // Integrate each constant-discharge leg exactly. A distant or newly
+        // loaded circuit has the same inventory as if it had stayed resident.
+        let fill = self.capacity / self.inflow;
+        let drain = self.capacity / (self.pump - self.inflow);
+        let period = fill + drain;
+        let t = (time + self.phase * period).rem_euclid(period);
+        if t < fill { t * self.inflow } else { (period - t) * (self.pump - self.inflow) }
+    }
 }
 impl Plan {
-    pub fn balance(&mut self) -> bool {
+    pub fn balance(&mut self, time: f32) -> bool {
         let mut changed = false;
         for sump in &self.sumps {
-            let volume = sump.volume();
+            let volume = sump.volume(time);
             for &(mark, rest, share) in &sump.sheets {
                 let Some(w) = self.waters.iter_mut().find(|w| w.mask[0] == mark) else { continue };
                 let level = rest + volume * share;
@@ -313,7 +319,7 @@ impl Plan {
         changed
     }
 }
-#[derive(Default, Clone)] pub struct Plan { pub things: Vec<crate::moving::Hinge>, pub waves: Option<std::sync::Arc<crate::waves::Chart>>, pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
+#[derive(Default, Clone)] pub struct Plan { pub waves: Option<std::sync::Arc<crate::waves::Chart>>, pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
     pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
     pub sets: Vec<Set>, /// for the finder: what was built, where, and how big
@@ -396,9 +402,6 @@ impl Plan {
     }
     /// keep only what touches the box, give ids, put in building order. The engine calls this after plan().
     pub fn finish(&mut self, a: &Aabb) {
-        self.things.retain(|h|a.grow(3.5).has(h.pivot));
-        self.things.sort_by_key(|h|h.key);
-        self.things.dedup_by_key(|h|h.key);
         self.prims.retain(|p| a.hits(p.lo, p.hi)); ordered(&mut self.prims);
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); /* a round one is a table for others too: open_seas has said whether it is needed (caverns_basin.rs) */ self.waters.retain(|w| w.round() || a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
         let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d)); let mut had = std::collections::HashSet::new(); self.bodies.retain(|b| had.insert(b.key));

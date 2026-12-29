@@ -30,6 +30,25 @@ impl Build<'_>{
                 self.pipe(side,[-a-1.22,0.,1.22],[-a-1.22,w.roof,1.22],0.14,if w.old{BRONZE}else{WALL});
                 self.rod(side,[0.,y+0.26,1.2],[0.,w.roof,1.2],0.058,STEEL);
             }
+            // The first turns are over a closed plinth. End the infill
+            // only where a person can pass beneath both edge girders.
+            if i>0 && y<2.62{
+                self.b(side,[-a,y*0.5-0.1,0.],[2.54,y+0.12,2.54],if w.old{GLAZE}else{WALL});
+            }
+            if i<flights && y<2.62{
+                let span=2.*a-2.52;
+                let run=span*((2.62-y)*4./w.deck).min(1.);
+                let n=(run/1.28).ceil() as i32;
+                let pitch=run/n as f32;
+                for j in 0..n{
+                    let s=j as f32*pitch;
+                    let head=y+s*w.deck/(4.*span);
+                    if head>0.17{
+                        self.b(side,[-a+1.26+s+pitch/2.,head/2.-0.065,0.],
+                            [pitch+0.04,head-0.035,2.54],if w.old{GLAZE}else{WALL});
+                    }
+                }
+            }
             if i<flights{self.flight(side,-a+1.26,a-1.26,y,y+w.deck/4.,m)}
             else{
                 // The upper landing runs out over the last turn.

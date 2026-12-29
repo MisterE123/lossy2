@@ -2,4 +2,3 @@
 scenes::bunker::tests::walkable
 scenes::caverns::fall_tests::nothing_thin_is_left
 scenes::caverns::brook_tests::every_stream_goes_somewhere_18
-scenes::stroll::tests::body_follows_the_written_way

@@ -1,9 +1,9 @@
-//! Public rooms and service routes grow on opposite sides of a supply main.
-//! Local +z faces the forecourt. Adjacent wings meet at the ends of the tanks.
+//! A continuous indoor fabric. Parking courts are holes in the roof.
+//! All plan coordinates are local to integer-metre property addresses.
 use super::*;
 use std::f32::consts::{PI, FRAC_PI_2 as RIGHT};
 pub mod campus;
-use campus::{Campus,Wing,Way,mix,survey};
+use campus::{Campus,Wing,Way,P,Rect,pt,mix,survey};
 mod buildings;
 mod lantern;
 mod additions;
@@ -61,10 +61,17 @@ impl F {
     fn sub(self,x:f32,y:f32,z:f32,yaw:f32)->F {F{o:self.at(x,y,z),q:self.q*Quat::from_rotation_y(yaw)}}
     fn yaw(self)->f32 {let d=self.q*Vec3::Z; d.x.atan2(d.z)}
 }
-fn frame(s:&Campus,w:&Wing,origin:[i64;2])->F {
-    let (x,z)=s.turn(w.x,w.z);
-    F{o:vec3((s.x-origin[0]) as f32+x,0.,(s.z-origin[1]) as f32+z),
-      q:Quat::from_rotation_y(((s.quarter+w.axis)%4) as f32*RIGHT)}
+impl F{
+    fn line(self,a:P,b:P)->(F,f32){
+        let e=b.sub(a);let c=a.add(b).mul(0.5);
+        (self.sub(c.x,0.,c.z,(-e.z).atan2(e.x)),e.len())
+    }
+}
+fn root(s:&Campus,origin:[i64;2])->F{
+    F{o:vec3((s.x-origin[0]) as f32,0.,(s.z-origin[1]) as f32),q:Quat::IDENTITY}
+}
+fn frame(s:&Campus,w:&Wing,origin:[i64;2])->F{
+    root(s,origin).sub(w.site.c.x,0.,w.site.c.z,w.axis as f32*RIGHT)
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 pub enum Detail { Skyline, Facade, Inside }
@@ -116,106 +123,105 @@ impl Build<'_>{
         self.o.sounds.push(Sound{pos:f.p(c),kind,gain,seed:self.key})
     }
 }
-/// Far clients can request a survey relative to a permanent integer origin.
-/// The same frontages, glazing, roof profile and light positions are used at
-/// each resolution. Only the full scene supplies walking surfaces.
+/// Query a permanent address at the requested footprint. All distance
+/// bands start from the same deeds and the same court boundary.
 pub fn landscape(seed:u32,origin:[i64;2],a:&Aabb,detail:Detail,out:&mut Plan){
-    let centre=(a.lo+a.hi)*0.5;
-    let sites:Vec<_>=survey(seed,origin[0]+centre.x.round() as i64,origin[1]+centre.z.round() as i64,((a.hi-centre).max_element().ceil() as i64)+46).collect();
+    let mid=(a.hi+a.lo)*0.5;
+    let radius=(a.hi-mid).max_element().ceil() as i64;
     let mut b=Build{o:out,key:seed};
-    b.parking(seed,origin,a,detail,&sites);
-    for s in &sites{
-        let root=F{o:vec3((s.x-origin[0]) as f32,0.,(s.z-origin[1]) as f32),q:Quat::from_rotation_y(s.quarter as f32*RIGHT)};
-        for j in &s.joins{
-            let g=root.sub(j.x,0.,j.z,j.dir as f32*RIGHT);
-            if a.grow(26.).has(g.o){b.connection(s,j,g,detail)}
+    for mut s in survey(seed,origin[0]+mid.x.round() as i64,origin[1]+mid.z.round() as i64,radius+14){
+        let g=root(&s,origin);
+        b.key=s.key;
+        let near=|p:P,r:f32| {
+            let c=g.at(p.x,0.,p.z);
+            (c.x-mid.x).abs().max((c.z-mid.z).abs())<=radius as f32+r+7.
+        };
+        if detail==Detail::Skyline{
+            b.skin(&s,g,false);
+            b.parking(&s,g,a,detail);
+            continue
         }
-        if s.covered && a.grow(36.).has(root.o){b.arcade(s,root,detail)}
-        for (i,w) in s.wings.iter().enumerate(){
-            let f=frame(s,w,origin);
-            if !a.grow(74.).has(f.o){continue;}
+        s.develop();
+        b.skin(&s,g,true);
+        b.parking(&s,g,a,detail);
+        for (p,q) in campus::edges(&s.hull){
+            let (wall,len)=g.line(p,q);
+            if len<6. || !near(p.add(q).mul(0.5),len/2.){continue}
+            // Both freeholders leave a door at the common midpoint.
+            let h=s.history.roof;
+            let at=wall.sub(0.,0.,0.13,0.);
+            b.wall(at,-len/2.,len/2.,h,&[(0.,3.95,3.35)],if s.history.age>0.55{BRICK}else{WALL});
+            b.strip(at,[0.,3.22,0.29],1.7,WHITE*1.7);
+            if detail==Detail::Inside{
+                let count=(len/12.).ceil() as i32;
+                for i in 0..count{
+                    let x=len*((i as f32+0.5)/count as f32-0.5);
+                    if x.abs()<3.{continue}
+                    b.b(at,[x,1.46,0.17],[3.5,2.35,0.13],if s.history.wear<0.6{MURAL}else{PAINT});
+                    b.strip(at,[x,2.92,0.46],1.45,WHITE);
+                }
+            }
+        }
+        if detail==Detail::Inside{
+            for r in s.ribs(){
+                let (f,len)=g.line(r.a,r.b);
+                if near(r.a.add(r.b).mul(0.5),len/2.){b.fabric(&s,f,len,r.retained)}
+            }
+        }
+        for w in &s.wings{
+            if !near(w.site.c,w.site.u.max(w.site.v)+2.){continue}
             b.key=w.key;
-            if detail==Detail::Skyline {
-                b.mass(s,w,f);
-                continue
-            }
-            if detail==Detail::Inside && (w.trunk() || w.plant){
-                b.loading(f.sub(0.25*w.width,0.,w.back,PI),s.apron(w));
-            }
-            if !w.trunk(){b.addition(s,w,f,detail);continue;}
-            b.shell(s,w,i,f,detail);
-            if s.lantern(w){b.lantern(s,w,f,detail)}
-            if detail!=Detail::Inside {continue;}
-            b.tanks(s,w,f);
-            b.works(s,w,f);
-            b.court(s,w,f);
-            if i==0 {if let Some(way)=s.way {b.way(s,w,f,way)}}
+            b.house(&s,w,frame(&s,w,origin),detail);
         }
     }
 }
 fn closest(seed:u32)->Campus{
-    survey(seed,0,0,520).min_by_key(|s|s.x*s.x+s.z*s.z).expect("a district has a first door")
+    let mut range=400; let mut s=loop{if let Some(s)=survey(seed,0,0,range).into_iter().filter(|s|!s.yard.is_empty()).min_by_key(|s|s.x*s.x+s.z*s.z){break s}range*=2;};
+    s.develop();s
+}
+fn entrance(s:&Campus)->(Vec3,f32){
+    let (a,b)=s.fronts().into_iter().max_by(|(a,b),(c,d)|a.sub(*b).len().total_cmp(&c.sub(*d).len())).unwrap();
+    let (f,len)=root(s,[0,0]).line(a,b);
+    let n=(len/27.).ceil();
+    (f.at(-len*0.5+len*(0.5+(n*0.5).floor())/n,1.62,8.),f.yaw())
 }
 impl Scene for Aquarium {
     fn id(&self)->&'static str {"aquarium"}
-    fn opaque_depth(&self,m:u32)->Option<f32>{
-        matches!(m,CONCRETE|WALL|TILE|STEEL|WOOD|ASPHALT|FRAME).then_some(0.025)
-    }
     fn title(&self)->&'static str {"The Night Aquarium"}
     fn shader(&self)->&'static str {"aquarium.wgsl"}
     fn span(&self)->Vec3 {vec3(112.,32.,112.)}
     fn env(&self)->Env {Env{solid:false,sky:vec3(0.001,0.0015,0.003),ambient:0.0014,fog_density:0.003,haze:vec3(0.002,0.0025,0.004),torch_power:12.,..Env::default()}}
     fn spawn(&self,seed:u32)->(Vec3,f32){
-        let s=closest(seed);let w=&s.wings[0];let f=frame(&s,w,[0,0]);
-        (f.at(0.,1.62,w.front+24.),f.yaw())
+        entrance(&closest(seed))
     }
     fn plan(&self,seed:u32,a:&Aabb,out:&mut Plan){landscape(seed,[0,0],a,Detail::at(0.),out);horizon::distant(seed,[0,0],(a.lo+a.hi)*0.5,out)}
     fn ground(&self,m:u32,_:Vec3)->Ground {match m{
         TILE|PINK|GLAZE=>Ground::Tile,STEEL|PIPE|GRATE|FRAME=>Ground::Plate,WOOD=>Ground::Wood,
         CLOTH=>Ground::Cloth,RUBBER=>Ground::Rubber,SAND=>Ground::Gravel,ROCK|LIME=>Ground::Rock,_=>Ground::Concrete}}
     fn views(&self,seed:u32)->Vec<(String,Vec3,f32,f32)> {
-        let mut views=vec![];
+        let mut result=vec![];
+        let (p,y)=entrance(&closest(seed));
+        result.push(("forecourt".into(),p,y,0.07));
         let mut seen=std::collections::HashSet::new();
-        let mut sites:Vec<_>=survey(seed,0,0,1250).collect();
-        sites.sort_by_key(|s|s.x*s.x+s.z*s.z);
-        for s in sites{
-            for (i,w) in s.wings.iter().enumerate(){
+        for mut s in survey(seed,0,0,480){
+            s.develop();
+            for w in &s.wings{
                 let f=frame(&s,w,[0,0]);
-                let mut spot=|name:&str,x,y,z,yaw,pitch|if seen.insert(name.to_owned()){views.push((name.into(),f.at(x,y,z),f.yaw()+yaw,pitch))};
-                spot("across-asphalt",0.,1.62,w.front+24.,0.,0.1);
-                if !w.trunk(){
-                    if w.radius>0. {spot("the-column",0.,1.62,w.front-1.8,0.,0.18)}
-                    if w.levels>0 && w.radius==0. {spot("stacked-court",0.,w.deck+1.62,w.front-2.6,0.,-0.24)}
-                    continue;
+                let name=if let Some(way)=w.way{format!("{way:?}")}
+                    else if w.slide{"Complex".into()}else if w.bank(){"windows".into()}
+                    else if w.lagoon(){"bath".into()}else if w.works(){"filters".into()}
+                    else if w.stage(){"auditorium".into()}else if w.radius>0.{"column".into()}else{"gallery".into()};
+                if seen.insert(name.clone()){
+                    result.push((name,f.at(0.,1.62-w.cut,w.front-2.),f.yaw(),0.07));
                 }
-                spot(if w.old {"old-wing"}else{"new-wing"},0.,1.62,4.,0.,0.1);
-                spot("delivery",w.width*0.25,1.62,s.back()-5.,0.,0.);
-                spot("upper-walk",w.width*0.5-3.,w.deck+1.62,2.,0.9,-0.38);
-                spot("water-main",0.,1.62,-s.depth-5.96,RIGHT,0.);
-                if w.theatre {spot("theatre",w.width*0.5-3.,1.62,14.,2.2,0.12)}
-                else {spot("information",0.,1.62,w.front-2.,0.,0.1)}
-                if i==0 {if let Some(way)=s.way{spot(&format!("{way:?}"),-w.width*0.5+1.,1.62,s.way_at(),RIGHT,0.)}}
             }
         }
-        views
+        result
     }
 }
-
-// Draw a square metre from ground floors and entrance aprons. Stroll checks
-// body clearance against the solids and records each rejected ticket.
+// A uniform draw from the ground plan, including the large open courts.
+// The body rejects tickets inside solids and records each rejection.
 pub(super) fn draw_start(seed:u32,k:u32)->Vec3{
-    let mut rng=Rng::new(&[seed,k,0x94cd]);
-    let sites:Vec<_>=survey(seed,0,0,520).collect();
-    let mut choices=vec![];
-    let mut area=0.;
-    for s in &sites{
-        for (i,w) in s.wings.iter().enumerate(){
-            let apron=if i==0{13.}else{0.};
-            area+=w.width*(w.front+apron-w.back);
-            choices.push((area,s,w,apron));
-        }
-    }
-    let ticket=area*rng.f();
-    let (_,s,w,apron)=choices.into_iter().find(|(a,_,_,_)|*a>=ticket).unwrap();
-    frame(s,w,[0,0]).at(w.width*(rng.f()-0.5),0.,rng.range(w.back,w.front+apron))
+    let mut r=Rng::new(&[seed,k,0x94cd]);
+    vec3(r.range(-800.,800.),0.,r.range(-800.,800.))
 }

@@ -3,8 +3,8 @@ use super::*;
 impl Build<'_>{
     // A way's frame points out of the building. The outer partition and
     // dogleg leave a dry landing with no sight line back into the wing.
-    pub(super) fn way(&mut self,s:&Campus,w:&Wing,f:F,kind:Way) {
-        let g=f.sub(-w.width*0.5,0.,s.way_at(),-RIGHT);
+    pub(super) fn way(&mut self,w:&Wing,g:F,kind:Way) {
+
         let m=match kind {Way::Limestone=>LIME,Way::Baths=>TILE,Way::Dock=>PIPE,Way::Stage=>CLOTH,_=>CONCRETE};
         self.key=mix(w.key^0x55ee);
         self.b(g,[0.,-0.08,8.],[8.,0.2,16.],if kind==Way::Wash{WOOD}else{m});

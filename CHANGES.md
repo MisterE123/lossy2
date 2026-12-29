@@ -1,51 +1,5 @@
 # What is new
 
-## BQ
-- Your body no longer hangs on railings, stairs and door frames: it feels what is built exactly, and arms and legs give
-  way instead of holding you. In 1,440 simulated walks all arrived; before, 122 did not.
-- The view is steadier, and you walk at 2.0 m/s and run at 4.5 m/s.
-- Known: on stairs at a low frame rate the view still jumps; some stone pillars in The Complex stand on a point.
-
-## BP
-- The Complex is far larger: districts about 300 m wide with up to eleven levels, joined by freight tunnels over
-  kilometres. Hallways and rails lead somewhere: to halls, stations, shafts and stairs up to the desert.
-- Its rooms, walls and floors are new.
-- The falling screen waits until the open land can be drawn; The Salt Road could begin black before.
-- Rough: small rooms resemble each other, doors are plain, and the way from the works out into the desert.
-
-## BO
-
-Water comes to rest, and runs on every storey.
-
-- **Every stretch of water near you moves now, on every storey.** Until now the moving water was one square of 20 m around you, on one height. It lies in pieces on the real ground, and pieces where nothing happens rest.
-- **What is behind closed walls, floors and shut doors is not drawn**, in every level and not only in the caves.
-- **Jumps in the caves** are planned in half the time (7 s instead of 14 at the place measured).
-- **While you move**, more of the last picture is used again.
-
-- **The jiggling water in tanks and pools is repaired at its cause.** Where the bottom rose steeply (a post, a ladder, a stone just under the surface) the waves fed themselves without end. Now they cannot gain anything, and small ripples die away within seconds, as real ones do.
-- **The current of a tank is smooth.** It was given in blocks of 25 cm, with a jump at every seam.
-- **Water levels stand still** unless somebody disturbs them. Floods in the caves stay.
-
-## BM
-
-Smoother pictures while moving.
-
-- **While you move, a picture takes much less time:** 46 ms instead of 76 on one recorded walk, 36 instead of 51 in the giant hall. The game looked for the same rock surfaces again and again.
-- **"The Caverns, first try" is gone** from the list, with its old map maker. The Grottos keep everything they had.
-
-
-## BL
-
-A body, and a new Complex.
-
-- **You move with a simulated body** in every level: it walks, stoops, crawls, squeezes and swims by its own limbs, and pulls itself up ledges, wet banks and chimneys with its hands. Arms get tired. Feet and strokes splash and can be heard. The body is not visible yet.
-- **Gear:** I goes through what you wear, U takes it off or puts it on, B sets the bag down or takes it up. The suit always stays on.
-- **The Complex, a first whole draft:** works of five eras with railways, mine workings, shafts and quarters; doors open with E; water that flows.
-
-- **Falling:** specks of dust that you fall past, and nothing else. A place is now made in the background, so the fall no longer stands still while it is prepared.
-
-Known: the works are far too small and too alike, their signs are still German, and their bricks too large: the next round is about that. Nobody has yet walked the whole caves with the new body; where it gets stuck, R brings it back.
-
 ## BK
 
 A desert to walk in, and an aquarium that is no longer one building repeated.

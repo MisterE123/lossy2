@@ -88,7 +88,6 @@ pub fn compose(name: &str, own: &str, parts: &[&str], bodies: bool) -> String {
         src.push('\n');
         src.push_str(&shader("ice_view.wgsl"));
     }
-    if name == "flow" { src.push_str("\n"); src.push_str(&shader("limbs.wgsl")); }
     src
 }
 const TET: &str = "\nfn tet(i: i32) -> vec3f { return vec3f(f32(((i + 3) >> 1u) & 1), f32((i >> 1u) & 1), f32(i & 1)) * 2.0 - 1.0; }\n";

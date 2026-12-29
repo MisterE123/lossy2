@@ -13,8 +13,8 @@ impl Build<'_>{
             // Rise against the trunk, then cross the stair above head height.
             let high=h+2.4+i as f32*0.34;
             let elbow=z-0.3;
-            self.pipe(f,[u,y,z-6.32],[u,high,z-6.32],0.105,PIPE);
-            self.pipe(f,[u,high,z-6.32],[u,high,elbow],0.105,PIPE);
+            self.pipe(f,[u,y,z-2.41],[u,high,z-2.41],0.105,PIPE);
+            self.pipe(f,[u,high,z-2.41],[u,high,elbow],0.105,PIPE);
             self.pipe(f,[u,high-0.23,elbow],[u,high-0.14,elbow],0.149,BRONZE);
             let inlet=if i==0 {a.bottom+0.32}else{a.level-0.19};
             
@@ -66,23 +66,26 @@ impl Build<'_>{
             self.b(q,[-0.48,y,1.094],[if k%5==0{0.15}else{0.083},0.022,0.02],FRAME);
         }
     }
-    pub(super) fn works(&mut self,s:&Campus,w:&Wing,f:F){
-        let z=-s.depth;
+    pub(super) fn works(&mut self,w:&Wing,f:F){
+        let z=0.;
         let u=w.width*0.5;
         for (y,m,r) in [(3.52,PIPE,0.14),(3.91,ENAMEL,0.16),(4.31,STEEL,0.055)] {
-            self.pipe(f,[-u+0.2,y,z-6.32],[u-0.2,y,z-6.32],r,m);
+            self.pipe(f,[-u+0.2,y,z-2.41],[u-0.2,y,z-2.41],r,m);
             for j in -3..=3{
                 let x=u*j as f32/3.4;
-                self.pipe(f,[x-0.04,y,z-6.32],[x+0.04,y,z-6.32],r+0.043,BRONZE)
+                self.pipe(f,[x-0.04,y,z-2.41],[x+0.04,y,z-2.41],r+0.043,BRONZE)
             }
         }
         self.b(f,[0.,4.83,z-6.4],[w.width-0.4,0.51,0.83],STEEL);
         // The dock receives goods at the right. Dry stores occupy its far
         // edge and preparation is directly across its internal threshold.
-        let bay=w.width/5.;
-        for j in 0..5{
-            self.key=hash(&[w.key,j,0x47]);
-            let x=-u+(j as f32+0.5)*bay;
+        let extra=w.trains();
+        let count=5+2*extra;
+        let bay=w.width/count as f32;
+        for k in 0..count{
+            let j=if k<extra{0}else{(k-extra).min(4)};
+            self.key=hash(&[w.key,k,0x47]);
+            let x=-u+(k as f32+0.5)*bay;
             let g=f.sub(x,0.,z-7.25,0.);
             // Jamb guards and a painted cart lane carry through the doors.
             for side in [-1.,1.]{
@@ -91,7 +94,7 @@ impl Build<'_>{
                 self.b(g,[side*edge,0.93,0.232],[0.166,0.14,0.03],STRIPE);
                 self.b(g,[side*(edge-0.21),0.01,-0.54],[0.076,0.025,3.42],STRIPE);
             }
-            if j!=0{self.b(g,[-bay*0.5,2.9,-5.31],[0.19,5.8,10.62],CONCRETE)}
+            if k!=0{self.b(g,[-bay*0.5,2.9,-5.31],[0.19,5.8,10.62],CONCRETE)}
             self.b(g,[0.,5.88,-5.32],[bay,0.2,10.65],CONCRETE);
             self.wall(g,-bay*0.5,bay*0.5,5.8,&[(0.,if j==3 {4.3}else{2.25},3.4)],WALL);
             self.strip(g,[0.,5.73,-4.65],2.6,COLD);
@@ -264,7 +267,7 @@ impl Build<'_>{
                     if !store {
                         for side in [-1.,1.]{
                             self.b(g,[bay*0.25+side*1.91,0.035,-9.4],[0.12,0.032,2.8],STRIPE);
-                            self.pipe(g,[bay*0.25+side*2.05,0.,-11.34],[bay*0.25+side*2.05,1.21,-11.34],0.13,STRIPE)
+                            self.pipe(g,[bay*0.25+side*2.05,0.,-10.18],[bay*0.25+side*2.05,1.21,-10.18],0.13,STRIPE)
                         }
                     }
                 }
