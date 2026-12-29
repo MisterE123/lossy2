@@ -239,6 +239,23 @@ fn body_piece(seed: u32, pc: &Piece, discharge: &[(Vec3, i8)], rooms: &[&Hall], 
         let roof = h.0 + Vec3::Y * nearest.h;
         let law = fall_source(v, h.0, roof, walls(&lands.at(roof).a), age);
         pile(events, h.0, h.1, h.2, h.3, law); } }
+    // The frozen stream is still the bed. The lining peels away
+    // above it, independently of the draws for the stream and banks.
+    if lava && pc.cave.is_none() {
+        for (i,q) in ps.windows(2).enumerate() {
+            if !flat_(i) || q[0].w<1.1 || q[0].h<1.8 {continue;}
+            let mut crack = Rng::new(&[pc.key,i as u32,0x4c61]);
+            if !crack.chance(0.37) {continue;}
+            let d = flat(q[1].p-q[0].p).normalize_or(Vec3::X);
+            let p = (q[0].p+q[1].p)*0.5 + d.cross(Vec3::Y)*q[0].w*crack.range(-0.54,0.54);
+            if air(p) {continue;}
+            let w = (0.47*q[0].w).clamp(1.1,2.48);
+            let roof = p+Vec3::Y*q[0].h;
+            let age = since(pc.why.get(pc.why.len()/2),p);
+            pile(events,p+Vec3::Y*(q[0].pile+q[1].pile)*0.5,facing(d),
+                (w,1.25*w),crack.range(0.52,1.03),breaking(roof,LAVA,age));
+        }
+    }
     // banks of what the floods laid down, uneven
     if !lava && rm != ICE { for q in ps.windows(2) { let (a, b) = (&q[0], &q[1]); let w = (a.w + b.w) * 0.5; if w < 0.9 || steep(a.p, b.p).abs() > 0.5 || !r.chance(0.6) || air(a.p) { continue; } let p = a.p.lerp(b.p, r.f()); let sd = flat(b.p - a.p).normalize_or(Vec3::X).cross(Vec3::Y) * if r.chance(0.5) { 1.0 } else { -1.0 }; let hy = r.range(0.8, 1.1); f.push(Prim::ellipsoid(p + sd * w * r.range(0.45, 0.9) - Vec3::Y * (hy - r.range(0.05, 0.10 + 0.12 * w.min(3.0))), yawq(facing(sd) + r.range(-0.5, 0.5)), vec3(w * r.range(0.35, 0.7), hy, w * r.range(0.7, 1.5))).mat(floor_of(&c, p)).layer(L_FILL).blend(0.35)); } }
     v.extend(f);

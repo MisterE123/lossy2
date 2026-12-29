@@ -270,7 +270,9 @@ fn cob(p: vec3f, a: f32, b: f32, s0: f32, silt: f32) -> vec3f { let q = p + 0.03
 // grit between the stones: grains that lie clear of one another, each whole
 fn grain(c: vec3f) -> f32 { let r = 0.22 + 0.20 * tone(c.z * 0.7); return max(1.0 - c.x * c.x / (r * r), 0.0); }
 fn blunt(a: f32, b: f32, k: f32) -> f32 { let r = max(k - abs(a - b), 0.0); return min(a, b) - r * r / (4.0 * k); }
-fn foot(p: vec3f, h: Hit) -> f32 { if (h.tag.x > 0.5) { return h.tag.y + 0.35 * gn(p * 0.8); } return smoothstep(-0.02, 0.55, p.y - h.tag.y + 0.25 * gn(p * 0.8)) * 1.05; } // how thick the stones of a heap lie: none at its very foot
+fn foot(p: vec3f, h: Hit) -> f32 {
+  if (h.tag.x >= -3.0 && h.tag.x <= -2.0) { return 0.91+0.23*(h.tag.x+2.0); }
+  if (h.tag.x > 0.5) { return h.tag.y + 0.35 * gn(p * 0.8); } return smoothstep(-0.02, 0.55, p.y - h.tag.y + 0.25 * gn(p * 0.8)) * 1.05; } // how thick the stones of a heap lie: none at its very foot
 fn round_(c: vec3f) -> f32 { let r = 0.42 + 0.26 * tone(c.z * 0.7); return max(min(1.0 - c.x * c.x / (r * r), c.y * 4.5), 0.0); }
 // Distance back from the parent planes, in the frame of this piece.
 // Bedding, the surviving joint and the newly exposed interior.
@@ -831,7 +833,7 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     case 4u: { var a = mix(srgb(vec3f(0.57, 0.485, 0.36)), srgb(vec3f(0.48, 0.40, 0.305)), smoothstep(-0.2, 0.25, 0.6 * B[0] + 0.35 * B[1])); a *= 1.0 + 0.35 * B[2] + 0.2 * B[3]; return wetten(blendsoil(mat0(a, 0.93), SB, 0.6 * B[0] + 0.35 * B[1], B[3]), sat(1.6 * B[4]) * 0.7); }
     case 3u: { let f = 0.6 * B[4] + 0.35 * B[5]; let silt = 1.0 - smoothstep(0.02, 0.16, grain(e)) * step(tone(e.z * 0.77), smoothstep(0.0, 0.30, SD) * 1.05) * step(0.25 + 0.6 * smoothstep(0.05, 0.40, B[1]), tone(e.z * 0.41) + 0.12); var a = mix(srgb(vec3f(0.40, 0.38, 0.35)), srgb(vec3f(0.62, 0.57, 0.48)), tone(e.z)); a = mix(a, srgb(vec3f(0.42, 0.30, 0.20)), step(0.82, tone(e.z * 0.7)) * 0.7); a = mix(a, srgb(vec3f(0.17, 0.16, 0.155)), step(0.90, tone(e.z * 0.37)) * 0.8); a *= 1.0 + 0.5 * f; a = mix(a, srgb(vec3f(0.46, 0.375, 0.265)) * (1.0 + 0.4 * B[6]), silt * 0.85); return wetten(blendsoil(mat0(a, 0.72), SB, B[1], f), sat(0.45 + 1.3 * B[7]) * 0.9); }
     /* which stone it is, and how much of it looks out of the clay, the fine relief has found out just before */
-    case 20u: { let f = 0.6 * B[3] + 0.35 * B[4]; let see = fewer(B[0], B[1]); let clay = 1.0 - STN; var a = ownC(hostBed(p, mix(0.5, tone(RID), see))) * mix(0.90, 0.72 + 0.36 * tone(RID * 0.29), see) * (1.0 + 0.6 * f); let low = smoothstep(0.35, 0.0, p.y - h.tag.y + 0.2 * B[0]); var sl = mud * (0.8 + 0.5 * f); let under = smoothstep(0.35, 0.90, muddy(h)); if (max(low, under) > 0.0) { let s = bed(p).x; sl = mix(sl, soil(select(s, select(4.0, 2.0, s < 2.5), under > low), B[1], f), max(low, under)); } /* dust and smears of clay on nearly all of them */ let lies = smoothstep(0.45, 0.93, n.y + 0.10 * B[4]); a = mix(a, sl, max(clay, 0.07 + 0.26 * lies + 0.15 * clamp(1.3 * B[2] + 0.9 * f, -1.0, 1.0))); return wetten(mat0(a * (1.0 - 0.4 * c.cav), 0.9), sat(B[5] * 1.4) * 0.6); }
+    case 20u: { let f = 0.6 * B[3] + 0.35 * B[4]; let see = fewer(B[0], B[1]); let clay = 1.0 - STN; var a = ownC(hostBed(p, mix(0.5, tone(RID), see))) * mix(0.90, 0.72 + 0.36 * tone(RID * 0.29), see) * (1.0 + 0.6 * f); let low = select(smoothstep(0.35, 0.0, p.y - h.tag.y + 0.2 * B[0]),0.0,h.tag.x >= -3.0 && h.tag.x <= -2.0); var sl = mud * (0.8 + 0.5 * f); let under = smoothstep(0.35, 0.90, muddy(h)); if (max(low, under) > 0.0) { let s = bed(p).x; sl = mix(sl, soil(select(s, select(4.0, 2.0, s < 2.5), under > low), B[1], f), max(low, under)); } /* dust and smears of clay on nearly all of them */ let lies = smoothstep(0.45, 0.93, n.y + 0.10 * B[4]); a = mix(a, sl, max(clay, 0.07 + 0.26 * lies + 0.15 * clamp(1.3 * B[2] + 0.9 * f, -1.0, 1.0))); return wetten(mat0(a * (1.0 - 0.4 * c.cav), 0.9), sat(B[5] * 1.4) * 0.6); }
     case 5u: { let f = 0.6 * B[6] + 0.35 * B[7]; let l = h.lp + o; let parent = hostBed(p, h.tag.y); var a = ownC(parent) * (0.93 + 0.14 * fract(id * 7.3)); a *= 1.0 + 0.30 * B[0] + 0.18 * B[1] + 0.12 * B[2] + 0.18 * B[3] + 0.16 * B[4]; let vd = dot(l, normalize(vec3f(0.8, 0.35, -0.5))); let wv = vd + 0.16 * gn(l * 1.7 + 3.0) + 0.05 * gn(l * 6.0) + 0.012 * B[5]; let vein = abs(wv - floor(wv * 1.3) / 1.3 - 0.3) + 0.006 * smoothstep(0.0, 0.35, gn(l * 2.6 + 9.0)); a = mix(a, srgb(vec3f(0.80, 0.77, 0.70)), smoothstep(0.006, 0.002, vein) * step(0.55, id) * 0.8); a = mix(a, srgb(vec3f(0.60, 0.56, 0.48)), c.edge * 0.3);
       let upper = smoothstep(0.70, 0.98, h.lp.y / h.dim.y);
       if (parent.rock == 5u || parent.rock == 3u || parent.rock == 4u) {
@@ -1002,10 +1004,25 @@ fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     let stain = vec3f(0.67,0.52,0.39) + 0.22*B[1];
     let dirt = smoothstep(0.46,1.0,ng.y + 0.18*B[3]);
     q.albedo *= mix(vec3f(1.0),stain,face.y);
-    q.albedo *= 0.40 + 0.16*face.z;
-    q.albedo = mix(q.albedo,srgb(vec3f(0.40,0.315,0.225))*(0.96 + 0.35*B[2]),dirt*(0.31 + 0.27*face.x));
+    let age = f32((u32(-h.tag.x)>>9u)&15u)/15.0;
+    let film = age*smoothstep(-0.16,0.74,ng.y+0.36*B[2]+0.31*B[7]);
+    q.albedo *= 0.42 + (0.36-0.28*age)*face.z;
+    q.albedo = mix(q.albedo,srgb(vec3f(0.40,0.315,0.225))*(0.96 + 0.35*B[2]),dirt*(0.11 + 0.24*age + 0.24*face.x));
+    let lime = smoothstep(0.45,0.92,film+0.28*B[8]);
+    q.albedo = mix(q.albedo,vec3f(0.22,0.164,0.103)*(0.9+0.42*B[4]),0.62*lime);
     q.rough = mix(q.rough,0.94,0.55 + face.z*0.30);
-    q.wet *= 0.31 + 0.24*face.y;
+    q.wet = max(q.wet*(0.26+0.25*face.y),0.42*lime);
+  }
+  if (h.mat == 20u && h.tag.x >= -3.0 && h.tag.x <= -2.0) {
+    let age = -h.tag.x-2.0;
+    let powder = smoothstep(0.18,0.84,age+0.26*B[4]+0.18*B[3]);
+    let dust = vec3f(0.097,0.069,0.044)*(1.0+0.45*B[2]);
+    let grit = talusChip(vec2f(2.33*p.x+0.61*p.z,2.89*p.z-0.38*p.x));
+    let rock = ownC(hostBed(p,h.tag.y));
+    let clast = mix(q.albedo,rock*(0.71+0.38*B[1]),smoothstep(0.03,0.135,grit));
+    q.albedo = mix(clast*(0.36+0.20*STN),dust,(0.11+0.55*powder)*sat(ng.y+0.2));
+    q.rough = 0.9;
+    q.wet *= 0.3;
   }
   if (h.mat == 10u) { return wetten(q, 0.7); } if (h.mat == 21u) { return q; }
   if (h.mat == 15u || h.mat == 22u) { let g1 = gn(p * 90.0); let g2 = gn(p * 210.0); if (h.mat == 15u) { let u = h.lp.xy / h.dim.xy; let tri = max(-u.y * 0.9 - 0.45, abs(u.x) * 0.87 + u.y * 0.5 - 0.42); let d = min(abs(tri) - 0.055, length(u) - 0.10) + 0.03 * g2; let v = smoothstep(0.03, -0.02, d) * (0.65 + 0.35 * smoothstep(-0.2, 0.2, g1)); q.albedo = mix(q.albedo, srgb(vec3f(0.60, 0.16, 0.10)), v * 0.8); return q; }

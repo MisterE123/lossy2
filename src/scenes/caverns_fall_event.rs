@@ -10,7 +10,7 @@ struct Rockfall {
 
 // Uniform density within a bed. Add the first moments of tetrahedra
 // from an interior point, so fractured corners carry no load.
-fn falling_shape(p: &Prim) -> Shape {
+fn falling_shape(p: &Prim) -> (Shape,f32) {
     let mut sh = shape(p);
     let mut moment = Vec3::ZERO;
     let mut volume = 0.0;
@@ -25,7 +25,7 @@ fn falling_shape(p: &Prim) -> Shape {
         }
     }
     if volume>0.0 { sh.mid += moment/(4.0*volume); }
-    sh
+    (sh,volume/6.0)
 }
 
 struct Hull {
@@ -226,7 +226,125 @@ impl Scree {
     }
 }
 
-fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)]) -> Vec<Prim> {
+// The release is the union of cuts in previously solid roof. Integrate
+// in bed coordinates (world voxels would miss thin partings). Charge an
+// overlapping sample to the first cut only, never to every bend below.
+fn released(ps: &[Prim], field: &Field) -> Option<f32> {
+    let scar = |p: &Prim| p.kind == 7 && p.op == 1 && p.par.y < 0.0 && p.par.z > 0.0;
+    let cuts: Vec<_> = ps.iter().filter(|p| scar(p)).collect();
+    if cuts.is_empty() { return None; }
+    let mut volume = 0.0;
+    for (i,&p) in cuts.iter().enumerate() {
+        let turn = Quat::from_vec4(p.rot);
+        let mut hits = 0;
+        for k in 0..125 {
+            let u = vec3((k%5) as f32,((k/5)%5) as f32,(k/25) as f32)*0.4-0.8;
+            let at = p.pos + turn*(u*p.size);
+            if crate::sdf::prim(p,at)>0.0 { continue; }
+            if cuts[..i].iter().any(|q| at.cmpge(q.lo).all() && at.cmple(q.hi).all()
+                && crate::sdf::prim(q,at)<=0.0) { continue; }
+            if field.but(at,&|j| scar(&field.ps[j])) < 0.0 { hits += 1; }
+        }
+        volume += p.size.element_product()*8.0*(hits as f32/125.0);
+    }
+    Some(volume)
+}
+
+const SCREE_STEP: f32 = 0.48;
+struct Pocket {
+    ground: f32,
+    cap: f32,
+    weight: f32,
+    source: usize,
+}
+type Apron = std::collections::BTreeMap<(i32,i32),Pocket>;
+
+// Four rows of four 7-bit heights. Bit 28 keeps every word a normal
+// finite float. Both sides of a patch share the same world height datum.
+fn talus_patch(at: Vec3, low: [f32;16], high: [f32;16], law: Fracture) -> Prim {
+    let pack = |h:[f32;16]| Vec4::from_array(std::array::from_fn(|j| {
+        let mut row = 1u32<<28;
+        for i in 0..4 {
+            let v = ((h[j*4+i]-at.y)/0.03).round()+64.0;
+            row |= (v.clamp(0.0,127.0) as u32)<<(7*i);
+        }
+        f32::from_bits(row)
+    }));
+    let bottom = low.into_iter().fold(f32::INFINITY,f32::min);
+    let top = high.into_iter().fold(f32::NEG_INFINITY,f32::max);
+    let h = (at.y-bottom).max(top-at.y+0.23);
+    let mut p = Prim::cuboid(at,Q,vec3(1.5*SCREE_STEP,h,1.5*SCREE_STEP),0.0)
+        .mat(RUBBLE).layer(L_GROWN).blend(0.013);
+    p.kind = crate::plan::Kind::Talus as u32;
+    p.rot = pack(high);
+    p.par = pack(low);
+    p.round = law.source+4096.0;
+    let soft = match law.mode { 1 => 0.14, 5 => 0.19, _ => 0.0 };
+    p.seed = (((law.wear-soft-0.012)/0.105).clamp(0.0,1.0)*255.0) as u32;
+    p.fit()
+}
+
+// Spend the loose fraction once across all the strikes. Water and the
+// crawl line have first claim. A lower neighbour catches more than a
+// ridge, and a slab shelters the grains beside it, never on its back.
+fn spread_fines(mut cells: Apron, events: &[Rockfall], volume: f32, out: &mut Vec<Prim>) -> f32 {
+    if volume<=0.0 || cells.is_empty() { return 0.0; }
+    // The apron thins to nothing before a cliff or a protected bed.
+    // Limit the surface gradient before allocating, so material that
+    // runs off a steep lip is available in the next hollow.
+    let mut caps = Vec::with_capacity(cells.len());
+    for _ in 0..5 {
+        caps.clear();
+        for (&(x,z),v) in &cells {
+            let mut cap = v.cap;
+            for k in [(x+1,z),(x-1,z),(x,z+1),(x,z-1)] {
+                cap = cap.min(cells.get(&k).map_or(0.075,|q| {
+                    (q.ground+q.cap+0.29-v.ground).max(0.04)
+                }));
+            }
+            caps.push(cap);
+        }
+        for (v,h) in cells.values_mut().zip(&caps) { v.cap = *h; }
+    }
+    let mut scale = 0.0;
+    let mut upper = 32.0;
+    for _ in 0..16 {
+        let mid = (scale+upper)*0.5;
+        let used: f32 = cells.values().map(|v| v.cap.min(v.weight*mid)).sum();
+        if used*SCREE_STEP*SCREE_STEP <= volume { scale = mid; } else { upper = mid; }
+    }
+    let mut tiles = std::collections::BTreeSet::new();
+    let mut used = 0.0;
+    for (&(x,z),v) in &mut cells {
+        v.cap = v.cap.min(v.weight*scale);
+        used += v.cap*SCREE_STEP*SCREE_STEP;
+        if v.cap<0.026 { continue; }
+        for a in [(x-1).div_euclid(3),x.div_euclid(3)] {
+            for b in [(z-1).div_euclid(3),z.div_euclid(3)] { tiles.insert((a*3,b*3)); }
+        }
+    }
+    for (x,z) in tiles {
+        let nodes = (0..16).map(|k| cells.get(&(x+k%4,z+k/4)));
+        let Some(best) = nodes.clone().flatten().max_by(|a,b| a.cap.total_cmp(&b.cap)) else {continue};
+        let mut low = [best.ground;16];
+        let mut high = [best.ground-0.30;16];
+        for (i,v) in nodes.enumerate() {
+            if let Some(v) = v {
+                low[i] = v.ground-0.16;
+                high[i] = v.ground+v.cap-0.031;
+            }
+        }
+        let min = low.into_iter().fold(f32::INFINITY,f32::min);
+        let max = high.into_iter().fold(f32::NEG_INFINITY,f32::max);
+        if max-min>3.65 { continue; }
+        let y = ((min+max)/0.06).round()*0.03;
+        let c = vec3((x as f32+1.5)*SCREE_STEP,y,(z as f32+1.5)*SCREE_STEP);
+        out.push(talus_patch(c,low,high,events[best.source].law));
+    }
+    used
+}
+
+fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)], contacts:&mut Vec<Prim>) -> Vec<Prim> {
     let mut out = vec![];
     if f.events.is_empty() { return out; }
     // Separate planning jobs cannot depend on each other's finished
@@ -234,8 +352,28 @@ fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)]) -> Vec<Prim> {
     let neighbours: Vec<_> = feats(seed, &Aabb { lo:f.lo, hi:f.hi }.grow(8.0))
         .into_iter().filter(|q| q.id()!=f.id())
         .flat_map(|q| q.events.clone()).collect();
-    let mut previous: Vec<(Vec3,Shape,Quat)> = vec![];
-    for e in &f.events {
+    let mut previous: Vec<(Vec3,Shape,Quat,bool)> = vec![];
+    let mut cells = Apron::new();
+    // Some collapses (sink throats and peeled linings) have no separate
+    // roof cutter. Use the footprint and depth of that release instead.
+    let weight = |e:&Rockfall| e.radii.x.min(4.0)*e.radii.z.min(4.0)*e.radii.y;
+    let total: f32 = f.events.iter().map(weight).sum();
+    let volume = released(&f.body.prims,field).unwrap_or_else(|| {
+        f.events.iter().map(|e| {
+            if matches!(e.law.mode,3|4) {
+                // Only a sheet at the intrados detaches, not the
+                // whole thickness of the solidified stream beneath it.
+                1.6*e.radii.x*e.radii.z*e.law.leaf.min(0.088)
+            } else { weight(e)*0.58 }
+        }).sum()
+    })*4.0/3.0;
+    let mut stone = 0.0;
+    let mut share = 0.0;
+    for (index,e) in f.events.iter().enumerate() {
+        // The joint-cell envelope is only the coarse tail of the fall.
+        // Reserve the rest before the solver can spend it on whole slabs.
+        let coarse = (0.73-0.17*e.law.split)*if e.law.mode==1 {0.67} else {1.0};
+        share += coarse*volume*weight(e)/total.max(0.001);
         let clock = std::time::Instant::now();
         let mut r = Rng::new(&[seed, f.key, e.base.x.to_bits(),e.base.z.to_bits(),0xba57]);
         let limits: Vec<_> = neighbours.iter().filter_map(|other| {
@@ -270,13 +408,14 @@ fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)]) -> Vec<Prim> {
                 }
             }
         }
-        let mut pile: Vec<Hull> = previous.iter().filter(|(p,_,_)| p.distance(e.base)<9.0)
-            .map(|(p,sh,q)| Hull::at(sh,*q,*p-e.base)).collect();
+        let (mut pile,mut retained): (Vec<Hull>,Vec<bool>) = previous.iter()
+            .filter(|(p,_,_,_)| p.distance(e.base)<9.0)
+            .map(|(p,sh,q,shown)| (Hull::at(sh,*q,*p-e.base),*shown)).unzip();
+        let peel = matches!(&f.what,What::P(pc) if pc.prov==Prov::Lava);
+        let mut gaps = vec![];
         let start = out.len();
         let span = e.radii.min(Vec3::splat(5.0));
         let breadth = (e.law.spacing.y*0.60).min(span.z*0.56).min(span.y*0.85).clamp(0.22,1.24);
-        // One release per strike. The smallest powder is represented
-        // by the existing surface deposits, below the resolved chips.
         let budget = (13.0+span.x*span.z*3.9)*span.y.clamp(0.55,1.3);
         let many = budget.clamp(12.0,76.0) as usize;
         let area = Aabb::around(e.base,Vec3::splat(span.max_element()+2.0));
@@ -284,22 +423,28 @@ fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)]) -> Vec<Prim> {
         let mouths = if water.iter().any(|w| flat(w.s.p-e.base).length()<span.max_element()+6.0) {
             mouths_at(seed,&area)
         } else { vec![] };
-        for (mut p, mut c, q) in shower(e,&mut r,many,breadth) {
-            let sh = falling_shape(&p);
-            if sh.corners.len()<4 { continue; }
-            let size = p.size.z;
-            let mut down = r.dir2();
-            for _ in 0..4 {
-                let y = bed.ground(c);
-                let free = limits.iter().all(|(n,h)| n.dot(c)+size*n.length()<*h);
-                if free && y > -1.3 && keep.iter().all(|(x,w)| (x.y-e.base.y).abs()>3.0 || flat(*x-e.base-c).length()>w+size)
+        let dry = |c:Vec3,size:f32| {
+            let free = limits.iter().all(|(n,h)| n.dot(c)+size*n.length()<*h);
+            free && keep.iter().all(|(x,w)| (x.y-e.base.y).abs()>3.0 || flat(*x-e.base-c).length()>w+size)
                     && mouths.iter().all(|m| {
                         let m=m.get();
                         let line=m.land-m.p;
                         let along=((e.base+c-m.p).dot(line)/line.length_squared().max(0.001)).clamp(0.0,1.0);
                         (m.p+line*along).distance(e.base+c) > size+m.w+1.25
                     })
-                    && water.iter().all(|m| (m.s.p.y-e.base.y).abs()>3.0 || flat(m.s.p-e.base-c).length()>size+m.half+0.40) {
+                    && water.iter().all(|m| (m.s.p.y-e.base.y).abs()>3.0 || flat(m.s.p-e.base-c).length()>size+m.half+0.40)
+        };
+        // Continue the size distribution in the shared surface below
+        // hand size, where a separate set of cut planes costs most.
+        let allowance = share-stone;
+        for (mut p, mut c, q) in shower(e,&mut r,many,breadth) {
+            let (sh,cube) = falling_shape(&p);
+            if sh.corners.len()<4 { continue; }
+            let size = p.size.z;
+            let mut down = r.dir2();
+            for _ in 0..4 {
+                let y = bed.ground(c);
+                if y > -1.3 && dry(c,size) {
                     if let Some((pos,turn,hull)) = bed.drop(&sh,q,c,&pile,field) {
                         if limits.iter().any(|(n,h)| hull.points.iter().any(|v| n.dot(*v)>*h)) { break; }
                         if crawl.iter().any(|w| {
@@ -311,13 +456,28 @@ fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)]) -> Vec<Prim> {
                         }
                         p.pos = pos+e.base;
                         p.rot = Vec4::from_array(turn.to_array());
-                        previous.push((p.pos+turn*sh.mid,sh,turn));
+                        // Never coarsen a slab independently of its props.
+                        // A contact on a grain sent to the apron sends the
+                        // whole supported cluster there with it.
+                        let shown = size>=0.145 && stone+cube<=share &&
+                            pile.iter().zip(&retained).all(|(lower,solid)| {
+                                if *solid || lower.hi.y<hull.lo.y-0.02 { return true; }
+                                gaps.clear();
+                                hull.props(lower,&mut gaps);
+                                gaps.iter().all(|g| g.y < -0.02)
+                            });
+                        retained.push(shown);
+                        previous.push((p.pos+turn*sh.mid,sh,turn,shown));
                         // The envelope already includes rounding. Bound
                         // the cut hull, including the fillet and relief.
                         let margin = p.blend+0.02+p.par.z*0.14;
                         p.lo = e.base+hull.lo-margin;
                         p.hi = e.base+hull.hi+margin;
-                        out.push(p);
+                        if !peel { contacts.push(p); }
+                        if shown {
+                            stone += cube;
+                            out.push(p);
+                        }
                         pile.push(hull);
                         break;
                     }
@@ -336,7 +496,52 @@ fn rockfall(seed:u32, f:&Feat, field:&Field, keep:&[(Vec3,f32)]) -> Vec<Prim> {
                 }
             }
         }
-        if std::env::var_os("PROF").is_some() { eprintln!("settle {:?} {:?} {:?} breadth {breadth} count {} of {many} {:?}",e.base,e.radii,e.law,out.len()-start,clock.elapsed()); }
+        // When the strike is on a raised path, spill to its foot
+        // within the surveyed ground, still respecting all keep-outs.
+        let spill = if start==out.len() { 1.65 } else { 1.0 };
+        let radius = (span.x.max(span.z)+0.46).min(4.0);
+        let reach = (radius/SCREE_STEP).ceil() as i32;
+        let ix = (e.base.x/SCREE_STEP).round() as i32;
+        let iz = (e.base.z/SCREE_STEP).round() as i32;
+        for z in iz-reach..=iz+reach {
+            for x in ix-reach..=ix+reach {
+                let at = flat(vec3(x as f32*SCREE_STEP,0.0,z as f32*SCREE_STEP)-e.base);
+                let u = e.turn.conjugate()*at;
+                let r2 = (u.x/(span.x*spill).min(radius)).powi(2)+(u.z/(span.z*spill).min(radius)).powi(2);
+                if r2>1.0 {continue;}
+                let floor = bed.ground(at);
+                if floor < -1.28 || floor>bed.ceiling || !dry(at,0.34) {continue;}
+                let mut cap = (bed.ceiling-floor+0.12).min(1.48);
+                for w in &crawl {
+                    if flat(at-*w).length()<0.92 { cap = cap.min(w.y-floor-0.19); }
+                }
+                if cap<0.03 {continue;}
+                let mut lee = 0.0f32;
+                for (h,shown) in pile.iter().zip(&retained) {
+                    if !shown {continue;}
+                    let d = flat((h.lo-at).max(at-h.hi).max(Vec3::ZERO)).length();
+                    if d>0.83 {continue;}
+                    lee = lee.max(0.83-d);
+                    if let Some(y) = h.skin(at,true) {
+                        cap = cap.min((y-floor)*0.46);
+                    }
+                }
+                let grain = hash3_(at);
+                let depth = (1.0-r2).powi(2)*(0.09+lee+0.23*grain.x)
+                    *(1.0-0.55*floor).clamp(0.35,1.6);
+                let cell = Pocket {ground:floor+e.base.y,weight:depth,cap:cap.max(0.0),source:index};
+                cells.entry((x,z)).and_modify(|old| {
+                    if depth>old.weight { old.weight=depth; old.source=index; }
+                    old.cap = old.cap.min(cap.max(0.0));
+                }).or_insert(cell);
+            }
+        }
+        if std::env::var_os("PROF").is_some() { eprintln!("settle {:?} {:?} {:?} budget {allowance:.2}m3 rock {stone:.2} breadth {breadth} count {} of {many} {:?}",e.base,e.radii,e.law,out.len()-start,clock.elapsed()); }
+    }
+    let blocks = out.len();
+    let fine = spread_fines(cells,&f.events,volume-stone,&mut out);
+    if std::env::var_os("PROF").is_some() {
+        eprintln!("bulk {:?} need {volume:.2} stone {stone:.2} fine {fine:.2} {blocks} bodies {} patches",f.events[0].base,out.len()-blocks);
     }
     out
 }
@@ -363,7 +568,13 @@ fn shower(e:&Rockfall, r:&mut Rng, count:usize, breadth:f32) -> Vec<(Prim,Vec3,Q
             turn = yawq(facing(J1)+r.range(-0.42,0.42));
             axis = turn*vec3(1.0,0.0,-1.0/e.law.angle.tan());
         }
-        let mut p = e.law.fragment(r.u(),e.base,turn,size);
+        let mut law = e.law;
+        // A cooled tube sheds part of its thin skin with the clinker.
+        if matches!(law.mode,3|4) {
+            law.mode = if (i/4)%3==1 { 4 } else { 3 };
+            law.leaf = if law.mode==3 { law.leaf.min(0.13) } else { law.bed*0.72 };
+        }
+        let mut p = law.fragment(r.u(),e.base,turn,size);
         if whole {
             // A joint may end inside the bed. A low-energy strike can
             // leave two or three cells attached across those blind cracks.
@@ -406,6 +617,55 @@ mod rockfall_tests {
     use super::*;
 
     #[test]
+    fn release_counts_only_new_void() {
+        let at = Vec3::Y*5.0;
+        let mut p = Prim::block(at,Q,vec3(1.1,0.25,1.0),1,8123,0.004)
+            .mat(LIME).carve().tag(-256.0,4100.0);
+        p.par.z = chips(p.size);
+        let air = Prim::cuboid(Vec3::Y*3.0,Q,vec3(6.0,3.0,6.0),0.0).carve();
+        let f = Field::new(vec![p]);
+        let cube = released(&[p],&f).unwrap();
+        assert!(cube > 0.5 && cube < 2.21);
+        assert_eq!(released(&[p,p],&f),Some(cube));
+        assert_eq!(released(&[p],&Field::new(vec![air,p])),Some(0.0));
+    }
+
+    #[test]
+    fn fines_share_a_budget_and_stop_at_clearance() {
+        let events = [Rockfall { base:Vec3::ZERO, turn:Q, radii:Vec3::ONE,
+            law:breaking(Vec3::Y*3.0,LIME,0.8) }];
+        let trial = |amount| {
+            let mut cells = Apron::new();
+            for x in -3..=3 {
+                for z in -3..=3 {
+                    cells.insert((x,z),Pocket {ground:0.0,cap:0.25,
+                        weight:if x<0 {1.0} else {0.5},source:0});
+                }
+            }
+            let mut pieces = vec![];
+            let v = spread_fines(cells,&events,amount,&mut pieces);
+            for p in &pieces {
+                assert!(p.rot.is_finite() && p.par.is_finite());
+                assert!(crate::sdf::prim(p,p.pos.with_y(0.48))>0.0);
+                assert!(crate::sdf::prim(p,p.pos.with_y(-0.25))>0.0);
+            }
+            (v,pieces)
+        };
+        let (v,a) = trial(1.25);
+        assert!((v-1.25).abs()<0.005);
+        let (v,b) = trial(10.0);
+        // The 5 x 5 interior can fill to the clearance. The outer
+        // ring has an open side and can only retain a shallow toe.
+        let capacity = (25.0*0.25+24.0*0.075)*SCREE_STEP*SCREE_STEP;
+        assert!((v-capacity).abs()<0.001);
+        assert!(a.len()>1 && a.len()==b.len());
+        let (_,c) = trial(1.25);
+        for (p,q) in a.iter().zip(c) {
+            assert_eq!((p.rot,p.par,p.pos),(q.rot,q.par,q.pos));
+        }
+    }
+
+    #[test]
     fn supported_across_two_edges() {
         let beam = shape(&Prim::cuboid(Vec3::ZERO,Q,vec3(0.10,0.10,1.0),0.0));
         let bottom = Hull::at(&beam,Q,Vec3::ZERO);
@@ -443,7 +703,7 @@ mod rockfall_tests {
                 let mut pile = vec![];
                 let mut placed = vec![];
                 for (p,c,q) in shower(&event,&mut Rng::new(&[11,42]),60,0.52) {
-                    let sh = falling_shape(&p);
+                    let (sh,_) = falling_shape(&p);
                     let Some((pos,rot,body)) = bed.drop(&sh,q,c,&pile,&field) else {continue};
                     let mut gaps = vec![];
                     for a in &body.points { gaps.push(a.with_y(-a.y)); }

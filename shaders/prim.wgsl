@@ -159,9 +159,11 @@ fn broken(p: Prim, l: vec3f) -> f32 {
     let offset = u.yz - dice.xz + vec2f(0.0,0.5);
     let shell = max(1.0 - dot(offset, offset), 0.0);
     let side = a + k * (0.06 + 0.09*g + fresh*(0.84*shell + 0.52*abs(g)));
-    let bed = c + k * (0.04 + 0.09*g);
+    let rim = select(0.0,max(1.0-abs(u.z+0.55-dice.y+0.33*u.x)*1.65+0.42*g,0.0),fract(p.par.x)>0.0);
+    let curve = select(0.0,0.38*s.y*(u.z*u.z-0.32),mode == 3u);
+    let bed = c + k * (0.04 + 0.09*g) + curve*u.y;
     let wear = p.round * (1.55 - 0.97*fresh) + k*(0.26 + 0.42*abs(g));
-    var dist = max(max(side,bed),max(0.5*(side+bed)+wear,0.5*(side+b)+wear+k*(0.15+0.45*g)));
+    var dist = max(max(side,bed),max(0.5*(side+bed)+wear+k*rim*0.92,0.5*(side+b)+wear+k*(0.15+0.45*g)));
     if (mode == 1u) { dist = max(dist,(dot(u,u)-1.37)*0.37*min(s.x,min(s.y,s.z))+k*0.36*g); }
     if (mode == 0u && k > 0.008 && dice.y < f32((code >> 9u) & 15u) / 15.0) {
       let leaf = 0.001 * f32(code >> 13u);
@@ -278,7 +280,39 @@ fn boardD(p: Prim, l: vec3f) -> f32 { let s = p.size; let hull = sdBox(l, s + ve
     var d = sdBox(o, h, 0.004); if (d < 0.03 && rot > 0.02) { let end = smoothstep(0.17, 0.0, h.x - abs(o.x)) * rot; let side = smoothstep(0.55, 1.0, abs(e)) * rot; let c = f32(id.x & 1023u); if (end > 0.0) { d += end * (0.009 + 0.017 * gn(vec3f(o.x * 21.0 + c, o.y * 30.0, o.z * 42.0))); } if (side > 0.0) { d += side * 0.016 * smoothstep(0.10, 0.45, gn(vec3f(o.x * 6.0 + c, 3.7, f32(o.z > 0.0) * 9.0))); } }
     if (d < best) { best = d; brdL_ = o; brdZ_ = h; brdI_ = 100.0 + r2.x * 0.5 + r3.z * 0.49; } }
   return best; }
+// Fines between the individually supported slabs. The same skew cells
+// continue through neighbouring patches and give the smaller flakes in
+// the material their scale. The relief vanishes at each cell boundary.
+fn talusChip(v: vec2f) -> f32 {
+  let q = v + vec2f(fract(floor(v.y)*0.618),0.0);
+  let k = bitcast<vec2u>(vec2i(floor(q)));
+  let h = hash3(k.x,k.y);
+  let a = fract(q)-0.5;
+  let u = a.x+0.25*(h.y-0.5)+(h.z-0.5)*a.y;
+  let t = a.y+0.22*(h.z-0.5)-(h.z-0.5)*a.x;
+  let edge = min(min(0.50-max(abs(a.x),abs(a.y)),0.18+0.26*h.x-abs(u)),
+    min(0.32+0.12*h.y-abs(t),0.44+0.17*h.x-abs(u)-abs(t)*0.69));
+  return max(0.0,min(edge*1.1,0.045+0.20*h.x+(h.z-0.5)*u+0.09*t));
+}
+fn talusSkin(rows: vec4f, u: vec2f) -> f32 {
+  let i = u32(u.y);
+  let b = bitcast<vec2u>(vec2f(rows[i],rows[i+1u])) >> vec2u(7u*u32(u.x));
+  let pair = mix(vec2f(b&vec2u(127u)),vec2f((b>>vec2u(7u))&vec2u(127u)),fract(u.x));
+  return (mix(pair.x,pair.y,fract(u.y))-64.0)*0.03;
+}
+fn talusD(p: Prim, w: vec3f) -> f32 {
+  let v = w-p.pos;
+  let rim = max(abs(v.x),abs(v.z))-p.size.x;
+  let u = clamp(v.xz*(1.5/p.size.x)+1.5,vec2f(0.0),vec2f(2.99999));
+  let top = v.y-talusSkin(p.rot,u);
+  let bottom = talusSkin(p.par,u)-v.y;
+  if (top > 0.20 || rim > 0.04 || bottom > 0.0) { return max(rim,0.68*max(top,bottom)); }
+  let rise = 0.39*talusChip(vec2f(2.33*w.x+0.61*w.z,2.89*w.z-0.38*w.x))
+    + 0.165*talusChip(vec2f(4.51*w.x-3.57*w.z,4.31*w.z+3.25*w.x));
+  return max(rim,0.68*max(top-rise,bottom));
+}
 fn sdPrim(p: Prim, w: vec3f) -> f32 {
+  if (p.kind == 12u) { return talusD(p,w); }
   if (p.kind == 9u) { return sdBezier(p, w); }
   let l = unrot(w - p.pos, p.rot); let s = p.size;
   switch (p.kind) {

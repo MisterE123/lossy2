@@ -85,12 +85,15 @@ fn dressed(seed: u32, f: &Arc<Feat>) -> Arc<Plan> {
     if let What::N(n, _) = &f.what { if n.room == Room::Pocket { return Arc::default(); } } if matches!(f.what, What::S(_)) && f.events.is_empty() { return Arc::default(); }
     let a = Aabb { lo: f.lo, hi: f.hi }.grow(3.0); let mut all = Plan::default(); let mut keep = vec![]; for q in feats(seed, &a) { all.prims.extend(laid(seed, &q).iter().cloned()); let w = wets(seed, &q); all.prims.extend(w.plan.prims.iter().filter(|p| a.hits(p.lo, p.hi)).map(|p| roomy(*p))); keep.extend(w.keep.iter().copied()); } /* nothing stands on a path that was laid */ let (slabs, lamps) = built(&all.prims); keep.extend(slabs.iter().map(|p| (p.pos, 1.45))); keep.extend(lamps.iter().map(|p| (*p, 0.8))); all.prims.retain(|p| !matches!(p.mat, PIPE | ENAM | LENS | WOOD | ROPE)); all.finish(&a);
     let me = wets(seed, f); let mut d = Dress::new(seed, f, 31, Field::over(all.prims, a.lo, a.hi)); d.keep = keep; d.skins = me.skins.clone();
-    let fallen = rockfall(seed, f, &d.f, &d.keep);
+    // Growth uses the whole contact solution, including the minor props.
+    // Aggregating them for drawing must not reroll a distant formation.
+    let mut contacts = vec![];
+    let fallen = rockfall(seed, f, &d.f, &d.keep, &mut contacts);
     if matches!(f.what, What::S(_)) {
         d.o.prims = fallen;
         return Arc::new(d.o);
     }
-    for p in &fallen { d.f.push(*p); }
+    for p in contacts { d.f.push(p); }
     for h in &f.heaps { d.heap(*h); } for (c, s, n) in &me.banks { d.stones(*c, *s, *n); }
     match &f.what { What::E(e) => d.edge(e), What::N(n, ways) => d.node(n, ways), What::P(e) => d.piece(e), What::C(c) => d.chamber(c), What::S(_) => {} }
     for lamp in f.body.lights.iter().filter(|l| l.seed == Light::SKY) {

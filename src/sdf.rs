@@ -104,9 +104,11 @@ fn broken(p: &Prim, l: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> f32 {
         // face carries much less relief. The old joint has lost its arris.
         let shell = (1.0 - (u.y - dice.x).powi(2) - (u.z + 0.5 - dice.z).powi(2)).max(0.0);
         let side = a + k * (0.06 + 0.09*g + fresh*(0.84*shell + 0.52*g.abs()));
-        let bed = c + k * (0.04 + 0.09*g);
+        let rim = if p.par.x.fract()>0.0 { (1.0-(u.z+0.55-dice.y+0.33*u.x).abs()*1.65+0.42*g).max(0.0) } else { 0.0 };
+        let curve = if -p.par.y as u32 & 7 == 3 { 0.38*s.y*(u.z*u.z-0.32) } else { 0.0 };
+        let bed = c + k * (0.04 + 0.09*g) + curve*u.y;
         let wear = p.round * (1.55 - 0.97*fresh) + k*(0.26 + 0.42*g.abs());
-        let mut dist = side.max(bed).max(0.5*(side + bed) + wear)
+        let mut dist = side.max(bed).max(0.5*(side + bed) + wear + k*rim*0.92)
             .max(0.5*(side + b) + wear + k * (0.15 + 0.45*g));
         let code = -p.par.y as u32;
         if code & 7 == 1 {
@@ -361,7 +363,45 @@ fn board_d(p: &Prim, l: Vec3) -> f32 { let s = p.size; let ss = |a: f32, b: f32,
         let mut d = bx(o, h, 0.004); if d < 0.03 && rot > 0.02 { let end = (1.0 - ss(0.0, 0.17, h.x - o.x.abs())) * rot; let side = ss(0.55, 1.0, e.abs()) * rot; let c = (id[0] & 1023) as f32; if end > 0.0 { d += end * (0.009 + 0.017 * gn(vec3(o.x * 21.0 + c, o.y * 30.0, o.z * 42.0))); } if side > 0.0 { d += side * 0.016 * ss(0.10, 0.45, gn(vec3(o.x * 6.0 + c, 3.7, (o.z > 0.0) as i32 as f32 * 9.0))); } }
         best = best.min(d); }
     best }
+// One 4 x 4 patch of the deposit. Both skins are stored in centimetres
+// (3 cm steps) so the bottom can follow a sloping ledge without sealing
+// the passage underneath. See talusD in prim.wgsl.
+fn talus(p: &Prim, w: Vec3) -> f32 {
+    let v = w-p.pos;
+    let rim = v.x.abs().max(v.z.abs())-p.size.x;
+    let a = (v*(1.5/p.size.x)+1.5).clamp(Vec3::ZERO,Vec3::splat(2.99999));
+    let i = a.z as usize;
+    let shift = 7*a.x as u32;
+    let skin = |rows: glam::Vec4| {
+        let row = |j:usize| {
+            let bits = rows[j].to_bits() >> shift;
+            let x = (bits & 127) as f32;
+            x+(((bits>>7)&127) as f32-x)*a.x.fract()
+        };
+        let h = row(i);
+        (h+(row(i+1)-h)*a.z.fract()-64.0)*0.03
+    };
+    let top = v.y-skin(p.rot);
+    let bottom = skin(p.par)-v.y;
+    if top > 0.20 || rim > 0.04 || bottom > 0.0 { return rim.max(0.68*top.max(bottom)); }
+    let chip = |x:f32,z:f32| {
+        let x = x + (z.floor()*0.618).rem_euclid(1.0);
+        let h = hash3(x.floor() as i32 as u32,z.floor() as i32 as u32);
+        let a = x-x.floor()-0.5;
+        let b = z-z.floor()-0.5;
+        let u = a+0.25*(h.y-0.5)+(h.z-0.5)*b;
+        let v = b+0.22*(h.z-0.5)-(h.z-0.5)*a;
+        let edge = (0.50-a.abs().max(b.abs())).min(0.18+0.26*h.x-u.abs())
+            .min(0.32+0.12*h.y-v.abs()).min(0.44+0.17*h.x-u.abs()-v.abs()*0.69);
+        (edge*1.1).min(0.045+0.20*h.x+(h.z-0.5)*u+0.09*v).max(0.0)
+    };
+    let rise = 0.39*chip(2.33*w.x+0.61*w.z,2.89*w.z-0.38*w.x)
+        + 0.165*chip(4.51*w.x-3.57*w.z,4.31*w.z+3.25*w.x);
+    rim.max(0.68*(top-rise).max(bottom))
+}
+
 pub fn prim(p: &Prim, w: Vec3) -> f32 {
+    if p.kind == 12 { return talus(p,w); }
     if p.kind == 9 { return bezier(p, w); }
     let q = Quat::from_xyzw(p.rot.x, p.rot.y, p.rot.z, p.rot.w); let l = q.conjugate() * (w - p.pos); let s = p.size;
     match p.kind {

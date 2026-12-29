@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 pub use glam::{vec2, vec3, vec4, Mat3, Quat, Vec2, Vec3, Vec4};
 
 #[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11, /// a grown body, given as a small volume (casts.rs)
+pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11, Talus = 12, /// a grown body, given as a small volume (casts.rs)
     Cast = 19 }
 #[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Op { Add = 0, Carve = 1, Paint = 2, Keep = 3 }
@@ -96,6 +96,7 @@ impl Prim {
     }
     /// the box that turns with it: its middle and half sizes in its own frame, the way it is turned, and the room for blending round it
     fn own(&self, m: f32) -> (Vec3, Vec3, Quat, f32) {
+        if self.kind == Kind::Talus as u32 { return (Vec3::ZERO, self.size, Quat::IDENTITY, m); }
         let m = if self.kind == Kind::Ellipsoid as u32 { m + (self.blend * 0.6).min(1.3) } else { m };
         let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w);
         let (mut c, mut h) = (Vec3::ZERO, self.size);
