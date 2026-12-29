@@ -92,9 +92,16 @@ impl Wing{
     pub fn works(&self)->bool{self.isolation>0.71 && self.width>=39. && self.front>=12.}
     pub fn stage(&self)->bool{self.bench>0.78 && self.front>13. && self.width>21. && !self.works()}
 }
+#[derive(Clone,Copy,Debug)]
+pub struct Garage{
+    pub site:Rect, pub axis:u32, pub half:f32, pub depth:f32,
+    pub down:i32, pub up:i32, pub way:bool,
+}
+
 #[derive(Clone,Debug)]
 pub struct Campus{
     pub key:u32,pub x:i64,pub z:i64,pub history:History,pub hull:Vec<P>,
+    pub paving:Vec<[P;4]>,pub garage:Option<Garage>,
     pub yard:Vec<Rect>,pub island:Option<Rect>,pub wings:Vec<Wing>,
 }
 impl Campus{
@@ -105,7 +112,7 @@ impl Campus{
         })
     }
     pub fn extent(&self)->f32{self.hull.iter().map(|a|a.len()).fold(0.,f32::max)}
-    pub fn inside(&self,p:P)->bool{!self.yard.iter().any(|r|r.has(p,0.001)) || self.island.is_some_and(|a|a.has(p,0.))}
+    pub fn inside(&self,p:P)->bool{!self.paving.iter().any(|q|edges(q).all(|(a,b)|b.sub(a).cross(p.sub(a))>= -0.001)) || self.island.is_some_and(|a|a.has(p,0.))}
     // The forecourt begins as a yard along an inherited dock or cut.
     // Successive owners buy differing amounts of each bank. Adjacent
     // sections share the entire central aisle, including at a bend.
@@ -121,43 +128,94 @@ impl Campus{
             let wide=rng.f()<bias;
             if wide && test(u+2.,v){u+=2.}else if test(u,v+2.){v+=2.}else if test(u+2.,v){u+=2.}else{break}
         }
-        let n=((u/rng.range(15.,37.)) as usize).clamp(1,8);
-        let mut lo=-u;
-        let mut south=v;let mut north=v;
-        let core=(v*0.41).max(16.);
-        for i in 0..n{
-            let hi=if i+1==n{u}else{-u+2.*u*(i as f32+rng.range(0.74,1.26))/n as f32};
-            if rng.f()<0.62{south=rng.range(core,v)}
-            if rng.f()<0.53{north=rng.range(core,v)}
-            if south+north<40.{south=v;north=v}
-            let c=pt((lo+hi)*0.5,(south-north)*0.5).turn(axis);
-            let size=pt((hi-lo)*0.5,(south+north)*0.5).turn(axis);
-            self.yard.push(Rect{c,u:size.x.abs(),v:size.z.abs()});
-            lo=hi;
-        }
-        if core>31. && rng.f()<0.36{
-            self.island=Some(Rect{c:pt(rng.range(-u*0.31,u*0.31),0.).turn(axis),u:rng.range(9.,18.),v:rng.range(8.,14.)})
-        }
-    }
-    // Uncancelled edges of the union. There is no open-air neighbour
-    // relation between two yards. Every metre of this line is frontage.
-    pub fn fronts(&self)->Vec<(P,P)>{
-        let mut result=vec![];
-        for r in &self.yard{
-            for (a,b) in edges(&r.corners()){
-                let d=b.sub(a);let len=d.len();let e=d.mul(1./len);
-                let outside=pt(e.z,-e.x).mul(0.07);
-                let mut cuts=vec![0.,len];
-                for s in &self.yard{
-                    for p in s.corners(){let t=p.sub(a).dot(e);if t>0.02 && t<len-0.02{cuts.push(t)}}
-                }
-                cuts.sort_by(f32::total_cmp);
-                for pair in cuts.windows(2){
-                    let (i,j)=(pair[0],pair[1]);
-                    if j-i<0.012 || self.yard.iter().any(|s|s.has(a.add(e.mul((i+j)/2.)).add(outside),0.)){continue}
-                    result.push((a.add(e.mul(i)),a.add(e.mul(j))));
+        // Free boundaries on either side of the old access aisle. Push
+        // each section up to the inward offset of the neighbouring deeds.
+        let extent=|x:f32,side:f32|{
+            let o=pt(x,0.).turn(axis);let d=pt(0.,side).turn(axis);
+            let mut reach=460f32;
+            for (a,b) in edges(&self.hull){
+                let wall=b.sub(a);
+                let rate=wall.cross(d);
+                if rate< -0.00001{
+                    reach=reach.min((wall.cross(o.sub(a))-16.*wall.len())/(-rate))
                 }
             }
+            reach
+        };
+        let held=u>=25. && (rng.f()<0.32+self.history.cut*0.19 || reserve>0. && rng.f()<0.5);
+        let half=(u*0.81).clamp(21.,39.);
+        let setback=(v*0.82).max(17.);
+        let n=((u*2./rng.range(13.,32.)).ceil() as usize).clamp(3,16);
+        let mut cuts=vec![-u,u];
+        if held{cuts.extend([-half,half])}
+        for i in 1..n{
+            let x=u*(2.*(i as f32+rng.range(-0.26,0.26))/n as f32-1.);
+            if !held || (x.abs()-half).abs()>5.{cuts.push(x)}
+        }
+        cuts.sort_by(f32::total_cmp);
+        let mut banks=Vec::new();
+        let wide=rng.range(-0.53,0.53);
+        for &x in &cuts{
+            let slope=x/u*wide;
+            let a=extent(x,-1.).min(1.67*v);
+            let b=extent(x,1.).min(1.88*v);
+            let north=if held && x.abs()<=half{setback}else{
+                (a*rng.range(0.51,1.)*(1.+slope)).clamp(11.,a)
+            };
+            let south=(b*rng.range(0.42,1.)*(1.+slope)).clamp(if held{17.}else{11.},b);
+            banks.push((north,south))
+        }
+        for i in 0..cuts.len()-1{
+            let (l,r)=(cuts[i],cuts[i+1]);
+            let (a,b)=banks[i];let (c,d)=banks[i+1];
+            let q=[pt(l,-a),pt(r,-c),pt(r,d),pt(l,b)].map(|p|p.turn(axis));
+            // When a corner of the deed cuts across the reservation the
+            // true front is still its chord. Reserve just the bounding box.
+            let mut lo=q[0];let mut hi=lo;
+            for p in &q{lo.x=lo.x.min(p.x);lo.z=lo.z.min(p.z);hi.x=hi.x.max(p.x);hi.z=hi.z.max(p.z)}
+            self.paving.push(q);
+            self.yard.push(Rect{c:lo.add(hi).mul(0.5),u:(hi.x-lo.x)/2.,v:(hi.z-lo.z)/2.});
+        }
+        if held{
+            let depth=(setback+11.).clamp(27.,44.);
+            let centre=pt(0.,depth/2.-setback).turn(axis);
+            let size=pt(half,depth/2.).turn(axis);
+            let down=if rng.f()<0.35+self.history.cut*0.6{1+(rng.f()*1.36) as i32}else{0};
+            let up=if down>0 && rng.f()<0.39{0}else{1+(rng.f()*2.75) as i32};
+            self.garage=Some(Garage{site:Rect{c:centre,u:size.x.abs(),v:size.z.abs()},axis,
+                half,depth,up,down,way:mix(self.key^0xc435)%13==0});
+        }else if v>54. && u>44. && rng.f()<0.34{
+            let w=rng.range(8.,15.);
+            if cuts.iter().zip(&banks).filter(|(x,_)|x.abs()<w+34.).all(|(_,p)|p.0.min(p.1)>18.){
+                self.island=Some(Rect{c:pt(0.,0.),u:w,v:10.});
+            }
+        }
+    }
+    // The old apron was raised above the drain. Fit its retaining
+    // walls between both chords, leaving a walk beside the shopfronts.
+    pub fn terrace(&self,i:usize)->Option<(Rect,u32,f32)>{
+        let k=mix(self.key^i as u32^0x7583);
+        if k%100>20+(self.history.cut*42.) as u32{return None}
+        let q=self.paving[i];
+        let axis=if q[0].x==q[3].x{0}else{1};
+        let [a,b,c,d]=q.map(|p|p.turn(4-axis));
+        let l=a.z.max(b.z)+5.4;
+        let r=c.z.min(d.z)-5.4;
+        let w=((b.x-a.x)*0.5-2.1).min(10.);
+        if w<5.4 || r-l<27.{return None}
+        let h=((r-l)*0.5).min(32.);
+        let size=pt(w,h).turn(axis);
+        let site=Rect{c:pt((a.x+b.x)*0.5,l+h).turn(axis),u:size.x.abs(),v:size.z.abs()};
+        if self.island.is_some_and(|g|g.hits(site,3.)) ||
+           self.garage.is_some_and(|g|g.site.hits(site,2.)){return None}
+        Some((site,axis+2*((k>>8)&1),0.52+0.86*self.history.cut))
+    }
+    pub fn fronts(&self)->Vec<(P,P)>{
+        let mut result=vec![];
+        for (i,q) in self.paving.iter().enumerate(){
+            result.extend([(q[0],q[1]),(q[2],q[3])]);
+            if i==0{result.push((q[3],q[0]))}
+            if i+1==self.paving.len(){result.push((q[1],q[2]))}
         }
         if let Some(r)=self.island{result.extend(edges(&r.corners()).map(|(a,b)|(b,a)))}
         result
@@ -204,7 +262,7 @@ pub fn survey(seed:u32,x:i64,z:i64,r:i64)->Vec<Campus>{
         let history=History{age,means,wear:(age*damage+0.28*(1.-means)).min(1.),tide,cut,
             grid:rng.range(4.6,7.1)+means*3.6-conversion*1.43,patron:rng.key(),conversion,
             roof:5.8+means*4.1+rng.range(0.,3.2)};
-        let mut s=Campus{key:a.key,x:a.x,z:a.z,history,hull,yard:vec![],island:None,wings:vec![]};
+        let mut s=Campus{key:a.key,x:a.x,z:a.z,history,hull,paving:vec![],garage:None,yard:vec![],island:None,wings:vec![]};
         s.court(reserve(a.key));
         out.push(s)
     }
@@ -253,7 +311,7 @@ impl Campus{
             let mut way=None;
             if u>14. && v>12. && key%117==0{
                 way=Some(match mix(key)%9{
-                    0|1=>Way::Limestone,2=>Way::Garage,3=>Way::Wash,4=>Way::Baths,5=>Way::Stage,6=>Way::Tube,_=>Way::Dock});
+                    0|1=>Way::Limestone,2|3=>Way::Wash,4=>Way::Baths,5=>Way::Stage,6=>Way::Tube,_=>Way::Dock});
                 isolation=0.;
             }
             let access=3.45+g.f()*(u*0.32);

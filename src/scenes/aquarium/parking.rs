@@ -10,7 +10,7 @@ pub(super) fn standards(s:&Campus,mut emit:impl FnMut(P,f32,u32,bool)){
         for x in 0..m{for z in 0..n{
             let k=mix(key^x^(z<<16));
             let p=r.c.add(pt(r.u*((2*x+1) as f32/m as f32-1.),r.v*((2*z+1) as f32/n as f32-1.)));
-            if s.island.is_some_and(|a|a.has(p,4.)) || r.u.min(r.v)<5.{continue}
+            if s.inside(p) || s.terrace(i).is_some_and(|(r,_,_)|r.has(p,1.)) || s.garage.is_some_and(|a|a.site.has(p,2.)) || s.island.is_some_and(|a|a.has(p,4.)) || r.u.min(r.v)<5.{continue}
             emit(p,7.6+(key%42) as f32*0.081,k,(k%101) as f32>18.*s.history.wear)
         }}
     }
@@ -77,26 +77,74 @@ impl Build<'_>{
         }
         for (i,r) in s.yard.iter().enumerate(){
             let e=g.sub(r.c.x,0.,r.c.z,0.);
-            self.b(e,[0.,-0.018,0.],[2.*r.u,0.114,2.*r.v],ASPHALT);
+            for slice in buildings::subtract(&s.paving[i],s.garage.filter(|j|j.down>0).map(|j|j.site.corners()).into_iter()){
+                self.slab(g,&slice,-0.038,0.114,ASPHALT)
+            }
+            let raised=s.terrace(i);
+            if let Some((site,axis,y))=raised{
+                let t=g.sub(site.c.x,0.,site.c.z,axis as f32*RIGHT);
+                let (u,v)=if axis%2==0{(site.u,site.v)}else{(site.v,site.u)};
+                let run=(10.*y).min(0.76*v);
+                let start=run-v;
+                let length=v-start;
+                let angle=y.atan2(run);
+                self.b(t,[0.,y*0.5,run*0.5],[2.*u,y,length],CONCRETE);
+                self.b(t,[0.,y+0.025,run*0.5],[2.*u,0.054,length],ASPHALT);
+                self.add(Prim::cuboid(t.at(0.,y*0.5-0.081,run*0.5-v),t.q*Quat::from_rotation_x(-angle),
+                    vec3(u,0.124,0.5*run.hypot(y)+0.04),0.01),ASPHALT);
+                for side in [-1.,1.]{
+                    self.b(t,[side*(u-0.15),0.5*y+0.11,0.5*run],[0.29,y+0.3,length],CONCRETE);
+                    if detail==Detail::Inside{
+                        self.pipe(t,[side*(u-0.15),0.14,-v],[side*(u-0.15),y+0.15,start],0.136,CONCRETE);
+                        self.rail(t,[side*(u-0.15),y,start],[side*(u-0.15),y,v-0.15],STEEL);
+                    }
+                }
+                if detail==Detail::Inside{
+                    self.rail(t,[-u,y,v-0.16],[u,y,v-0.16],STEEL);
+                    self.b(t,[0.,0.046,-v-0.31],[2.*u,0.027,0.42],GRATE);
+                    for j in 0..((length-2.)/2.64) as i32{
+                        self.b(t,[2.97-u,y+0.06,start+1.4+j as f32*2.64],[4.87,0.018,0.105],STRIPE)
+                    }
+                }
+            }
             if detail!=Detail::Inside{continue}
             let mut rng=Rng::new(&[s.key,i as u32,356]);
             let (a,b,f)=if r.u>r.v{(r.u,r.v,e)}else{(r.v,r.u,e.sub(0.,0.,0.,RIGHT))};
-            let rows=((b-3.8)/8.4) as i32;
-            let bays=((a-4.8)/2.78) as i32;
+            let yaw=rng.range(-0.27,0.27);
+            let spacing=rng.range(2.51,3.04);
+            let long=rng.range(7.63,9.2);
+            let pitch=rng.range(-0.38,0.38);
+            let off=rng.range(-2.7,2.7);
+            let rows=((b+1.8)/long).ceil() as i32;
+            let clear=|p:Vec3,radius:f32|{
+                let p=pt(p.x,p.z);
+                !raised.is_some_and(|(site,_,_)|site.has(p,radius)) &&
+                !s.garage.is_some_and(|r|r.site.has(p,radius)) &&
+                !s.island.is_some_and(|r|r.has(p,radius)) &&
+                campus::edges(&s.paving[i]).all(|(a,b)|b.sub(a).cross(p.sub(a))>radius*b.sub(a).len())
+            };
+            let bays=(a/spacing).ceil() as i32;
             for row in -rows..rows{
-                let z=(row as f32+0.5)*8.4;
+                let z=(row as f32+0.5)*long+off;
+                let t=row as f32*0.56+pitch;
+                let rowf=f.sub(t.sin()*1.4,0.,z,yaw+0.12*t.sin());
+                let stop=(mix(s.key^row as u32)%7) as i32;
                 if rng.u()%9==0{continue}
                 for j in -bays..=bays{
-                    let x=j as f32*2.78;
-                    let p=f.at(x,0.,z)-g.o;
-                    if !near.has(g.o+p) || s.island.is_some_and(|r|r.has(pt(p.x,p.z),5.)){continue}
+                    let x=j as f32*spacing;
+                    let bay=rowf.sub(x,0.,0.81*(t+x*0.085).sin(),pitch);
+                    let p=bay.o-g.o;
+                    if !near.has(bay.o) || !clear(p,2.94) || j==stop && row%2==1{continue}
                     if j.abs()%14==1{continue}
                     let edge=if row%2==0{2.35}else{-2.35};
-                    self.b(f,[x,0.043,z],[0.119,0.015,4.8],STRIPE);
+                    self.b(bay,[0.,0.043,0.],[0.106,0.015,4.8],STRIPE);
+                    if s.history.conversion>0.35 && (j+row)%3!=0{
+                        self.b(bay.sub(0.46,0.,0.,-pitch*0.7+0.08),[0.,0.043,0.21],[0.12,0.011,4.04],ROAD)
+                    }
                     if j.abs()%14==0{
-                        self.b(f,[x,0.13,z],[1.07,0.22,5.66],CONCRETE);
-                        self.b(f,[x,0.245,z+edge],[0.61,0.03,0.65],GRATE);
-                        self.grass(f,[x,0.24,z-edge],mix(s.key^j as u32))
+                        self.b(bay,[0.,0.13,0.],[1.07,0.22,5.66],CONCRETE);
+                        self.b(bay,[0.,0.245,edge],[0.61,0.03,0.65],GRATE);
+                        self.grass(bay,[0.,0.24,-edge],mix(s.key^j as u32))
                     }
                 }
             }
@@ -104,7 +152,7 @@ impl Build<'_>{
                 let x=rng.range(-a+1.,a-1.);let z=rng.range(-b+1.,b-1.);
                 let len=rng.range(0.6,3.6);
                 let p=f.at(x,0.,z)-g.o;
-                if !near.has(g.o+p) || s.island.is_some_and(|r|r.has(pt(p.x,p.z),3.)){continue}
+                if !near.has(g.o+p) || !clear(p,2.2){continue}
                 self.b(f,[x,0.04,z],[len,0.006,len*0.61],PATCH);
                 self.b(f,[x,0.046,z],[0.34,0.012,0.54],GRATE);
             }

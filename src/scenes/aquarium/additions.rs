@@ -58,7 +58,7 @@ impl Build<'_>{
             }
         }
         if let Some(kind)=w.way{
-            self.way(w,g.sub(0.,0.,-8.,0.),kind);
+            self.way(w.key,g.sub(0.,0.,-8.,0.),kind);
             for side in [-1.,1.]{
                 let at=g.sub(side*(u-3.64),0.,0.,-side*RIGHT);
                 self.wallbay(at,w,0);

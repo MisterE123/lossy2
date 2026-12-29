@@ -84,3 +84,33 @@ fn unbroken_floor(){
         assert!(floors.iter().any(|q|crate::sdf::prim(q,point)<0.),"floor at {point:?}");
     }}
 }
+
+// Validate the composed programs without needing a device.
+#[test]
+fn optical_paths(){
+    use wgpu::naga::{front::wgsl, valid::*};
+    for (name,parts) in [
+        ("shade",&["@","field.wgsl","wave.wgsl","shade.wgsl"][..]),
+        ("flow",&["@","field.wgsl","wave.wgsl","flow.wgsl","parcels.wgsl","strands.wgsl"][..])
+    ]{
+        let src=crate::gpu::compose(name,&Aquarium.source(),parts,Aquarium.bodies());
+        let m=wgsl::parse_str(&src).unwrap_or_else(|e|panic!("{}",e.emit_to_string(&src)));
+        Validator::new(ValidationFlags::all(),Capabilities::all()).validate(&m).unwrap();
+    }
+}
+
+// A fractional final column is still wet. Losing it turns the adjoining
+// pane into an air-to-air window for an entire side of the tank.
+#[test]
+fn inside_of_glass_is_wet(){
+    for n in 0..4{
+        let f=F{o:vec3(38.1,0.,-11.3),q:Quat::from_rotation_y(n as f32*RIGHT)};
+        let mut o=Plan::default();
+        Build{o:&mut o,key:7}.pool(f,9.07,7.11,0.3,3.4,COLD,0.05,0.12);
+        let w=&o.waters[0];
+        for p in [f.at(0.,1.,3.55),f.at(0.,1.,-3.55),f.at(4.53,1.,0.),f.at(-4.53,1.,0.)]{
+            let c=(p-w.lo)*4.;
+            assert!(c.x>=0. && c.z>=0. && (c.x as u32)<w.mask[1] && (c.z as u32)<w.mask[2]);
+        }
+    }
+}

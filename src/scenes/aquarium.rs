@@ -12,6 +12,7 @@ mod horizon;
 pub mod water;
 mod service;
 mod parking;
+mod garage;
 mod ways;
 #[cfg(test)] mod tests;
 
@@ -144,6 +145,8 @@ pub fn landscape(seed:u32,origin:[i64;2],a:&Aabb,detail:Detail,out:&mut Plan){
         s.develop();
         b.skin(&s,g,true);
         b.parking(&s,g,a,detail);
+        if let Some(r)=s.garage{b.garage(&s,r,g,a,detail)}
+        b.key=s.key;
         for (p,q) in campus::edges(&s.hull){
             let (wall,len)=g.line(p,q);
             if len<6. || !near(p.add(q).mul(0.5),len/2.){continue}
@@ -156,9 +159,15 @@ pub fn landscape(seed:u32,origin:[i64;2],a:&Aabb,detail:Detail,out:&mut Plan){
                 let count=(len/12.).ceil() as i32;
                 for i in 0..count{
                     let x=len*((i as f32+0.5)/count as f32-0.5);
-                    if x.abs()<3.{continue}
-                    b.b(at,[x,1.46,0.17],[3.5,2.35,0.13],if s.history.wear<0.6{MURAL}else{PAINT});
-                    b.strip(at,[x,2.92,0.46],1.45,WHITE);
+                    if x.abs()<4. || !near(p.add(q.sub(p).mul(x/len+0.5)),4.){continue}
+                    let bay=len/count as f32;
+                    b.b(at,[x-bay*0.44,0.5*h,0.20],[0.47,h,0.38],CONCRETE);
+                    if i%2==0 && s.history.wear<0.76 {
+                        b.b(at,[x,1.59,0.17],[3.5,1.82,0.13],MURAL);
+                        b.strip(at,[x,2.66,0.46],2.7,WHITE*0.67);
+                    }else{
+                        b.b(at,[x,0.31,0.21],[bay-0.75,0.62,0.19],if s.history.age>0.55{GLAZE}else{FRAME});
+                    }
                 }
             }
         }
@@ -180,16 +189,35 @@ fn closest(seed:u32)->Campus{
     s.develop();s
 }
 fn entrance(s:&Campus)->(Vec3,f32){
-    let (a,b)=s.fronts().into_iter().max_by(|(a,b),(c,d)|a.sub(*b).len().total_cmp(&c.sub(*d).len())).unwrap();
-    let (f,len)=root(s,[0,0]).line(a,b);
-    let n=(len/27.).ceil();
-    (f.at(-len*0.5+len*(0.5+(n*0.5).floor())/n,1.62,8.),f.yaw())
+    let mut fronts=s.fronts();
+    fronts.sort_by(|(a,b),(c,d)|c.sub(*d).len().total_cmp(&a.sub(*b).len()));
+    let mut fallback=None;
+    let mut poles=vec![];
+    parking::standards(s,|p,_,_,_|poles.push(p));
+    for (a,b) in fronts{
+        let (f,len)=root(s,[s.x,s.z]).line(a,b);
+        let n=(len/27.).ceil() as i32;
+        let pitch=len/n as f32;
+        if pitch<6.9 {continue}
+        for i in 0..n{
+            let x=pitch*((i+n/2)%n) as f32+(pitch-len)*0.5;
+            for z in [8.,5.,2.]{
+                let p=f.at(x,1.62,z);
+                let q=pt(p.x,p.z);
+                let eye=(root(s,[0,0]).o+p,f.yaw());
+                fallback.get_or_insert(eye);
+                if (0..s.yard.len()).any(|i|s.terrace(i).is_some_and(|(site,_,_)|site.has(q,0.8))) || s.garage.is_some_and(|g|g.site.has(q,0.8)) || poles.iter().any(|a|q.sub(*a).len()<1.3){continue}
+                if [pt(0.7,0.),pt(-0.7,0.),pt(0.,0.7),pt(0.,-0.7)].iter().all(|v|!s.inside(q.add(*v))){return eye}
+            }
+        }
+    }
+    fallback.expect("a court has at least two full-width ends")
 }
 impl Scene for Aquarium {
     fn id(&self)->&'static str {"aquarium"}
     fn title(&self)->&'static str {"The Night Aquarium"}
     fn shader(&self)->&'static str {"aquarium.wgsl"}
-    fn span(&self)->Vec3 {vec3(112.,32.,112.)}
+    fn span(&self)->Vec3 {vec3(66.,26.,66.)}
     fn env(&self)->Env {Env{solid:false,sky:vec3(0.001,0.0015,0.003),ambient:0.0014,fog_density:0.003,haze:vec3(0.002,0.0025,0.004),torch_power:12.,..Env::default()}}
     fn spawn(&self,seed:u32)->(Vec3,f32){
         entrance(&closest(seed))
@@ -204,6 +232,13 @@ impl Scene for Aquarium {
         result.push(("forecourt".into(),p,y,0.07));
         let mut seen=std::collections::HashSet::new();
         for mut s in survey(seed,0,0,480){
+            if let Some(r)=s.garage{
+                let f=garage::frame(r,root(&s,[0,0]));
+                let title="Parking decks";
+                if seen.insert(title.to_owned()){
+                    result.push((title.into(),f.at(-r.half+7.,1.62,6.),f.yaw()+PI,0.));
+                }
+            }
             s.develop();
             for w in &s.wings{
                 let f=frame(&s,w,[0,0]);
@@ -215,6 +250,14 @@ impl Scene for Aquarium {
                     result.push((name,f.at(0.,1.62-w.cut,w.front-2.),f.yaw(),0.07));
                 }
             }
+        }
+        // This is also the landing stored in Plan::named. Only survey
+        // deeds for the wider search, without developing their wings.
+        if let Some(s)=survey(seed,0,0,1580).into_iter()
+            .filter(|s|s.garage.is_some_and(|g|g.way)).min_by_key(|s|s.x*s.x+s.z*s.z){
+            let r=s.garage.unwrap();
+            let f=garage::frame(r,root(&s,[0,0]));
+            result.push(("Garage".into(),f.at(r.half-6.,r.up as f32*garage::RISE+1.62,3.5),f.yaw()+PI,0.));
         }
         result
     }

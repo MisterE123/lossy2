@@ -65,6 +65,7 @@ fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { re
   // stored key at each tap, but test the square only once per ray step.
   let mid = wvInside(c); if (mid.w < 0.5) { return o; } let m = wsa[wvAt(c)];
   let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); let dx = vec3f(f.x - 0.5, -2.0 * f.x, f.x + 0.5); let dz = vec3f(f.y - 0.5, -2.0 * f.y, f.y + 0.5);
+  // Differentiate the departure from a common datum. The spline derivative sums to zero.
   o.ok = true; for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvInside(k); var s = m; var r = mid.y; var d = mid.x; if (b.w > 0.5 && abs(b.y - mid.y) < 0.3) { s = wsa[wvAt(k)]; r = b.y; d = b.x; } let w = wx[i + 1] * wz[j + 1]; if (wu.rain.x>0.0 && b.w>0.5 && abs(b.y-mid.y)<0.3) {
       let mix_ = wsa[wvAt(k)+MIX];
       o.moment += w*mix_.x;
@@ -76,7 +77,7 @@ fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { re
       o.gas += w * gas;
       lift = bubbleLift(gas, r + s.x - d);
     }
-    o.deep += w * max(r + s.x - d, 0.0); o.g += vec2f(dx[i + 1] * wz[j + 1], wx[i + 1] * dz[j + 1]) * (r + s.x + lift) / WD; } } return o; }
+    o.deep += w * max(r + s.x - d, 0.0); o.g += vec2f(dx[i + 1] * wz[j + 1], wx[i + 1] * dz[j + 1]) * ((r-mid.y) + s.x + lift) / WD; } } return o; }
 // The variance of unresolved slope is k² E / (g + sigma k²/rho).
 // Reconstruct the four directional energies in local packets. Each
 // vertex owns a bearing within its quadrant and a wavelength near 10 cm.

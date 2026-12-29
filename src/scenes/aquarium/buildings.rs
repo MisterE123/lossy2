@@ -21,15 +21,15 @@ impl Build<'_> {
     pub(super) fn skin(&mut self,s:&Campus,g:F,full:bool){
         let h=s.history;
         if full{
-            for p in subtract(&s.hull,s.wings.iter().filter(|w|w.cut>0.).map(|w|w.site)){
+            for p in subtract(&s.hull,s.wings.iter().filter(|w|w.cut>0.).map(|w|w.site.corners()).chain(s.garage.filter(|b|b.down>0).map(|b|b.site.corners()))){
                 self.slab(g,&p,-0.168,0.34,if h.age>0.59{PINK}else{TILE});
             }
         }
-        for p in subtract(&s.hull,s.yard.iter().copied().chain(s.wings.iter().map(|w|w.site))){
+        for p in subtract(&s.hull,s.paving.iter().copied().chain(s.wings.iter().map(|w|w.site.corners()))){
             self.slab(g,&p,h.roof+0.16,0.37,if h.wear>0.55{CONCRETE}else{WALL});
         }
     }
-    fn slab(&mut self,g:F,p:&[P],y:f32,depth:f32,m:u32){
+    pub(super) fn slab(&mut self,g:F,p:&[P],y:f32,depth:f32,m:u32){
         for i in 2..p.len(){
             let points=[p[0],p[i-1],p[i]];
             let mut longest=0.;let mut at=0;
@@ -93,8 +93,9 @@ impl Build<'_> {
         let (u,v)=(w.width/2.,w.front);
         let h=w.roof;let old=w.age>0.54;
         let metal=if old{BRONZE}else{STEEL};
-        let brick=if old{BRICK}else if w.light<0.26{FRAME}else{WALL};
-        let soffit=if s.history.wear>0.56{CONCRETE}else{WALL};
+        let exhibit=w.bank() || w.radius>0. || w.lagoon();
+        let brick=if exhibit{FRAME}else if old{BRICK}else if w.light<0.26{FRAME}else{WALL};
+        let soffit=if exhibit{FRAME}else if s.history.wear>0.56{CONCRETE}else{WALL};
         let count=((w.width/w.span).ceil() as usize*3).clamp(6,30);
         let step=w.width/count as f32;
         // A raised span changes the silhouette and the depth of the girder
@@ -136,9 +137,9 @@ impl Build<'_> {
                     }
                 }
             }
-            if j<n{
+            if j<n && (!exhibit || j%3==0){
                 self.strip(f,[if j%2==0{u*0.6}else{-u*0.6},h-0.53,z],w.span*0.32,
-                    (if old{WHITE}else{COLD})*(1.8+w.light*7.));
+                    (if old{WHITE}else{COLD})*if exhibit{0.39}else{1.8+w.light*7.});
             }
         }
         for q in 0..4{
@@ -146,6 +147,7 @@ impl Build<'_> {
             let g=f.sub(0.,0.,0.,q as f32*RIGHT).sub(0.,0.,b,0.);
             let top=h.max(s.history.roof);
             let mut open=(half*(1.-w.partition(q))).max(1.96);
+            if exhibit{open=open.min(2.05+w.light*1.78)}
             if w.works() && q==2{open=half-0.46}
             if w.cut>0.{
                 let mut ports=vec![];
@@ -170,7 +172,7 @@ impl Build<'_> {
                 }
             }
             if q==0{
-                self.strip(g,[0.,3.04,0.37],2.26,WHITE*2.7);
+                self.strip(g,[0.,3.04,0.37],2.26,WHITE*if exhibit{0.62}else{2.7});
                 self.b(g,[open+0.09,1.63,0.19],[0.47,0.66,0.14],GUIDE);
                 let label=if w.works(){"Water treatment"}else if w.stage(){"Theatre"}else if w.radius>0.{"Deep water"}
                     else if w.bank(){"Inspection walk"}else if w.lagoon(){"Tidal court"}else{"West collection"};
@@ -182,12 +184,16 @@ impl Build<'_> {
     }
 }
 
-fn subtract(hull:&[P],cuts:impl Iterator<Item=Rect>)->Vec<Vec<P>>{
+pub(super) fn subtract(hull:&[P],cuts:impl Iterator<Item=[P;4]>)->Vec<Vec<P>>{
     let mut pieces=vec![hull.to_vec()];
     for r in cuts{
         let mut next=Vec::new();
         for mut p in pieces{
-            let planes=[(pt(1.,0.),r.c.x+r.u),(pt(-1.,0.),r.u-r.c.x),(pt(0.,1.),r.c.z+r.v),(pt(0.,-1.),r.v-r.c.z)];
+            let planes=[0,1,2,3].map(|i|{
+                let edge=r[(i+1)%4].sub(r[i]);
+                let n=pt(edge.z,-edge.x).mul(1./edge.len().max(0.0001));
+                (n,r[i].dot(n))
+            });
             if planes.iter().any(|(n,k)|p.iter().all(|a|a.dot(*n)>=*k-0.0002)){next.push(p);continue}
             for (n,k) in planes{
                 let outside=campus::clip(&p,n.mul(-1.),-k);

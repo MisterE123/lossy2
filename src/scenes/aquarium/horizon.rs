@@ -28,14 +28,23 @@ pub(super) fn distant(seed:u32,origin:[i64;2],at:Vec3,o:&mut Plan){
         let g=root(&s,origin);
         for (a,c) in s.fronts(){
             let (f,len)=g.line(a,c);
-            let q=(f.yaw()/RIGHT).round() as i32;
-            let flags=q.rem_euclid(4) as u32+8*(s.history.age>0.54) as u32;
-            b.put(f.at(0.,s.history.roof,-1.),len*0.5+1.,
-                [(len*0.5).to_bits(),1f32.to_bits(),s.history.grid.to_bits(),4f32.to_bits(),flags+1]);
+            // Tangent and half-length describe the actual frontage, including
+            // the two oblique banks. All openings share the near bay pitch.
+            let e=c.sub(a).mul(1./len);
+            let pitch=len/(len/27.).ceil();
+            b.put(f.at(0.,s.history.roof,0.),len*0.5+1.,
+                [(len*0.5).to_bits(),e.x.to_bits(),e.z.to_bits(),pitch.to_bits(),1+(s.history.age>0.54) as u32]);
         }
-        parking::standards(&s,|p,h,_,on|{
-            if on{b.put(g.at(p.x,h-0.34,p.z),4.,[0;5])}
-        });
+        if let Some(r)=s.garage{
+            if r.up>0{
+                for (a,c) in campus::edges(&r.site.corners()){
+                    let (f,len)=g.line(a,c);
+                    let e=c.sub(a).mul(1./len);
+                    b.put(f.at(0.,r.up as f32*garage::RISE+1.,0.),len*0.5+1.,
+                        [(len*0.5).to_bits(),e.x.to_bits(),e.z.to_bits(),garage::RISE.to_bits(),3]);
+                }
+            }
+        }
     }
     // Scene-specific extension of the field index, as for the rock map.
     let table=&mut o.geology;
