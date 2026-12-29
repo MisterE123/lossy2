@@ -328,7 +328,7 @@ impl Card {
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("cut and sort"),
                 timestamp_writes: times.filter(|_|j == 0).map(|query_set|wgpu::ComputePassTimestampWrites { query_set,
-                beginning_of_pass_write_index: Some(18), end_of_pass_write_index: None }) });
+                beginning_of_pass_write_index: Some(80), end_of_pass_write_index: None }) });
             pass.set_pipeline(&self.cut);
             pass.set_bind_group(2,&light,&[]);
             pass.set_bind_group(0, &bind, &[]);
@@ -349,7 +349,7 @@ impl Card {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: depth,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }), stencil_ops: None }),
             timestamp_writes: times.filter(|_|j + 1 == number).map(|query_set|wgpu::RenderPassTimestampWrites { query_set,
-                beginning_of_pass_write_index: None, end_of_pass_write_index: Some(19) }), ..Default::default() });
+                beginning_of_pass_write_index: None, end_of_pass_write_index: Some(81) }), ..Default::default() });
         pass.set_pipeline(&self.render);
         pass.set_bind_group(1,&surface,&[]);
         pass.set_bind_group(0, &draw, &[]);
