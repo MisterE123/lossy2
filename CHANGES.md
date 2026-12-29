@@ -1,5 +1,15 @@
 # What is new
 
+## BK
+
+A desert to walk in, and an aquarium that is no longer one building repeated.
+
+- **The Salt Road**, new in the list: the desert above The Complex. A salt flat, dunes, ravines and dry washes, seen for tens of kilometres; footprints in the sand, salt that cracks underfoot, wind, dusk and stars. A stair on the salt leads down to a short corridor.
+- **Aquarius, second round:** each building grows round its own exhibit, with ramps, stacked courts, bridges and later additions; shared parking lots with approaches and covered walks; fuller laboratories and stores; kelp that bends with the current; waves seen from under water.
+- **The Pools are gone** from the game.
+
+Known: desert cliffs look too regular, its first seconds stutter, and light below ground there is simple. In the aquarium fittings repeat and the asphalt is wide and empty. Saving in the desert has not been tried.
+
 ## BJ
 
 One engine for all levels.
