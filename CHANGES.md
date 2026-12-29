@@ -1,5 +1,15 @@
 # What is new
 
+## BL
+
+A body, and a new Complex.
+
+- **You move with a simulated body** in every level: it walks, stoops, crawls, squeezes and swims by its own limbs, and pulls itself up ledges, wet banks and chimneys with its hands. Arms get tired. Feet and strokes splash and can be heard. The body is not visible yet.
+- **Gear:** I goes through what you wear, U takes it off or puts it on, B sets the bag down or takes it up. The suit always stays on.
+- **The Complex, a first whole draft:** works of five eras with railways, mine workings, shafts and quarters; doors open with E; water that flows.
+
+Known: the works are far too small and too alike, their signs are still German, and their bricks too large: the next round is about that. Nobody has yet walked the whole caves with the new body; where it gets stuck, R brings it back.
+
 ## BK
 
 A desert to walk in, and an aquarium that is no longer one building repeated.
