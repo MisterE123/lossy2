@@ -14,14 +14,12 @@ struct Thread {
 }
 
 impl Thread {
-    // Little sideways motion at the attachment. A bend catches more
-    // water on its outside. Its displacement saturates at a fold width.
+    // A fold turns as it descends. Both components are bounded, so a long
+    // fall cannot shear neighbouring threads through one another.
     fn at(&self, depth: f32) -> Vec2 {
-        let f = depth.clamp(0.0, self.edge);
-        let g = f / (0.16 + f);
-        let curl = self.swing * g * g.sqrt();
-        self.root.xz() + self.side * (curl + self.drift * f)
-            + vec2(-self.side.y, self.side.x) * (curl * g * self.drift * 4.0)
+        let d = depth.clamp(0.0, self.edge);
+        let g = d / (0.19 + d);
+        self.root.xz() + self.side * (g * (self.swing + (g - 0.55) * self.drift))
     }
     fn bottom(&self) -> f32 { self.fracture.min(self.edge + self.tooth) }
 }
@@ -41,6 +39,26 @@ fn history(w: &Why, seed: u32) -> Times {
         out.fine.push(t.fine[i]);
         out.wet.push(t.wet[i]);
     }
+    // The suspended load of a flood outlasts the short fluctuations in
+    // discharge. Keep the larger iron pulses, with a softer trailing edge.
+    out.wet = blur(&out.wet, 8.0);
+    let load = blur(&out.iron, 7.0);
+    out.iron = blur(&out.iron, 24.0);
+    // Follow the strongest distinct floods in the deposited mass. A
+    // pulse has a quick onset and a tail proportional to its discharge.
+    let mut peaks = load.clone();
+    for _ in 0..3 {
+        let (i, &peak) = peaks.iter().enumerate().max_by(|a,b| a.1.total_cmp(b.1)).unwrap();
+        if peak < 0.38 { break; }
+        let width = 5.0 + 22.0 * out.wet[i];
+        for (j, amount) in out.iron.iter_mut().enumerate() {
+            let ds = j as f32 - i as f32;
+            let front = step(-width, 0.0, ds) * step(2.4 * width, 0.0, ds);
+            *amount = amount.max(peak * front);
+            if ds.abs() < 78.0 { peaks[j] = 0.0; }
+        }
+    }
+    out.fine = blur(&out.fine, 4.0);
     out
 }
 
@@ -56,17 +74,25 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
     }
     let run = *length.last()?;
     let furled = name == "Furled drapery";
-    let wet = w.get('N') > -2.45 && w.get('N') >= w.get('q') - 0.4;
+    // The neighbouring stalactite uses this same surviving share of flow.
+    let live = step(-1.3, -0.35, w.get('N') - w.get('q'));
+    let wet = live > 0.16;
+    let film_share = live.sqrt();
     let stain = w.get('i').clamp(0.0, 1.0);
     let t = history(w, seed);
-    let wave = r.range(0.095, 0.205);
-    let amplitude = wave * if furled { 0.83 } else { r.range(0.39, 0.68) };
-    let radius = r.range(0.0021, 0.0039);
+    // At a crest the radius is wavelength squared / (4 piÃ‚Â² amplitude).
+    // Set it before the fold develops and let younger bends open wider.
+    let wave = r.range(0.205, 0.354);
+    let bend = if furled { 0.032 } else { r.range(0.036, 0.068) };
+    let amplitude = (wave / std::f32::consts::TAU).powi(2) / bend;
+    let radius = r.range(0.0021, 0.0033);
     let start = r.range(0.25, 0.62);
     let tip = r.range(0.06, 0.23);
-    let break_at = if r.chance(if wet { 0.075 } else { 0.26 }) { r.range(0.36, 0.94) } else { 2.0 };
+    let break_at = if r.chance(if w.get('N') > -2.45 && w.get('N') >= w.get('q') - 0.4 { 0.075 } else { 0.26 }) { r.range(0.36, 0.94) } else { 2.0 };
     let phase = r.f() * 6.28;
-    let n = (run / 0.0024).ceil() as usize;
+    // The tighter of the smooth bends still spans nine samples per
+    // radius. Keep the finer sampling for the water film in the grid.
+    let n = (run / 0.0034).ceil() as usize;
     let mut line = Vec::with_capacity(n + 1);
     let mut k = 1;
     let mut lo = Vec3::splat(1e5);
@@ -78,8 +104,9 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
         let x = f * run;
         while k + 1 < roof.len() && x > length[k] { k += 1; }
         let root = roof[k-1].lerp(roof[k], (x - length[k-1]) / (length[k] - length[k-1]));
-        let a = x * std::f32::consts::TAU / wave + phase + 2.5 * n1(x * 4.0, sd);
-        let swing = amplitude * (a.sin() * 0.72 + n1(x * 12.0, sd + 1) + 0.16 * (a * 2.2).cos());
+        let a = x * std::f32::consts::TAU / wave + phase;
+        let (turn, cross) = a.sin_cos();
+        let swing = amplitude * (turn + 0.42 * (a * 0.46 + phase).sin());
         // The faster a drop moves, the less time it has to leave lime.
         // Loss along the path depends on residence and wetted perimeter.
         let slope = (roof[k-1].y - roof[k].y) / (length[k] - length[k-1]);
@@ -90,7 +117,8 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
         // The last drops collect at the low end. Behind it the film
         // dwindles quickly, leaving a short rounded return to the roof.
         let edge = depth * feed * step(0.0, start, f).sqrt() * step(0.0, tip, 1.0 - f).sqrt();
-        let tooth = (0.003 + 0.009 * n1(x * 78.0, sd + 6) + 0.008 * n1(x * 155.0, sd + 7))
+        let catch = n1(x * 24.0, sd + 6);
+        let tooth = (0.003 + 0.022 * catch.max(0.0).powi(2) + 0.004 * n1(x * 61.0, sd + 7))
             .max(0.0) * step(0.0, 0.026, edge);
         // A fracture cuts across the old growth fronts. Do not rescale
         // their ages to fit the new edge or paint it as a living margin.
@@ -98,7 +126,7 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
             (depth * (0.48 - 0.31 * (f - break_at)) + 0.024 * n1(x * 32.0, sd + 8)
                 + 0.009 * n1(x * 115.0, sd + 9)).max(0.016)
         } else { f32::INFINITY };
-        let s = Thread { root, side: Vec2::Y, swing, drift: 0.13 * n1(x * 7.0, sd + 10),
+        let s = Thread { root, side: Vec2::Y, swing, drift: amplitude * cross * 1.32,
             feed, edge, tooth, fracture };
         let y = root.y - s.bottom();
         let p = s.at(s.bottom());
@@ -110,12 +138,15 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
     // Preserve the steep downstream return and the later fracture.
     let fronts = blur(&line.iter().map(|s| s.edge).collect::<Vec<_>>(), 0.011 * n as f32 / run);
     let mut bottom = f32::INFINITY;
+    let soft = |axis: usize| blur(&line.iter().map(|s| s.root[axis]).collect::<Vec<_>>(), 0.030 * n as f32 / run);
+    let (along, across) = (soft(0), soft(2));
     // Turn the folds with the run, smoothing bends between roof samples.
     for i in 0..=n {
         line[i].edge = fronts[i].min(line[i].edge * 1.12);
         let y = line[i].root.y - line[i].bottom();
         if y < bottom { low = i; bottom = y; }
-        let v = (line[(i+9).min(n)].root - line[i.saturating_sub(9)].root).xz().normalize();
+        let (a, b) = (i.saturating_sub(7), (i+7).min(n));
+        let v = vec2(along[b] - along[a], across[b] - across[a]).normalize_or(Vec2::X);
         line[i].side = vec2(-v.y, v.x);
         for j in 1..=4 {
             let p = line[i].at(line[i].bottom() * j as f32 * 0.25);
@@ -134,14 +165,12 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
     // The upper 8 cm are keyed into the measured roof. Keep the root
     // broad on both sides of the contact, tapering into the thin blade.
     let pad = vec3(0.028, 0.019, 0.028);
-    let mut c = grid(Hold::Hang, lo - pad, hi + pad + Vec3::Y * 0.080, 4.2e6, 0.00135);
+    let mut c = grid(Hold::Hang, lo - pad, hi + pad + Vec3::Y * 0.080, 3.55e6, 0.0014);
     let h = c.cell;
     let mut cuts = vec![NONE; n + 1];
-    let strength = if name == "Bacon" { 0.86 } else { 0.115 + 0.21 * stain };
-    let lime = mix([213.0, 212.0, 208.0], tone(0.74 * stain), 0.14 + 0.84 * stain);
-    // A waning film leaves a small ledge and traps fines on the old
-    // rim. Use a finite difference over a few millimetres of growth.
-    let spans: Vec<_> = line.iter().map(|s| (0.004 / s.edge.max(0.05)).min(0.04)).collect();
+    let strength = if name == "Bacon" { 1.0 } else { 0.38 + 0.36 * stain };
+    let lime = mix([213.0, 212.0, 208.0], tone(0.64 * stain), 0.18 + 0.62 * stain);
+    let bead = wet && end.fracture.is_infinite();
     for j in 0..c.n[1] {
         let y = c.lo.y + j as f32 * h;
         for (i, s) in line.iter().enumerate() {
@@ -153,26 +182,35 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
             // youngest bands follow the tooth a little way down its sides.
             let age_depth = s.edge + s.tooth * step(0.75 * s.edge, s.edge.max(0.001), d);
             let f = (d / age_depth.max(0.001)).clamp(0.0, 1.0);
-            let iron = at(&t.iron, f);
-            let fine = at(&t.fine, f);
-            let film = at(&t.wet, f).min(2.0);
-            let streak = n2(x * 42.0, d * 4.0, sd + 12);
-            let root = (-d.max(0.0) / 0.037).exp();
-            let ebb = (at(&t.wet, f - spans[i]) - film).clamp(0.0, 1.0);
-            let rib = (0.0013 * ebb + if name == "Ribbed drapery" { 0.0026 * film } else { 0.0 })
-                * step(0.0, 0.04, d);
-            let half = (radius * (0.86 + 0.25 * film + 0.10 * fine) + rib
-                + (0.0028 * (1.0 - f) + 0.016 * root) * (1.0 + 0.45 * streak)).max(h * 1.13);
-            let gap = (d - s.bottom() + half * 0.80).max(0.0);
-            let fresh = if s.fracture > s.edge { step(0.86, 1.0, f) } else { 0.0 };
-            let water = if wet { (0.24 + 0.40 * s.feed + 0.42 * streak + 0.44 * fresh).clamp(0.0, 1.0) } else { 0.0 };
-            let dirt = if wet { 0.08 } else { 0.23 } * (0.25 + 0.68 * (1.0 - f) + 0.63 * streak + 0.40 * root);
-            let tint = (iron * strength + 0.08 * stain + dirt * 0.41).clamp(0.0, 1.0);
-            let col = mix(lime, tone(tint), (tint * 1.25).min(1.0));
-            let grain = n2(x * 133.0, d * 116.0, sd + 13);
-            let look = paint(col, 0.91 - dirt + 0.115 * streak + 0.078 * fine + 0.085 * grain
-                + 0.052 * fresh - strength * iron * 0.40 - 0.14 * ebb, 0);
-            cuts[i] = Cut { p: s.at(d) + s.side * (grain * 0.00072), half, gap, look, wet: (255.0 * water) as u8 };
+            let streak = n2(x * 37.0, d * 5.0, sd + 12);
+            let grain = n2(x * 68.0 + d * 19.0 + 0.55 * streak, d * 58.0 - x * 21.0, sd + 13);
+            let root = (-d.max(0.0) / 0.047).exp();
+            let rim = if s.fracture > s.edge { step(0.016, 0.003, s.bottom() - d) } else { 0.0 };
+            let flow = step(-0.16, 0.21, streak + 0.22 * (s.feed - 0.65) + 0.10 * grain);
+            let water = (film_share * (0.51 + 0.71 * flow + 0.42 * rim) * (1.0 - 0.66 * root)).min(1.0);
+            // Old margins wander with the runs. Small changes in water
+            // soften together, leaving iron concentrated in a few rims.
+            let age = f + f * (1.0 - f) * 0.076 * streak;
+            let iron = strength * step(0.35, 0.68, at(&t.iron, age));
+            let film = at(&t.wet, age);
+            let fine = at(&t.fine, age);
+            // A few crystal heads rise out of each run. On the margin
+            // the film gathers into a rounded, heavier bead of calcite.
+            let bud = step(0.31, 0.55, grain) * step(0.02, 0.36, streak);
+            let rib = if name == "Ribbed drapery" { 0.0022 } else { 0.0008 };
+            let blade = radius + rib * film + 0.0015 * flow + 0.0038 * bud
+                + (0.0025 * (1.0 - f) + 0.013 * root) * (1.0 + 0.61 * streak);
+            let lip = (radius + 0.0018 + 0.0014 * streak + 0.0009 * grain).clamp(0.003, 0.006);
+            let half = (blade + (lip - blade) * rim).max(h * 1.09);
+            let gap = (d - s.bottom() + half).max(0.0);
+            let dirt = (0.22 - 0.15 * live) * (0.28 + 0.58 * (1.0 - f) + 0.56 * root);
+            let tint = (0.12 * stain + iron + dirt + 0.15 * streak).clamp(0.0, 1.0);
+            let col = mix(lime, tone(tint), 0.28 + 0.65 * tint);
+            let clear = (1.0 - root) * (1.0 - iron) * (0.19 + 0.40 * f + 0.18 * rim)
+                * (1.0 - 0.67 * bud);
+            let look = paint(mix(col, MILK, 0.39 * bud), 0.90 - dirt + 0.13 * streak + 0.08 * fine
+                + 0.09 * grain + 0.06 * bud - 0.29 * iron, (255.0 * clear) as u8);
+            cuts[i] = Cut { p: s.at(d) + s.side * (grain * 0.0016 + streak * 0.0025), half, gap, look, wet: (255.0 * water) as u8 };
         }
         strip(&mut c, j, &cuts);
         // The same film feeds the plumb tip. Carry its neck back up
@@ -193,11 +231,21 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
             let width = 0.012 * step(0.0, -collar, below);
             strip(&mut c, j, &[Cut { p: p - Vec2::X * width, ..neck }, Cut { p: p + Vec2::X * width, ..neck }]);
         }
+        // The drop is part of the same distance field, seated in the
+        // stone even on a coarse grid. Its lower pole is the drip point.
+        if bead {
+            let r = 0.0038f32.max(1.17 * h);
+            let gap = (below - pendant - 0.001).abs();
+            if gap < r + M * h {
+                let drop = Cut { p: point, half: r, gap, look: [165, 161, 148, 224], wet: 255 };
+                strip(&mut c, j, &[drop, drop]);
+            }
+        }
     }
-    if wet && end.fracture.is_infinite() {
+    if bead {
         // Nominal interval for the isolated study. In the game the
         // original fissure keeps its own phase and discharge.
-        c.drops.push((lip - Vec3::Y * pendant, (3.5 * 10f32.powf(-0.7 * w.get('N'))).clamp(1.6, 40.0)));
+        c.drops.push((lip - Vec3::Y * (pendant + 0.0048), (3.5 * 10f32.powf(-0.7 * w.get('N'))).clamp(1.6, 40.0)));
     }
     c.glow = 0.024 - 0.008 * stain;
     // A coarse voxel can miss the neck of a tooth. Retain only the

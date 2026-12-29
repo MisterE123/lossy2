@@ -19,15 +19,15 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
       let mu = dot(n, t.xyz);
       let sheet = P.mat == 7u;
       // Use the existing path to the torch, through all overlapping
-      // folds. A front-lit face receives diffuse reflection only.
+      // folds. The thin clear bands transmit farther than stained ones.
       if (!sheet || mu < 0.42) {
         let a = castThick(k, q, t.xyz);
         let free = max(shE, smoothstep(a.y + 0.10, a.y, gap));
         var weight = 0.30 * (1.0 - 0.6 * max(mu, 0.0));
         var stone = a.x;
         if (sheet) {
-          weight = (0.30 + 1.55 * max(-mu, 0.0)) * (1.0 - smoothstep(0.0, 0.42, mu));
-          stone = max(0.002, stone + c * max(-mu, 0.0));
+          weight = (0.37 + 1.48 * max(-mu, 0.0)) * (1.0 - smoothstep(0.0, 0.42, mu));
+          stone = max(0.002, stone + c * max(-mu, 0.0)) / (0.55 + 1.55 * bodyC_);
         }
         L += bodyA_ / PI * E * weight * castThru(stone, g) * free;
       }
@@ -37,6 +37,14 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
       /* what cannot be seen beside the light that lies on the stone already is not asked for: first by what the lamp could give at most, then by what the stone lets through. */
       let v0 = bodyA_ / PI * q0.color * e * 0.30 * (1.0 - 0.6 * max(dot(n, l), 0.0)); let least = max(2.5e-4, 0.03 * lum(bodyA_ * (s.irr + E)) / PI); if (lum(v0) < least) { continue; }
       let a = castThick(k, q, l); let v = v0 * castThru(a.x, g); if (lum(v) < least) { continue; } /* does the lamp shine as far as here? The way to it was walked once, for every pixel and four lamps: 157 of 170 ms in a lit hall. But the light laid on this place knows it: where a lamp reaches, what stands round throws some of it back, also into the shade */ L += v * smoothstep(0.015, 0.10, lum(s.irr) / max(lum(q0.color) * e, 1e-6)); } }
+  // A film of clear lime over cloudy growth. Return the shallow scatter
+  // here, without a second march through the body or a background lookup.
+  if (P.mat == 7u) {
+    let mu = max(dot(t.xyz, n), 0.0);
+    let wash = bodyA_ * (s.irr * s.ao + E * shE * (0.12 + 0.55 * mu));
+    let honey = select(vec3f(1.0, 0.69, 0.35), vec3f(1.0), P.par.w > 1024.0);
+    return L * mix(honey, vec3f(1.0), bodyC_) + wash * honey * (bodyC_ / PI);
+  }
   if (bodyC_ < 0.03) { return L * (1.0 - bodyC_); }
   // into the clear stone, until something milky or out at the far side
   let b = bent(d, n, 1.0 / 1.5); var st = c * 0.8; var x = s.p - n * c * 1.2; var len = 0.0; var milk = 0.0; var tint = vec3f(0.0); var m = 0.0; var inside = vec3f(0.0); var ended = false; let lone = s.irr / PI + E * 0.02;

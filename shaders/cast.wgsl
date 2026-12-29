@@ -77,8 +77,10 @@ fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
       lime = water.rgb * dot(s.c, vec3f(0.32, 0.56, 0.12)) * 1.45;
       m.wet *= sqrt(water.w);
     }
-    m.rough = mix(0.77, 0.125, smoothstep(0.05, 0.91, m.wet));
-    m.albedo = lime * (0.64 - 0.17 * m.wet);
+    // The film lies in runs on both faces. Old, cloudy calcite stays
+    // dull between them. Clear layers return less diffuse light.
+    m.rough = mix(0.53, 0.085, smoothstep(0.10, 0.68, m.wet));
+    m.albedo = lime * (0.72 - 0.19 * m.wet);
   } else if (prims[k].par.w > 1024.0) {
     let water = mineralWater(prims[k].par.w);
     let relief = clamp(dot(s.c, vec3f(0.24, 0.62, 0.14)) * 1.65 + 0.47, 0.50, 1.32);
