@@ -132,6 +132,14 @@ impl Scene for Complex {
 
     fn title(&self) -> &'static str {"The Complex"}
 
+    fn opaque_depth(&self, m:u32) -> Option<f32> {
+        match m {
+            1|2 => Some(0.055),
+            CONC|5|IRON|WOOD|10|17|24|25|28|29|SHEET => Some(0.025),
+            _ => None,
+        }
+    }
+
     fn shader(&self) -> &'static str {"complex.wgsl"}
 
     fn env(&self) -> Env {

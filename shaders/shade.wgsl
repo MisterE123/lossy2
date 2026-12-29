@@ -146,12 +146,27 @@ fn recall(c: vec2i, s: Px) -> u32 {
     let u = (q + 0.5 + o) / sz * 2.0 - 1.0; let w = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; let e = nowPx(w) - me; let m = max(abs(e.x), abs(e.y)); r = distance(w, vw.eye.xyz); if (m < best) { best = m; at = k; mO = e; W = w; R = r; } if (m < 0.5) { break; } }
   // nothing just there: while there is no time to look for all surfaces only some pixels know theirs, and if each asked for its very own place alone, moving would lose them all again. What a neighbour saw will do until this one is looked at
   var lent = false; if (at.x < 0 && was.x >= 0 && textureLoad(om0, was, 0).y == 0u) { lent = true; let k0 = was; for (var i = 0; i < 8; i++) { let j = select(i, 8, i == 4); let k = k0 + vec2i(j % 3 - 1, j / 3 - 1); if (any(k < vec2i(0)) || any(k >= vec2i(sz))) { continue; } let z = bitcast<f32>(textureLoad(om0, k, 0).x); if (z <= 0.0 || /* only borrowed itself */ (textureLoad(om2, k, 0).x & 1u) == 1u) { continue; } let q = vec2f(k); let o1 = spotOffset(textureLoad(om2, k, 0).x); let u = (q + 0.5 + o1) / sz * 2.0 - 1.0; let w = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; let e = nowPx(w) - me; let m = max(abs(e.x), abs(e.y)); let far = distance(w, vw.eye.xyz); /* of the same surface only, or everything thin gets a hem of itself */ if (m < best && abs(far - s.r) < 0.05 + 0.02 * s.r) { best = m; at = k; mO = e; W = w; R = far; } } }
-  if (at.x < 0) { return 0u; } lent = lent || (textureLoad(om2, at, 0).x & 1u) == 1u;
+  if (at.x < 0) { return 0u; }
+  let spot = textureLoad(om2, at, 0).x;
+  lent = lent || (spot & 1u) == 1u;
   // something nearer may have moved before it since: how far (in pixels) things at two distances have shifted against each other
   let lat = length(cross(d, vw.eye.xyz - vw.le.xyz)) / vw.px.z; mA = textureLoad(om0, at, 0); mB = textureLoad(om1, at, 0).xy; let g = tco(mA.w); var doubt = (R - s.r) * abs(dot(g, d)) > 0.04 && lat * (1.0 / s.r - 1.0 / R) > 0.5;
   if (!doubt && lat > 0.05) { for (var i = 0; i < 8; i++) { let a = f32(i) * 2.399963; let far = 2.0 + f32(i) * 0.9; let q = clamp(c + vec2i(vec2f(cos(a), sin(a)) * far), vec2i(0), vec2i(textureDimensions(ga)) - 1); let w = textureLoad(ga, q, 0).w; if (w > 0.004) { let z = textureLoad(gc, q, 0).w / w; /* it can only have come as far as it has shifted in this one picture */ if (z < R - 0.10 && lat * (1.0 / z - 1.0 / R) + 1.5 > far) { doubt = true; break; } } } }
   if (vw.lf.w > 0.5 && (mB.y & (HARD - 1u)) > 0u) { /* bare rock has only the mark HARD there and no number: taken for one, all rock in sight was forgotten with every new plan */ let k = bodyAt(W); if (k == 0u) { return 0u; } mB.y = (mB.y & 0xfff00000u) | k; }
-  mA.x = bitcast<u32>(R); memOf(mA, mB); M.r = R; M.w = W; if (R > reach1()) { return 0u; } if (!doubt && (lat > 0.05 || dot(vw.f0.xyz, vw.lf.xyz) < 0.9999995)) { rim_ = atRim(at, W, g, R); } return select(select(1u, 3u, lent), 2u, doubt); }
+  mA.x = bitcast<u32>(R); memOf(mA, mB); M.r = R; M.w = W; if (R > reach1()) { return 0u; }
+  if (!doubt && !lent && (lat > 0.05 || dot(vw.f0.xyz, vw.lf.xyz) < 0.9999995)) {
+    // An outline normally needs a new subpixel sample every frame. If
+    // the last trace lands near the new jittered ray, asking the
+    // neighbours and tracing again buys no new coverage. Only skip once:
+    // copying the hit clears the fresh bit. Keep the usual periodic refresh.
+    let offset = mO - vw.turn.yz;
+    let same = (spot & 0x10000u) != 0u && vw.lf.w < 0.5 &&
+        dot(vw.f0.xyz, vw.lf.xyz) > 0.999 && dot(offset, offset) < 0.0625 &&
+        abs(R - s.r) < 0.012 + 0.002 * R && dot(s.g, g) > 0.90;
+    if (!same) { rim_ = atRim(at, W, g, R); }
+  }
+  return select(select(1u, 3u, lent), 2u, doubt);
+}
 // Close to the eye, the short way: the splat's depth is a good first guess, so the surface is found by stepping back and forth along the line of sight, and its fine shape is asked for along the surface only.
 // on: how far a walk that was broken off in the last picture had come (steps, bit 6: it grazed something, bit 7: and is past it), had = -t then. A picture waits for its longest walk, so none takes more than LEASH steps at once
 const LEASH = 9; const STRIDE = 9;

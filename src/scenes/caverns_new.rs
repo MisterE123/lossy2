@@ -791,8 +791,6 @@ impl Scene for Caves {
     fn spawn(&self, seed: u32) -> (Vec3, f32) { new_start(seed | GAME) } fn called(&self, m: u32) -> String { Caverns.called(m) } fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { new_spots(seed | GAME) }
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) { Caverns.plan(seed | GAME, a, out); under_sky(seed | GAME, a, out); out.geology = geology(seed | GAME, a); } fn soon(&self, seed: u32, a: &Aabb) { Caverns.soon(seed | GAME, a) }
     fn pull(&self, seed: u32, eye: Vec3) -> Option<(Vec3, bool)> { pull(seed | GAME, eye) }
-    fn chart(&self, seed: u32, half: f32, _new: bool) -> String { chart_net(seed | GAME, half) }
-    fn finds(&self, seed: u32, half: f32, only: Option<&str>, say: &mut dyn FnMut(String)) -> Vec<(String, Vec3, f32, f32)> { survey(seed | GAME, half, only, say).into_iter().map(|(n, q)| (format!("{n}: {}", q.note), q.eye, q.yaw, q.pitch)).collect() }
     fn goals(&self) -> Vec<(String, String)> { goals().iter().map(|g| (g.0.to_string(), g.1.clone())).collect() }
     fn seeker(&self, seed: u32, k: usize) -> Option<super::Seek> { let mut s = Seeker::new(seed | GAME, goals().get(k)?.2); Some(Box::new(move |go| s.next(go))) }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { new_spots(seed | GAME).into_iter().map(|(n, p, y, t)| (n.split(|c: char| c == ':' || c == '(').next().unwrap().trim().to_lowercase().replace(' ', "-"), p, y, t)).collect() }
@@ -1082,7 +1080,7 @@ mod daylight_tests {
 
     #[test]
     fn daylight_shaders() {
-        let own = Caves.source();
+        let own = Caverns.source();
         for (stage, parts) in [
             ("gen", vec!["@", "field.wgsl", "pack.wgsl", "gen.wgsl"]),
             ("shade", vec!["@", "field.wgsl", "wave.wgsl", "shade.wgsl"]),
