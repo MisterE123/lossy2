@@ -11,6 +11,12 @@ pub fn flood(s: &dyn Scene, seed: u32, start: Vec3, half: f32) -> (Vec<(Vec3, f3
     survey(s, seed, start, half, None)
 }
 
+/// Reached floor samples over a metre high, including crawls.
+pub(super) fn crawl_points(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
+    flood(s, seed, eye, half);
+    FAR.with(|v| v.borrow().clone())
+}
+
 /// Floor samples one can reach and leave again, from the same collision flood.
 pub(super) fn round_trip(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
     let mut both = vec![];

@@ -340,3 +340,62 @@ fn installed_sources() {
     println!("sounds {kinds:?}");
     for k in ["choke","duct","drip","deep water"] {assert!(kinds.contains(k))}
 }
+
+// Include both mouths. A flood can find a way round a blockage elsewhere
+// in the network, so also sweep the actual crawl through every station.
+#[test]
+fn squeeze() {
+    let mut total = 0;
+    let mut length = 0.;
+    let mut peak = 0f32;
+    for seed in [7,18,91] {
+        let region = Aabb::around(vec3(0.,-48.,0.),vec3(720.,10.,720.));
+        let mut runs = vec![];
+        for p in parcels(seed,&region) {
+            for s in &p.spaces {
+                if s.usage=="Squeeze" && s.lining=="Raw rock" {
+                    let f = frame(&p,s);
+                    let l = (s.plan.half.x as f32).hypot((s.floor[1]-s.floor[0]) as f32*0.5);
+                    let mut one = Plan::default();
+                    let key = address(seed,p.owner,s.key.1);
+                    Build {out:&mut one,key,r:Rng::new(&[key,12])}
+                        .space(&p,s,f,s.height as f32,address(seed,p.owner,0));
+                    let cuts = one.prims.iter().filter(|p|p.mat==FRACTURE).count();
+                    assert!(one.prims.iter().all(|p|p.kind!=crate::plan::Kind::Vault as u32));
+                    runs.push((f,l,yaw(-s.plan.axis),cuts));
+                }
+            }
+        }
+        runs.sort_by(|a,b|a.0.p.length_squared().total_cmp(&b.0.p.length_squared()));
+        assert!(runs.len()>=6);
+        for (i,(f,l,yaw,parts)) in runs.into_iter().take(16).enumerate() {
+            let area = Aabb::around(f.p,vec3(l+2.,3.,l+2.));
+            let mut plan = Plan::default();
+            Complex.plan(seed,&area,&mut plan);
+            plan.finish(&area);
+            let field = Field::new(plan);
+            assert!(parts>0);
+            total+=parts;
+            length+=2.*l;
+            peak=peak.max(parts as f32/(2.*l));
+            if i==0 {
+                let mut x = 0.;
+                while x<2. && crate::sdf::map(&field.plan.prims,true,f.at(x,0.8,-1.)).0>0. {x+=0.002}
+                let e = f.at(x-0.131,0.8,-1.);
+                assert!((0.25..1.6).contains(&x));
+                println!("close {seed} {},{},{} {} 0.12",e.x,e.y,e.z,yaw+1.14);
+            }
+            check(&field,f.on(0.,0.22,0.,0.),-l,l,0.85,"hewn crawl");
+            if i==0 {
+                for k in [-1.,1.] {
+                    let start=f.at(0.,1.5,k*(l-0.6));
+                    let target=f.at(0.,0.,-k*(l-0.6));
+                    let points=crate::scenes::walk::crawl_points(&Complex,seed,start,2.*l+0.4);
+                    assert!(points.iter().any(|p|p.distance(target)<0.36),
+                        "crawl {seed} from {start:?} cannot reach {target:?}");
+                }
+            }
+        }
+    }
+    println!("cuts {total} over {length:.1} m, {:.2}/m, peak {peak:.2}/m",total as f32/length);
+}
