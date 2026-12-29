@@ -101,6 +101,7 @@ const PLAIN: f32 = 0.11;
 fn more(known: &Aabb, now: &Aabb) -> bool { now.lo.cmplt(known.lo - 1e-3).any() || now.hi.cmpgt(known.hi + 1e-3).any() }
 #[path = "isles.rs"] mod isles; #[path = "ask.rs"] mod ask;
 #[path = "wall.rs"] mod wall;
+#[path = "far_card.rs"] pub mod horizon;
 #[cfg(test)] mod tests { use super::*;
     #[test] fn every_pixel_has_a_number_of_its_own() { for (w, h) in [(1280, 720), (3840, 2160), (5120, 1440), (5120, 2880), (7680, 4320), (8192, 8192), (16384, 1100)] { for s in [0.6, 0.65, 1.0] { let (x, y) = fits((w, h), s, 1 << 30); assert!(x as u64 * y as u64 <= 1 << 24, "{w} {h} {s}: {x} {y}"); assert!((x as f32 / y as f32 / (w as f32 / h as f32) - 1.0).abs() < 0.01); if (w as f32 * h as f32) * s * s < 1.6e7 { assert_eq!((x, y), ((w as f32 * s).round() as u32, (h as f32 * s).round() as u32)); } } } }
     #[test] fn whose_water_it_is_hangs_on_no_order() { let d = |level, murk, g, sheet| Dip { sea: false, level, murk, tint: vec3(0.5, g, 0.5), sheet }; let v = [d(1.0, 0.3, 0.5, 1), d(1.2, 0.1, 0.5, 2), d(1.2, 0.4, 0.5, 3), d(1.2, 0.4, 0.7, 4), d(0.9, 4.0, 0.9, 5)]; for t in 0..10 { let mut w = v; w.rotate_left(t % 5); if t > 4 { w.reverse(); } assert_eq!(w.iter().max_by(|a, b| above(a, b)).unwrap().sheet, 4); } }

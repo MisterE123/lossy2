@@ -78,4 +78,8 @@ pub fn with_defaults(mut t: String) -> String {
 }
 pub mod complex_map;
 pub mod desert;
+/// One opt-in for both the walker and the picture queue. Outside all() and the finder.
+pub fn landscape(id:&str,seed:u32)->Option<impl crate::far::Surface> {
+    match id {"desert"=>Some(desert::Desert(seed)),_=>None}
+}
 mod complex;

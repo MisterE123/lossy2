@@ -1,18 +1,18 @@
-//! Isolated development walker. No menu entries, saves or cave origin changes.
-use crate::{far::*,far_card::*,gpu::Gpu,scenes::desert::{Desert,survey}};
+//! Development walker for levels that select a landscape. No menu entries, saves or cave origin changes.
+use crate::{far::*,engine::horizon::*,gpu::Gpu};
 use glam::{DVec2,DVec3};
 use std::{sync::Arc,time::Instant,collections::HashSet};
 use winit::{application::ApplicationHandler,event::*,event_loop::*,keyboard::{KeyCode as K,PhysicalKey},window::*};
 
-struct WindowState {
+struct WindowState<S> {
     win:Arc<Window>, surface:wgpu::Surface<'static>, config:wgpu::SurfaceConfiguration,
-    card:Card<Desert>,
+    card:Card<S>,
 }
-struct Trial {
-    window:Option<WindowState>, d:Desert, cam:View, held:HashSet<K>,
+struct Trial<S> {
+    window:Option<WindowState<S>>, d:S, plan:Plan, cam:View, held:HashSet<K>,
     fly:bool, drag:bool, last:Instant,
 }
-impl Trial {
+impl<S:Surface> Trial<S> {
     fn advance(&mut self) {
         let now=Instant::now();
         let dt=now.duration_since(self.last).as_secs_f64().min(0.1);
@@ -25,13 +25,15 @@ impl Trial {
         let mut go=forward*(key(K::KeyW)-key(K::KeyS))+right*(key(K::KeyD)-key(K::KeyA));
         if self.fly {go.y=key(K::Space)-key(K::ControlLeft);}
         let v=match (self.fly,fast) {(true,true)=>60.,(true,false)=>12.,(false,true)=>7.,_=>1.75};
+        self.cam.fast=self.fly && fast && go.length_squared()>0.;
         let next=self.cam.eye.moved(go.normalize_or_zero()*dt*v);
         let p=next.metres();
+        if self.plan.occupied(p) {return;}
         let floor=self.d.floor(DVec2::new(p.x,p.z))+1.65;
         self.cam.eye=next.moved(DVec3::Y*if self.fly {(floor-p.y).max(0.)} else {floor-p.y});
     }
 }
-impl ApplicationHandler for Trial {
+impl<S:Surface> ApplicationHandler for Trial<S> {
     fn resumed(&mut self,el:&ActiveEventLoop) {
         if self.window.is_some(){return;}
         let win=Arc::new(el.create_window(Window::default_attributes().with_title("Desert · development")
@@ -42,7 +44,7 @@ impl ApplicationHandler for Trial {
         let size=win.inner_size();
         let config=surface.get_default_config(&ad,size.width.max(1),size.height.max(1)).unwrap();
         surface.configure(&g.dev,&config);
-        let card=Card::for_format(g,self.d,config.width,config.height,config.format);
+        let card=Card::for_format(g,self.d.clone(),config.width,config.height,config.format);
         self.window=Some(WindowState{win,surface,config,card});
     }
     fn device_event(&mut self,_:&ActiveEventLoop,_:DeviceId,event:DeviceEvent) {
@@ -61,7 +63,7 @@ impl ApplicationHandler for Trial {
                 else if self.held.insert(k) {match k {
                     K::Escape=>el.exit(), K::KeyV=>self.fly=!self.fly,
                     K::Digit1=>self.cam.cut=Cut::Mesh, K::Digit2=>self.cam.cut=Cut::Join,
-                    K::Digit3=>self.cam.cut=Cut::Discs,
+                    K::KeyF=>self.cam.torch=1.-self.cam.torch,
                     K::KeyL=>self.cam.sun=if self.cam.sun<0.5 {1.34} else {0.19},
                     _=>{}
                 }}
@@ -83,11 +85,11 @@ impl ApplicationHandler for Trial {
     }
     fn about_to_wait(&mut self,_:&ActiveEventLoop){if let Some(w)=&self.window {w.win.request_redraw();}}
 }
-pub fn play(seed:u32,pos:Option<String>){
-    let d=Desert(seed);
-    let p=survey(d)[0].1;
+pub fn play(d:impl Surface,pos:Option<String>){
+    let sites=d.sites();
+    let p=sites.iter().find(|s|s.0=="crest").unwrap_or(&sites[0]).1;
     let start=pos.map_or_else(||DVec3::new(p.x,d.floor(p)+1.65,p.y),|s| crate::far_trial::xyz(&s));
-    let cam=View{eye:WorldPos::new(start),yaw:0.,pitch:-0.2,fov:62.,sun:0.19,cut:Cut::Join};
-    let mut trial=Trial{window:None,d,cam,held:HashSet::new(),fly:false,drag:false,last:Instant::now()};
+    let cam=View{eye:WorldPos::new(start),yaw:0.,pitch:-0.2,fov:62.,sun:0.19,cut:Cut::Join,torch:0.,fast:false};
+    let mut trial=Trial{window:None,plan:d.plan(),d,cam,held:HashSet::new(),fly:false,drag:false,last:Instant::now()};
     EventLoop::new().unwrap().run_app(&mut trial).unwrap();
 }

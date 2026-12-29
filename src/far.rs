@@ -48,10 +48,53 @@ pub struct Sample {
     pub key: u32,
 }
 
-pub trait Surface {
+/// Physical query used by planners. Rock is the elevation of the bedrock.
+/// Sand is a thickness. Any other fill lies between rock and surface - sand.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Ground {
+    pub height:f64, pub normal:DVec3, pub rock:f64, pub sand:f64,
+}
+
+#[derive(Clone,Copy,Debug)]
+pub struct Body {
+    pub centre:DVec3, pub half:Vec3, pub yaw:f32,
+    pub pigment:Vec3, pub kind:u32,
+}
+#[derive(Default,Clone)]
+pub struct Plan {
+    pub bodies:Vec<Body>,
+    pub focus:Option<DVec2>,
+    pub road:Option<(DVec2,DVec2,f64)>,
+}
+impl Plan {
+    /// Footprint centre and bottom offset in metres. The resulting body keeps
+    /// its world address at every level, even when the terrain mesh changes.
+    pub fn place(&mut self,land:&impl Surface,at:DVec2,bottom:f64,half:Vec3,yaw:f32,colour:Vec3,kind:u32) {
+        let centre=DVec3::new(at.x,land.floor(at)+bottom+half.y as f64,at.y);
+        self.bodies.push(Body{centre,half,yaw,pigment:colour,kind});
+    }
+    pub fn distance(&self,p:DVec2)->f64 {
+        let Some((a,b,w))=self.road else{return f64::INFINITY};
+        let v=b-a;
+        (p-a-v*((p-a).dot(v)/v.length_squared().max(1e-8)).clamp(0.,1.)).length()-w
+    }
+    pub fn occupied(&self,p:DVec3)->bool {
+        self.bodies.iter().any(|b|{
+            let q=(p-b.centre).as_vec3();
+            let d=glam::Quat::from_rotation_y(-b.yaw)*q;
+            d.x.abs()<b.half.x+0.24 && d.z.abs()<b.half.z+0.24 &&
+                d.y > -b.half.y && d.y-1.5<b.half.y
+        })
+    }
+}
+pub trait Surface: Clone + Send + 'static {
     /// A direct evaluation at this bandwidth, even on a cold cache.
     fn sample(&self, p: DVec2, pitch: f64) -> Sample;
     fn floor(&self,p:DVec2)->f64 { self.sample(p,PITCH).height as f64 }
+    fn plan(&self)->Plan {Plan::default()}
+    fn scatter(&self,_at:DVec2,_out:&mut Vec<Body>) {}
+    fn material(&self)->&'static str;
+    fn sites(&self)->Vec<(&'static str,DVec2)> {vec![("spawn",DVec2::ZERO)]}
 }
 
 #[derive(Default)]
@@ -95,9 +138,9 @@ pub struct Clipmap<S> {
 }
 impl<S:Surface> Clipmap<S> {
     pub fn new(surface:S)->Self { Self {surface, grids:Default::default()} }
-    pub fn update(&mut self, eye:WorldPos, mut send:impl FnMut(usize,&[Sample]))->usize {
+    pub fn update(&mut self, eye:WorldPos, first:usize, mut send:impl FnMut(usize,&[Sample]))->usize {
         let mut n=0;
-        for i in (0..LEVELS).rev() {
+        for i in (first..LEVELS).rev() {
             let g=&mut self.grids[i];
             let count=g.refill(&self.surface,eye.centre(i),PITCH*(1<<i) as f64);
             if count!=0 { send(i,&g.data); n+=count; }
@@ -105,9 +148,11 @@ impl<S:Surface> Clipmap<S> {
         n
     }
     // origin relative to eye, pitch, torus phase, and location of child's centre
-    pub fn frame(&self,eye:WorldPos,i:usize)->[[f32;4];2] {
-        let c=self.grids[i].centre.unwrap();
-        let child=if i==0 { c } else { self.grids[i-1].centre.unwrap()/2 };
+}
+impl WorldPos {
+    pub fn frame(self,eye:WorldPos,i:usize)->[[f32;4];2] {
+        let c=self.centre(i);
+        let child=if i==0 { c } else { self.centre(i-1)/2 };
         let d=child-c;
         let wrap=|x:i64|x.rem_euclid(SIDE as i64) as f32;
         [eye.relative(c,i).extend((PITCH*(1<<i) as f64) as f32).to_array(),
@@ -130,8 +175,10 @@ pub fn indices(hole:Option<(i64,i64)>)->Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[derive(Clone)]
     struct Field;
     impl Surface for Field {
+        fn material(&self)->&'static str {""}
         fn sample(&self,p:DVec2,d:f64)->Sample {
             Sample{height:p.x as f32,key:(p.y/d) as i64 as u32,..Default::default()}
         }
