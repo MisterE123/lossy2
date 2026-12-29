@@ -1,5 +1,13 @@
 # What is new
 
+## BI
+
+What you can see loads first.
+
+- **Caves get sharp much sooner.** The game makes what you see first, then what one step or one turn would show, and what lies behind closed rock last. On the test walks the picture after a bend was sharp in about 2.4 seconds instead of 6 to 7, and after a jump in about 4 instead of 7 to 9.
+
+Known: very fast turns are not tried yet, and a jump to a place that has never been visited takes longer, because its map has to be planned first.
+
 ## BH
 
 The Night Aquarium, and air over the sea.
