@@ -42,7 +42,7 @@ fn seaAir(o: vec3f, d: vec3f, T: f32) -> vec4f {
   let band = 1.0 - smoothstep(0.0, 4.8, abs(y - drift));
   let tau = seaTau(way) + way * (seaLid(y) + 0.010 * band);
   let left = exp(-tau);
-  let light = 1.0 + 0.21 * dot(d.xz, vec2f(-0.81, 0.586)) + 0.10 * max(d.y, 0.0);
+  let light = 1.0 + 0.21 * dot(d.xz, vec2f(0.81, 0.586)) + 0.10 * max(d.y, 0.0);
   let off = min(0.0, 0.5 * b + 0.25 * (min(a, 0.0) + min(c, 0.0)));
   return vec4f(seaDay(off, y) * light * (1.0 - left), left);
 }

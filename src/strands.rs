@@ -86,8 +86,12 @@ fn steps(plan:&Plan,eye:Vec3,out:&mut Vec<Lip>) {
                 let along=d.as_vec2();
                 let run=flow.dot(along).max(v.dot(along)*0.5);
                 if run<=0.025 {continue;}
-                let speed=run.max((9.81*drop).sqrt()*0.65).min(4.0);
-                let lift=drop-4.905*(0.12/speed).powi(2);
+                // Clearance is measured below the incident tangent. Reject
+                // stair noise on the coarse map again against the live bed.
+                let grade=cell(here-d).map_or(0.0, |(up,depth,_,_)|
+                    (up.y-depth-(p.y-h)).max(0.0));
+                let speed=run.min(4.0);
+                let lift=drop-grade-h-4.905*(0.5*WET/speed).powi(2);
                 let score=run*lift;
                 if score>best {
                     best=score;
@@ -152,7 +156,7 @@ impl Strands {
         if self.active.as_ref().is_none_or(|a|a.keys!=keys){
             let lip=g.buf(&lips,Bu::STORAGE);
             let parcels=g.zeros(48*ROWS as u64*lips.len() as u64,Bu::STORAGE);
-            let sums=g.zeros(256*256*20+128,Bu::STORAGE);
+            let sums=g.zeros(256*256*32+128,Bu::STORAGE);
             let fly=g.bind(&self.sim_l,&[&lip,&parcels,&sums]);
             let (texture,smp)=self.grain.get_or_insert_with(||grain(g));
             let entries=[lip.as_entire_binding(),parcels.as_entire_binding(),wgpu::BindingResource::TextureView(texture),wgpu::BindingResource::Sampler(smp)];
@@ -256,6 +260,15 @@ mod tests {
         let lips=lines(&plan,Vec3::ZERO);
         assert_eq!(lips.len(),6);
         assert!(lips.iter().all(|l|l.flux>0.0 && l.flux<=0.05 && l.end.y<l.p.y));
+        // Exactly the same fall on the incoming face is a grade.
+        plan.waters[0].mask[1]=3;
+        plan.waters[0].hi.x=0.75;
+        let step=plan.marks.clone();
+        plan.marks=vec![wet_cell(0.25,0.0,false,0.0,true),step[0],step[1],
+            0,step[2],0,5<<18,5<<18,5<<18];
+        assert!(lines(&plan,Vec3::ZERO).is_empty());
+        plan.waters[0].mask[1]=2;
+        plan.marks=step;
         plan.marks[2]=0;
         assert!(lines(&plan,Vec3::ZERO).is_empty());
         plan.marks[2]=current(Vec2::X,0.0);
@@ -263,25 +276,52 @@ mod tests {
         assert!(lines(&plan,Vec3::ZERO).is_empty());
     }
 
-    #[test] fn steep_brook_has_live_steps() {
+    #[test] fn steep_brook_rejects_continuous_grade() {
         let eye=vec3(732.56,28.55,-363.02);
         let caves=crate::scenes::get("caves").unwrap();
         let plan=crate::trace::plan(&*caves,7|(1<<30),&crate::plan::Aabb::around(eye,Vec3::splat(12.0)));
         let mut list=Vec::new();
         steps(&plan,eye,&mut list);
-        assert!(list.iter().any(|l|l.p.distance(eye)<5.0 && l.p.x<731.5));
-        assert!(list.iter().any(|l|l.p.distance(eye)<5.0 && l.p.x>732.5));
+        // The surveyed 24 cm of continuous bed in ref/BROOK_AIR.md.
+        // The grade drops 4-5 cm per fine cell, with no exposed lip.
+        let inside=|l:&Lip|l.p.distance(eye)<5.0 && (731.32..=731.56).contains(&l.p.x);
+        let flux:f32=list.iter().filter(|l|inside(l)).map(|l|l.flux*l.ds).sum();
+        println!("{} candidate lanes, {:.3} L/s across the grade before fine clearance",list.len(),flux*1000.0);
+        assert!(flux<0.001);
+    }
+
+    #[test] fn player_supply() {
+        let eye=vec3(-45.45,0.73,-494.65);
+        let caves=crate::scenes::get("caves").unwrap();
+        let p=crate::trace::plan(&*caves,593250511,&crate::plan::Aabb::around(eye,Vec3::splat(16.0)));
+        let lanes=lines(&p,eye);
+        let mut total=0.0;
+        let mut above=0.0;
+        for s in p.supplies.iter().filter(|s|s.end.distance(eye)<6.0) {
+            let j=s.jet;
+            let q=lanes.iter().filter(|l|l.seed==j.seed)
+                .map(|l|l.ds*l.flux*if l.links&3==3 {1.0} else {0.5}).sum::<f32>()*1000.0;
+            assert!((q-j.q).abs()<0.001);
+            total+=q;
+            if s.end.y>eye.y {above+=q;}
+        }
+        println!("player fall {total:.3} L/s, {above:.3} L/s with a higher surveyed end");
+        assert!((total-70.746).abs()<0.01 && (above-43.522).abs()<0.01);
     }
 
     #[test] fn strand_programs() {
-        for id in ["caves","sewers"] {
-            let own=crate::scenes::get(id).unwrap().source();
+        for scene in crate::scenes::all() {
+            let id=scene.id();
+            if crate::scenes::BENCHES.contains(&id) {continue;}
+            let own=scene.source();
             for (name,parts) in [
                 ("flow", &["@","field.wgsl","wave.wgsl","flow.wgsl","parcels.wgsl","strands.wgsl"][..]),
                 ("sheets",&["@","field.wgsl","alive.wgsl","parcels.wgsl","sheets.wgsl"][..]),
                 ("shade",&["@","field.wgsl","wave.wgsl","shade.wgsl"][..]),
             ] {
-                let src=crate::gpu::compose(name,&own,parts,id=="caves");
+                if name!="flow" && !matches!(id,"caves"|"sewers") {continue;}
+                println!("validating {name} for {id}");
+                let src=crate::gpu::compose(name,&own,parts,scene.bodies());
                 use wgpu::naga::{front::wgsl,valid::*};
                 let m=wgsl::parse_str(&src).unwrap_or_else(|e|panic!("{id} {name}: {}",e.emit_to_string(&src)));
                 Validator::new(ValidationFlags::all(),Capabilities::all()).validate(&m)
@@ -315,8 +355,8 @@ mod tests {
         let st=Bu::STORAGE;
         let lip=g.buf(&lips,st);
         let ps=g.zeros(48*ROWS as u64*lips.len() as u64,st);
-        let sums=g.zeros(65536*20+128,st);
-        let mut a=vec![[0.0f32;4];65536*6+16];
+        let sums=g.zeros(65536*32+128,st);
+        let mut a=vec![[0.0f32;4];65536*7];
         for v in &mut a[65536..131072] {v[2]=1.0;}
         let water=g.buf(&a,st);
         let mut beds=vec![[-1.0f32,0.0,1.0,1.0];65536];
@@ -329,7 +369,7 @@ mod tests {
                 let entries:Vec<_>=bufs.iter().map(|(i,b)|wgpu::BindGroupEntry{binding:*i,resource:b.as_entire_binding()}).collect();
                 g.dev.create_bind_group(&wgpu::BindGroupDescriptor{label:None,layout:&p.get_bind_group_layout(group),entries:&entries})
             };
-            let b=bind(1,&[(0,&ub),(1,&water),(3,&bed)]);
+            let b=if entry=="flyStrands" {bind(1,&[(0,&ub),(1,&water),(3,&bed)])} else {bind(1,&[(0,&ub),(1,&water)])};
             let c=if entry=="flyStrands" {bind(2,&[(0,&lip),(1,&ps),(2,&sums)])} else {bind(2,&[(2,&sums)])};
             (p,b,c)
         });
@@ -353,7 +393,7 @@ mod tests {
             g.queue.submit([e.finish()]);
         }
         let words=g.read(&sums);
-        let totals=&cast_slice::<u8,i32>(&words)[262144..];
+        let totals=&cast_slice::<u8,i32>(&words)[458752..];
         let water=g.read(&water);
         let landed:f64=cast_slice::<u8,[f32;4]>(&water)[..65536].iter().map(|x|x[0].max(0.0) as f64*0.0064).sum();
         println!("born {} uL, received {} uL, depth integral {landed} m3",totals[0],totals[1]);
@@ -368,3 +408,4 @@ mod tests {
         assert!((landed/0.012-1.0).abs()<0.001);
     }
 }
+#[cfg(test)] #[path="impact_test.rs"] mod impact_test;
