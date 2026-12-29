@@ -7,7 +7,13 @@ use std::sync::Arc;
 
 const Y: Vec3 = Vec3::Y;
 const TIP: u32 = 1 << 31;
-pub const LIMIT: usize = 1_360_000;
+// Each cut writes one 48-byte ellipse at most. Even the uncut
+// tree must fit the 128 MiB storage binding on the smallest card.
+const CROWNS: usize = 670_000;
+const CARPET: usize = 510_000;
+const LITTER: usize = 790_000;
+const LEDGES: usize = 310_000;
+pub const LIMIT: usize = CROWNS + CARPET + LITTER + LEDGES;
 
 #[derive(Clone, Copy)]
 pub struct Site {
@@ -16,8 +22,29 @@ pub struct Site {
     pub wall: bool, pub niche: bool, pub fall: f32, pub age: f32, pub stone: bool,
 }
 
+pub const RESIDENT_BYTES:usize=300_000_000;
+
+// Preserve world positions and links exactly. Shape components are in
+// metres with 15 micrometre resolution. Square-root coding gives dark
+// organic pigments more precision. The Museum keeps the full LVT1 format.
+fn packed(k:&Knot) -> [u32;10] {
+    #[cfg(test)]
+    assert!(k.p.is_finite() && k.axes.is_finite() && k.rgb.is_finite());
+    let un16=|x:f32| (x.clamp(0.,1.)*65535.+0.5) as u32;
+    let pair=|x:f32,y:f32| un16(x) | (un16(y)<<16);
+    let quat=|x:f32,y:f32| pair(x*0.5+0.5,y*0.5+0.5);
+    let rgba=|v:Vec3,w:f32| {
+        let u=|x:f32|(x.clamp(0.,1.)*255.+0.5) as u32;
+        u(v.x) | u(v.y)<<8 | u(v.z)<<16 | u(w)<<24
+    };
+    let [x,y,z,w]=k.q;
+    [k.p.x.to_bits(),k.p.y.to_bits(),k.p.z.to_bits(),pair(k.axes.x,k.axes.y),
+     pair(k.axes.z,k.cover),quat(x,y),quat(z,w),rgba(k.rgb.map(f32::sqrt),k.through),
+     rgba(k.normal*0.5+0.5,k.rough),k.spare]
+}
+
 pub struct Grove {
-    pub(super) layers: [Vec<Knot>; 3],
+    pub(super) layers: [Vec<[u32;10]>; 3],
     pub(super) lo: Vec3,
     pub(super) hi: Vec3,
     pub key: u32,
@@ -112,8 +139,9 @@ impl Growth {
         let up = (s.n*if s.wall {1.1} else {0.53} + Y + s.sun*0.14).normalize();
         let foot = s.p + s.n*0.021;
         let phase = r.f()*6.28;
-        let count = if s.wall {r.int(5,8)} else {r.int(8,12)};
-        let green = vec3(0.021,0.060,0.009).lerp(vec3(0.049,0.091,0.014),r.f());
+        let young=size<0.26;
+        let count = if young {r.int(2,5)} else if s.wall {r.int(5,8)} else {r.int(8,12)};
+        let green = vec3(0.012,0.045,0.007).lerp(vec3(0.044,0.073,0.010),r.f());
         let bark = vec3(0.053,0.020,0.006);
         for _ in 0..20 {
             let dir = turn(s.n,r.f()*6.28);
@@ -121,12 +149,13 @@ impl Growth {
                 r.range(0.002,0.006),dir,bark*r.range(0.38,1.3));
         }
         for j in 0..count {
-            let age = 0.12+0.86*(j as f32+r.f()*0.8)/count as f32;
+            let age = if young {0.09+0.43*(j as f32+r.f()*0.8)/count as f32}
+                else {0.12+0.86*(j as f32+r.f()*0.8)/count as f32};
             let mut d = turn(up,phase + 2.4*j as f32 + r.range(-0.28,0.28));
             if s.wall { d = (d+1.22*s.n-0.56*Y).normalize_or(s.n); }
             let side = up.cross(d).normalize();
             let len = size*r.range(0.72,1.1)*(0.36+age*2.5).min(1.);
-            let bend = 0.26+1.56*age+r.range(-0.17,0.20);
+            let bend = 0.26+1.56*age+r.range(-0.17,0.20)+0.45*s.age*(age-0.67).max(0.)*3.;
             let angle = 1.67-0.68*age+r.range(-0.08,0.08);
             let drift = r.range(-0.14,0.14)+0.1*side.dot(s.sun);
             let path = |t:f32| {
@@ -139,14 +168,14 @@ impl Growth {
                 }
                 foot+d*0.009+len*(p+side*drift*t*t)
             };
-            let old = ((age+s.age*0.06-0.77)*4.7).clamp(0.,1.);
+            let old = ((age+s.age*0.095-0.74)*5.1).clamp(0.,1.);
             let tint = green.lerp(vec3(0.105,0.044,0.008),old)*r.range(0.72,1.25);
             let stalk = tint*0.82+vec3(0.020,0.012,0.001);
             for i in 0..if age>0.89 { 25 } else { 30 } {
                 let t=i as f32/30.;
                 self.stem(path(t),path(t+1./30.),len*(0.0048-0.0036*t),d,stalk);
             }
-            let ranks = if s.wall {r.int(17,24)} else {r.int(24,34)};
+            let ranks = if young {r.int(10,17)} else if s.wall {r.int(17,24)} else {r.int(24,34)};
             let twist = r.f()*6.28;
             for i in 0..ranks {
                 let u=(i as f32+r.range(0.18,0.76))/ranks as f32;
@@ -180,13 +209,15 @@ impl Growth {
                     let w=l*if leaves==16 {0.032} else {0.047}*(1.-0.55*v);
                     let roll=0.34*(k as f32*1.63+twist).sin();
                     let face=(n+dir*roll).normalize_or(n);
-                    let c=tint*r.range(0.75,1.34)*(0.78+0.28*v);
+                    let gold=vec3(0.112,0.061,0.006);
+                    let bronze=(old*(0.44*v+0.2)+(u-0.79).max(0.)*s.age).min(1.);
+                    let c=tint.lerp(gold,bronze)*r.range(0.64,1.35)*(0.70+0.38*v);
                     let first=self.0[2].len();
                     for m in 0..3 {
                         let x=(m as f32+0.5)/3.;
                         let axis=blade+face*(0.55-1.10*x);
                         self.tip(splat(q+b*(blade*x+face*0.55*x*(1.-x)),axis,face+dir*roll*x,
-                            vec3(b*0.22,w*if m==2 {0.62} else {1.},0.00024),c*(0.63+0.64*x),0.29));
+                            vec3(b*0.22,w*if m==2 {0.62} else {1.},0.00024),c*(0.51+0.87*x),0.38));
                     }
                     self.join(1,first,blade,n);
                 }
@@ -204,29 +235,38 @@ impl Growth {
         let twist=r.range(-0.38,0.38);
         let width=r.range(0.19,0.34);
         let rib=|t:f32| a+l*(d*t+up*curl*t*(1.-t)+x*0.05*(4.*t).sin());
-        for i in 0..9 {
-            let t=(i as f32+0.5)/9.;
+        // Water takes the flesh before it takes the midrib. Small
+        // tears grow together into missing sections of the margin.
+        let rows=if living || l>0.114 {9} else {7};
+        let step=1./rows as f32;
+        let hole=r.f();
+        for i in 0..rows {
+            let t=(i as f32+0.5)*step;
             let tangent=(rib(t+0.01)-rib(t-0.01)).normalize_or(d);
             let margin=if living { (1.36-0.85*t)*(1.+0.13*(15.*t).sin()) }
                 else {1.25-0.56*t};
             let w=l*width*(3.14*t).sin().powf(0.68)*margin;
             let first=self.0[2].len();
-            let vein=|v:f32|rib(v)+up*l*0.013;
-            let pale=c*1.25+vec3(0.024,0.014,0.002);
-            self.tip(rod(vein(t-0.056),vein(t+0.056),l*0.009,up,pale));
+            let vein=|v:f32|rib(v)+up*l*0.021;
+            let pale=c*1.33+vec3(0.022,0.014,0.004);
+            self.tip(rod(vein(t-step*0.51),vein(t+step*0.51),l*0.009,up,pale));
             for k in [-1.,1.] {
                 let fold=k*0.32+twist*(2.*t-1.);
                 let edge=(x+up*fold).normalize();
-                if i%2==1 {
+                if i%2==1 || !living {
                     let end=vein(t+0.067)+edge*k*w*0.78;
                     self.tip(rod(vein(t-0.02),end,l*0.0048,up,pale));
                 }
-                for m in 0..3 {
-                    if m>0 && r.chance(age*age*0.23) { continue }
-                    let y=(m as f32+0.5)/3.;
+                let strips=if living || w>0.022 {3} else {2};
+                for m in 0..strips {
+                    let lost=if living {0.006} else {
+                        age*age*(0.61+0.32*m as f32+0.4*(1.-((t-hole)*6.).abs()).max(0.))
+                    };
+                    if r.chance(lost.min(1.)) { continue }
+                    let y=(m as f32+0.5)/strips as f32;
                     let p=rib(t)+k*edge*w*y+up*(w*0.10*(y*4.).sin());
-                    self.tip(splat(p,tangent,up-x*fold,vec3(l*0.086,w*r.range(0.22,0.28),l*0.006),
-                        c*r.range(0.62,1.30)*(1.-0.21*y),0.18));
+                    self.tip(splat(p,tangent,up-x*fold,vec3(l*step*0.66,w*r.range(0.58,0.72)/strips as f32,l*0.006),
+                        c*r.range(0.49,1.31)*(1.-0.32*y),0.18));
                 }
             }
             self.join(1,first,x,up);
@@ -253,14 +293,33 @@ impl Growth {
         }
     }
 
+    // Trace a seam in both directions. Move by less than the width of
+    // a tuft and re-seat each step. A gap in the support ends a run.
+    fn colony(&mut self,s:Site,r:&mut Rng,contact:&impl Fn(Vec3,Vec3)->Option<Vec3>) {
+        let across=Y.cross(s.n).normalize_or(s.n.any_orthonormal_vector());
+        let seep=(-Y).reject_from_normalized(s.n).normalize_or(across);
+        let d=if s.wall && s.n.y<0.06 {seep} else {across};
+        self.moss(s,r,contact);
+        for sign in [-1.,1.] {
+            let mut p=s.p;
+            for _ in 0..r.int(2,if s.wall {8} else {5}) {
+                let next=p+d*(sign*r.range(0.067,0.126))+s.n.cross(d)*r.range(-0.05,0.05);
+                let Some(q)=contact(next,s.n) else {break};
+                if q.distance(next)>0.041 {break}
+                p=q;
+                self.moss(Site{p,..s},r,contact);
+            }
+        }
+    }
+
     fn moss(&mut self,s:Site,r:&mut Rng,contact:&impl Fn(Vec3,Vec3)->Option<Vec3>) {
-        let radius=if s.wall {r.range(0.074,0.145)} else {r.range(0.105,0.222)};
+        let radius=if s.wall {r.range(0.080,0.148)} else {r.range(0.112,0.183)};
         let lean=turn(s.n,r.f()*6.28);
         let lime=vec3(0.038,0.076,0.009).lerp(vec3(0.102,0.124,0.021),r.f());
         let height=r.range(0.024,0.039);
         // Each tuft has its own contact. Its shoots spread out from the
         // sheltered brown foot and turn together towards the light.
-        for _ in 0..(radius*radius*2300.) as usize {
+        for _ in 0..(radius*radius*1120.) as usize {
             let u=r.f().sqrt();
             let angle=r.f()*6.28;
             let out=turn(s.n,angle);
@@ -273,19 +332,19 @@ impl Growth {
             // Interwoven old growth carries the living tips over tiny
             // irregularities between the individual contact probes.
             self.0[1].push(splat(root+s.n*h*0.32,out,s.n,
-                vec3(0.022,0.017,0.011),tint*0.23+vec3(0.008,0.004,0.001),0.05));
-            for _ in 0..8 {
+                vec3(0.035,0.027,0.015),tint*0.56+vec3(0.008,0.005,0.001),0.05));
+            for _ in 0..5 {
                 let a=root+s.n*0.006+turn(s.n,r.f()*6.28)*r.f().sqrt()*0.022;
                 let v=(dir+r.dir()*0.31).normalize();
                 let l=h*r.range(0.62,1.21);
                 let first=self.0[2].len();
                 self.tip(rod(a-s.n*0.011,a+v*l*0.8,0.0028,s.n,vec3(0.019,0.012,0.003)));
                 let phase=r.f()*6.28;
-                for j in 0..5 {
+                for j in 0..3 {
                     let side=turn(v,phase+2.4*j as f32);
-                    let t=0.38+0.14*j as f32;
+                    let t=0.52+0.23*j as f32;
                     self.tip(splat(a+v*l*t+side*0.0018,v+side*0.85,v-side,
-                        vec3(0.0046,0.0022,0.00084),tint*(t*t*r.range(0.95,1.54)),0.16));
+                        vec3(0.0066,0.0036,0.0010),tint*(t*r.range(0.72,1.20)),0.16));
                 }
                 if r.chance(0.017) {
                     let tip=a+v*(l+0.018);
@@ -303,65 +362,55 @@ impl Growth {
         let axis=turn(n,r.f()*6.28);
         let wet=1.-0.46*s.water;
         let brown=vec3(0.061,0.027,0.009)*wet;
-        let wide=amount.sqrt()*0.26;
-        for _ in 0..(amount*87.) as usize+1 {
-            let dir=turn(n,r.f()*6.28);
-            let q=s.p+(dir+axis*dir.dot(axis)*0.44)*wide*r.f().sqrt();
-            let Some(a)=contact(q,n) else {continue};
+        let wide=0.34+0.15*amount;
+        // Fine earth belongs to the continuous bed. Only the loose
+        // pieces above it need their own tree. Scatter in the tangent
+        // plane, then find the surface again under each piece.
+        for _ in 0..(amount*14.+r.f()) as usize {
             let t=turn(n,r.f()*6.28);
-            let x=n.cross(t);
-            let l=r.range(0.009,0.033)*(0.74+0.52*amount);
-            let pebble=r.chance(0.055+0.11*s.drip);
-            let c=if pebble {vec3(0.080,0.070,0.062)} else {brown}*r.range(0.28,1.33);
-            let first=self.0[1].len();
-            let core=self.0[2].len();
-            self.tip(splat(a+n*0.006,t,n,vec3(l*1.10,l*0.76,l*0.38),c*0.54,0.));
-            // The outer rind fractures into sharp, differently oriented
-            // grains. Fold them into the clod again at standing distance.
-            let mut grit=Rng::new(&[s.seed,a.x.to_bits(),a.z.to_bits()]);
-            for _ in 0..if l>0.024 {5} else {1} {
-                let uv=turn(n,grit.f()*6.28);
-                let h=grit.range(0.08,0.9);
-                let p=a+n*0.006+l*(uv*h+n*(0.62-0.33*h));
-                let scale=l*grit.range(0.7,1.45);
-                self.tip(splat(p,grit.dir(),n+uv,vec3(0.23,0.125,0.073)*scale,
-                    c*grit.range(0.37,2.35),0.));
-            }
-            self.join(1,core,t,n);
-            // Small fragments spill from the clod into the spaces
-            // between neighbours. Gravity keeps their lower faces buried.
-            for j in 0..9 {
-                let y=r.f();
-                let scale=if j<4 {1.48} else {0.87};
-                let p=a+n*0.006+l*(scale*(t*r.range(-1.2,1.2)+x*r.range(-0.83,0.83))
-                    +n*(0.09+0.53*y/scale));
-                let v=(t+r.dir()*0.75).normalize();
-                self.0[1].push(splat(p,v,n+r.dir()*0.7,
-                    vec3(0.39,0.23,0.16)*l*r.range(0.28,1.15)/scale,c*r.range(0.37,1.82),0.));
-                if j==0 && !pebble {
-                    // Flakes of bark and needles lie across the dark core.
-                    self.0[1].push(rod(p,p+v*l*1.87,l*0.045,n,c*1.45));
-                }
-            }
-            self.join(0,first,t,n);
-        }
-        if amount<0.18 {return}
-        for _ in 0..(amount*6.) as usize {
-            let d=turn(n,r.f()*6.28);
             let q=s.p+turn(n,r.f()*6.28)*wide*r.f().sqrt();
             let Some(a)=contact(q,n) else {continue};
-            let length=r.range(0.048,0.142);
-            let age=(s.age+r.range(-0.32,0.28)).clamp(0.,1.);
-            let c=vec3(0.165,0.080,0.020).lerp(vec3(0.039,0.019,0.008),age)*wet*r.range(0.62,1.36);
-            let a=a+n*(0.016+0.009*(1.-age));
-            if r.chance(0.56) {
+            let stone=r.chance(0.07+0.11*s.drip);
+            let c=if stone {vec3(0.046,0.033,0.020)} else {brown}*r.range(0.43,1.34);
+            let l=r.range(0.005,0.022)*if stone {1.45} else {1.};
+            let start=self.0[1].len();
+            let x=n.cross(t);
+            for j in 0..5 {
+                let offset=t*r.range(-0.68,0.68)+x*r.range(-0.46,0.46);
+                let p=a+n*0.004+l*(offset+n*r.range(0.02,0.37));
+                let span=if j==0 {1.2} else {r.range(0.36,0.91)};
+                self.0[1].push(splat(p,t+r.dir()*0.55,n+r.dir()*0.47,
+                    vec3(0.64,0.39,0.26)*l*span,c*r.range(0.56,1.62),0.));
+            }
+            if !stone {
+                self.0[1].push(rod(a+n*0.014,a+n*0.017+t*l*2.8,l*0.055,n,c*1.5));
+            }
+            self.join(0,start,t,n);
+        }
+        for _ in 0..(amount*15.+r.f()) as usize {
+            let d=turn(n,r.f()*6.28);
+            let q=s.p+turn(n,r.f()*6.28)*wide*r.f().sqrt();
+            let Some(root)=contact(q,n) else {continue};
+            let length=r.range(0.054,0.157);
+            let age=(s.age*0.43+r.range(-0.16,0.79)).clamp(0.,1.);
+            let fresh=match r.int(0,4) {
+                0=>vec3(0.116,0.036,0.010),
+                1=>vec3(0.103,0.083,0.021),
+                2=>vec3(0.140,0.093,0.037),
+                _=>vec3(0.098,0.049,0.015),
+            };
+            let c=fresh.lerp(vec3(0.034,0.015,0.005),age)*wet*r.range(0.66,1.22);
+            let a=root+n*(0.008+(1.-age)*(0.005+0.014*amount));
+            if r.chance(0.77) {
                 self.leaf(a-d*length*0.5,d,n,length,c,age,false,r);
             } else {
                 let mut p=a;
-                let w=r.range(0.00065,0.0036);
-                for j in 0..6 {
-                    let v=p+(d+r.dir()*0.18)*length*0.28;
-                    self.stem(p,v,w*(1.-0.09*j as f32),n,c*0.56);
+                let w=r.range(0.0008,0.0038);
+                for j in 0..7 {
+                    let q=p+(d+r.dir()*0.28)*length*0.28;
+                    let Some(base)=contact(q,n) else {break};
+                    let v=base+n*(0.011+0.004*r.f());
+                    self.stem(p,v,w*(1.-0.093*j as f32),n,c*0.52);
                     if j==3 {self.stem(p,p+(d+n.cross(d))*length*0.34,w*0.5,n,c);}
                     p=v;
                 }
@@ -382,8 +431,8 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
         let make=|s:&Site| {
             if s.wall || s.n.y<0.63 {return None}
             let mut r=Rng::new(&[s.seed,2]);
-            let load=s.fall*(0.58+0.76*s.trap+0.55*s.age)*(1.-0.43*s.drip);
-            if !r.chance(0.22+load) {return None}
+            let load=s.fall*(0.60+0.60*s.trap+0.19*s.age)*(1.-0.34*s.drip);
+            if load<0.025 {return None}
             let mut g=Growth::default();
             g.drift(*s,load.min(1.),&mut r,&contact);
             (g.len()>0).then_some(g)
@@ -398,7 +447,7 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
                 jobs.into_iter().flat_map(|j|j.join().unwrap()).collect::<Vec<_>>()
             });
             for mut part in parts {
-                if all.len()+part.len()>LIMIT-880_000 {break 'run}
+                if all.len()+part.len()>LITTER {break 'run}
                 bounds.push(part.bounds([0;3]));
                 for level in (0..3).rev() {
                     if level>0 {
@@ -424,27 +473,34 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
             match class {
                 3 => {
                     if !s.niche {
-                        if s.n.y>0.03 && r.chance(0.28*lit*damp) {
-                            g.moss(s,&mut r,&contact);
+                        if s.water>0.47 && r.chance(0.32*lit.sqrt()*damp) {
+                            g.colony(s,&mut r,&contact);
                         } else {continue}
                     } else {
                         if crowns.iter().any(|p:&Vec3|p.distance(s.p)<0.34) {continue}
                         crowns.push(s.p);
-                        if r.chance(0.82*lit.sqrt()) {
+                        if r.chance(0.78*lit.sqrt()) {
                             let size=r.range(0.22,0.43);
                             g.fern(s,size,&mut r);
                         } else {
                             g.sprout(s,true,&mut r);
                         }
-                        g.moss(s,&mut r,&contact);
+                        g.colony(s,&mut r,&contact);
                     }
                 }
                 0 => {
-                    let vigor=lit*damp*(0.11+s.drip*0.78+s.trap*0.58);
-                    if r.chance(0.082*vigor) && crowns.iter().all(|p:&Vec3| p.distance(s.p)>0.61) {
+                    let vigor=lit*lit*damp*(0.11+s.drip*0.78+s.trap*0.58);
+                    if r.chance(0.098*vigor) && crowns.iter().all(|p:&Vec3| p.distance(s.p)>0.54) {
                         let size=r.range(0.29,0.66)*(0.75+0.28*lit);
                         crowns.push(s.p);
                         g.fern(s,size,&mut r);
+                        // Daughter crowns emerge along the same damp fissure.
+                        for _ in 0..r.int(1,4) {
+                            let q=s.p+turn(s.n,r.f()*6.28)*r.range(0.13,0.31);
+                            if let Some(p)=contact(q,s.n) {
+                                g.fern(Site{p,..s},r.range(0.11,0.253),&mut r);
+                            }
+                        }
                     } else if s.n.y>0.72 && s.light>0.031 && r.chance(0.025*damp) {
                         g.sprout(s,false,&mut r);
                     } else if s.n.y<0.52 && r.chance(0.11*lit*damp) {
@@ -452,14 +508,14 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
                     }
                 }
                 1 => {
-                    let bed=if s.stone {1.35} else {0.7};
-                    if damp>0.46 && r.chance(0.54*lit.sqrt()*damp*damp*bed) {
-                        g.moss(s,&mut r,&contact);
+                    let bed=if s.stone {2.4} else {0.22+0.65*s.drip+0.46*s.trap};
+                    if damp>0.51 && r.chance(0.34*lit.sqrt()*damp*damp*bed) {
+                        g.colony(s,&mut r,&contact);
                     }
                 }
                 _ => unreachable!(),
             }
-            if g.len()>[405_000,305_000,LIMIT-880_000,170_000][class] {
+            if g.len()>[CROWNS,CARPET,LITTER,LEDGES][class] {
                 for (layer,n) in g.0.iter_mut().zip(before) {layer.truncate(n);}
                 break
             }
@@ -476,6 +532,9 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
         let fall=drifts();
         [fern.join().unwrap(),moss.join().unwrap(),fall,wall.join().unwrap()]
     });
+    if std::env::var_os("PROF").is_some() {
+        for (g,b) in &groups { eprintln!("PROFILE {} sites, {} knots {:?}",b.len(),g.len(),g.0.each_ref().map(Vec::len)); }
+    }
     let mut lo=Vec3::splat(f32::MAX);
     let mut hi=-lo;
     let mut bounds=Vec::new();
@@ -500,7 +559,11 @@ pub fn grow(key:u32, sites:&[Site], contact:impl Fn(Vec3,Vec3)->Option<Vec3>+Syn
         offset+=out.len() as u32;
         out
     });
+    drop(groups);
+    // Encode on the plan worker, never during a frame. Integrate light
+    // from the full precision tree before discarding the source knots.
     let shade=canopy(&layers,lo,hi);
+    let layers=layers.map(|layer|layer.iter().map(packed).collect());
     Arc::new(Grove{layers,lo,hi,key,bounds,shade})
 }
 
@@ -565,6 +628,18 @@ mod tests {
     }
 
     #[test]
+    fn compact_positions_and_budget() {
+        let k=rod(vec3(335.04,74.2,211.9),vec3(335.05,74.2,211.9),0.0008,Y,vec3(0.007,0.051,0.013));
+        let a=packed(&k);
+        assert_eq!(a[..3],k.p.to_array().map(f32::to_bits));
+        assert_eq!(a[9],k.spare);
+        assert!(((a[3]>>16) as f32/65535.-k.axes.y).abs() < 0.000008);
+        assert!(LIMIT*48 < 128*1024*1024);
+        assert!(3*(40*LIMIT+768*768*8+1024) <= RESIDENT_BYTES);
+        assert!(RESIDENT_BYTES+68*LIMIT+256*129*4+1040 < 500_000_000);
+    }
+
+    #[test]
     fn complete_branches_fit() {
         let sites:Vec<_>=(0..1800).map(|i| Site{p:Vec3::X*i as f32*0.8,..sample(i)}).collect();
         let g=grow(7,&sites,|p,_|Some(p));
@@ -573,8 +648,8 @@ mod tests {
         let mut previous=0..0;
         for layer in &g.layers {
             for k in layer {
-                assert!(k.p.is_finite() && k.axes.is_finite() && k.rgb.is_finite());
-                assert!(offset==0 || previous.contains(&(k.spare & !TIP)));
+                assert!(k[..3].iter().all(|&w|f32::from_bits(w).is_finite()));
+                assert!(offset==0 || previous.contains(&(k[9] & !TIP)));
             }
             previous=offset..offset+layer.len() as u32;
             offset=previous.end;

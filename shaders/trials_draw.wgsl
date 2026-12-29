@@ -23,7 +23,7 @@ fn vertex(@builtin(vertex_index) i: u32, @builtin(instance_index) j: u32) -> Ver
 @fragment
 fn fragment(f: Vertex) -> @location(0) vec4f {
     let r2 = dot(f.xy,f.xy);
-    let filterWidth = clamp(fwidth(r2)*0.6,0.14,0.96);
+    let filterWidth = clamp(fwidth(r2)*0.36,0.08,0.96);
     if (f.tint.w< -1.5) {
         let r = bitcast<f32>(textureLoad(rock,vec2i(f.pos.xy),0).x);
         let p = v.eye.xyz + r*normalize(v.fwd.xyz+v.right.xyz*v.right.w*f.xy.x+v.up.xyz*v.up.w*f.xy.y);
@@ -50,9 +50,9 @@ fn fragment(f: Vertex) -> @location(0) vec4f {
         // Tight margins on resolved grains. Blend back to a Gaussian
         // footprint as a pinnule approaches the size of a pixel.
         let thick = unpack4x8unorm(u32(f.relief)).z;
-        let width = mix(filterWidth,max(0.68,filterWidth),thick);
+        let width = mix(max(0.29,filterWidth),max(0.57,filterWidth),thick);
         let core = 1.-smoothstep(1.62-width,1.62+width,r2);
-        alpha = mix(alpha,min(1.,1.15*f.tint.w)*core,0.83-0.40*width-0.11*thick);
+        alpha = mix(alpha,min(1.,1.15*f.tint.w)*core,0.93-0.30*width-0.24*thick);
     }
     // Roll the normal away from the light on the flanks of thick
     // grains. A thin lamina gets very little of this change.
@@ -61,7 +61,7 @@ fn fragment(f: Vertex) -> @location(0) vec4f {
         let roundness = min(1.,0.39*r2);
         let shape = unpack4x8unorm(u32(f.relief));
         let bevel = 1.24 - 0.94*roundness + 0.47*dot(f.xy,shape.xy*2.-1.);
-        lit *= mix(1.,max(0.17,bevel),0.27+0.73*shape.z);
+        lit *= mix(1.,max(0.17,bevel),0.44+0.56*shape.z);
     }
     return vec4f(lit*alpha,alpha);
 }

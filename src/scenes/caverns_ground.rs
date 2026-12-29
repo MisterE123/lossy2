@@ -1,9 +1,74 @@
+// A weathered heap has a rock core. Its second, smoother profile is
+// the accumulated organic horizon. Water fills the low spots first.
+// Elsewhere make shallow lenses on the actual shelves, buried well into
+// their supports. Both go through the ordinary field, splats and feet.
+fn sediment(plan:&Plan, f:&Field, c:Vec3, w:f32, key:u32)->Vec<Prim> {
+    let mut bed=Vec::new();
+    for q in &f.ps {
+        if q.mat==RUBBLE && q.kind==1 && q.par.z<0. && q.par.z> -9. &&
+           q.par.y==0. && (q.pos+Vec3::Y*q.par.x).distance(c)<0.35*w {
+            let mut cap=*q;
+            cap.pos.y+=0.022;
+            cap.size.y+=0.112;
+            cap.par.z*=0.64;
+            bed.push(cap.mat(MUD).layer(L_DUG).tag(7.,0.134).blend(0.08));
+        }
+    }
+    let core=!bed.is_empty();
+    let mut r=Rng::new(&[key,0xbed]);
+    let step=(w*0.255).clamp(0.74,1.46);
+    let range=(w*1.32/step).ceil() as i32;
+    for j in -range..=range {
+        for i in -range..=range {
+            let offset=(vec3(i as f32+0.5*(j&1) as f32,0.,j as f32*0.89)+r.dir2()*0.16)*step;
+            let radial=offset.length()/w;
+            if radial>1.24 || core && radial<0.76 {continue}
+            let from=c+offset+Vec3::Y*3.4;
+            let d=f.d(from);
+            let Some(p)=(if d<0. { f.floor(from+Vec3::Y*3.6) } else { f.floor_from(from,d) }) else {continue};
+            if p.y<c.y-1.35 || plan.wet_at(p-Vec3::Y*0.04,0.32).is_some() {continue}
+            let n=f.n(p);
+            if n.y<0.71 {continue}
+            let mat=f.who(p,&|_|false).1.map_or(0,|q|q.mat);
+            if !matches!(mat,LIME|SHAFT|RUBBLE|MUD|COBBLE|SAND) {continue}
+            let sx=n.any_orthonormal_vector()*0.46;
+            let sz=n.cross(sx);
+            let hollow=(0.2-f.d(p+sx)-f.d(p-sx)-f.d(p+sz)-f.d(p-sz)).clamp(0.,0.42);
+            let depth=(0.124+0.25*hollow)*(1.-ramp_day(0.63,1.34,radial))*ramp_day(0.65,0.94,n.y);
+            if depth<0.012 {continue}
+            // A single contact cannot carry the rim over a drop. Shorten
+            // the deposit until the rock buries its whole underside. Leave
+            // only the film of fines on a shelf too narrow for this.
+            let rot=Quat::from_rotation_arc(Vec3::Y,n)*yawq(r.f()*6.28);
+            let mut span=step*r.range(0.8,1.07);
+            let supported=|span:f32| {
+                let centre=p-n*(0.27*span-depth.min(0.15*span));
+                [0.52,0.94].into_iter().all(|radius| (0..12).all(|j| {
+                    let a=j as f32*std::f32::consts::TAU/12.;
+                    let edge=centre+rot*vec3(a.cos(),0.,0.86*a.sin())*(span*radius);
+                    f.d(edge)< -0.046*span && plan.wet_at(edge,0.12).is_none()
+                }))
+            };
+            while span>0.36 && !supported(span) {span*=0.68;}
+            if span<=0.36 {continue}
+            let depth=depth.min(0.15*span);
+            let half=0.27*span;
+            // Water sees a mud bed. The top carries the local substrate
+            // number so the same silt and exposed rock continue across
+            // the rim. A fractional tag is reserved for deep humus.
+            bed.push(Prim::ellipsoid(p-n*(half-depth),rot,vec3(span,half,span*0.86))
+                .mat(MUD).layer(L_DUG).tag(7.,mat as f32).blend(0.105));
+        }
+    }
+    bed
+}
+
 // The plan worker already has the final water masks and the settled
 // rock, including loose blocks. Use a local index for the many short
 // contact probes. No plant enters the collision or walkable fields.
 fn under_sky(seed: u32, a: &Aabb, plan: &mut Plan) {
     use crate::lvt::growth::{self, Grove, Site};
-    static CACHE: Kept<(u32,[u32;3]),Arc<Grove>> = OnceLock::new();
+    static CACHE: Kept<(u32,[u32;3]),(Arc<Grove>,Arc<Vec<Prim>>)> = OnceLock::new();
     let mid = (a.lo+a.hi)*0.5;
     for lamp in plan.lights.iter().filter(|l| l.seed==Light::SKY) {
         let top=lamp.pos+Vec3::Y*1.4;
@@ -19,13 +84,19 @@ fn under_sky(seed: u32, a: &Aabb, plan: &mut Plan) {
         let area=Aabb{lo:c-vec3(radius,3.,radius),hi:top+vec3(radius,1.,radius)};
         if !a.has(area.lo.with_y(mid.y)) || !a.has(area.hi.with_y(mid.y)) {continue}
         let id=lamp.pos.to_array().map(f32::to_bits);
-        let grove=once(&CACHE,(seed,id),3,|| {
+        let (grove,bed)=once(&CACHE,(seed,id),3,|| {
             let now=std::time::Instant::now();
             let key=hash(&[seed,id[0],id[1],id[2]]);
             let mut rock=Plan::default();
             rock.prims.extend(plan.prims.iter().filter(|p|area.hits(p.lo,p.hi) && p.op!=Op::Paint as u32).copied());
             rock.finish(&area);
-            let f=Field::over(rock.prims,area.lo,area.hi);
+            let stone=Field::over(rock.prims,area.lo,area.hi);
+            let bed=Arc::new(sediment(plan,&stone,c,w,key));
+            let mut solids=Plan::default();
+            solids.prims=stone.ps.clone();
+            solids.prims.extend_from_slice(&bed);
+            solids.finish(&area);
+            let f=Field::over(solids.prims,area.lo,area.hi);
             let contact=|p:Vec3,n:Vec3| {
                 let d=f.d(p);
                 if d.abs()>0.065 {return None}
@@ -75,9 +146,13 @@ fn under_sky(seed: u32, a: &Aabb, plan: &mut Plan) {
                 let trap=if wall {ramp_day(0.,0.025,hollow)} else {ramp_day(-0.022,0.061,0.16-f.d(at+x)-f.d(at-x)-f.d(at+y)-f.d(at-y))};
                 let wet=seep_water(p,drip);
                 let ledge=ramp_day(-0.03,0.32,n.y);
-                let niche=wall && wet>=0.35 && r.chance((0.12+0.88*trap.max(ledge))*wet*ramp_day(0.001,0.003,light));
+                let support=trap.max(ledge).max(ramp_day(0.55,0.91,wet));
+                let niche=wall && wet>=0.35 && support>0.22 &&
+                    r.chance(support*wet*ramp_day(0.001,0.003,light));
                 let off=flat(p-c).length();
-                let fall=if wall {0.} else {1.-ramp_day(0.65*w,w*1.35+1.1,off)};
+                let fall=if wall {0.} else {
+                    (1.-ramp_day(0.69*w,w*1.37+0.64,off))*ramp_day(0.42,0.76,n.y)
+                };
                 let age=(0.51+gn(p*1.8+13.)*0.6+r.range(-0.21,0.21)).clamp(0.,1.);
                 let sun=(top-p).normalize_or(Vec3::Y);
                 Some(Site{p,n,sun,seed,light,water:wet,wall,niche,drip,trap,fall,age,stone:mat==BLOCK || wall})
@@ -97,8 +172,9 @@ fn under_sky(seed: u32, a: &Aabb, plan: &mut Plan) {
             if std::env::var_os("PROF").is_some() {
                 eprintln!("ground {c:.2}: {} sites, {} knots in {:.1?} (probes {sampled:.1?})",sites.len(),result.len(),now.elapsed());
             }
-            result
+            (result,bed)
         });
+        plan.prims.extend_from_slice(&bed);
         if grove.len()>0 {plan.groves.push(grove);}
     }
 }

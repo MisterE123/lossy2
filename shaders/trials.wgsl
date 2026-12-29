@@ -31,13 +31,40 @@ fn canopyCell(p: vec3f) -> u32 {
 struct Knot { a: vec4f, b: vec4f, c: vec4f, d: vec4f, e: vec3f, links: u32 }
 struct State { down: f32, share: f32, slot: u32, rank: u32 }
 struct Totals { draw: vec4u, bins: array<u32,256> }
-@group(0) @binding(2) var<storage,read> tree: array<Knot>;
+@group(0) @binding(2) var<storage,read> tree: array<u32>;
 @group(0) @binding(3) var<storage,read_write> state: array<State>;
 @group(0) @binding(4) var<storage,read_write> hist: array<u32>;
 @group(0) @binding(5) var<storage,read_write> totals: Totals;
 @group(0) @binding(6) var<storage,read_write> output: array<Ellipse>;
 @group(0) @binding(7) var<storage,read> density: array<f32>;
 @group(1) @binding(0) var<uniform> level: vec4u;
+
+// Packed stand and full LVT1 both begin with an unquantized centre.
+fn centre(b:u32) -> vec3f {
+    return bitcast<vec3f>(vec3u(tree[b],tree[b+1u],tree[b+2u]));
+}
+fn spans(b:u32) -> vec3f {
+    if (planted()) { return vec3f(unpack2x16unorm(tree[b+3u]),unpack2x16unorm(tree[b+4u]).x); }
+    return centre(b+3u);
+}
+fn readKnot(i:u32) -> Knot {
+    if (planted()) {
+        let b=i*10u;
+        let q=normalize(vec4f(unpack2x16unorm(tree[b+5u]),unpack2x16unorm(tree[b+6u]))*2.-1.);
+        let c=unpack4x8unorm(tree[b+7u]);
+        let m=unpack4x8unorm(tree[b+8u]);
+        let n=normalize(m.xyz*2.-1.);
+        let a=spans(b);
+        let rgb=c.xyz*c.xyz;
+        return Knot(vec4f(centre(b),a.x),vec4f(a.yz,q.xy),vec4f(q.zw,rgb.xy),
+            vec4f(rgb.z,unpack2x16unorm(tree[b+4u]).y,n.xy),vec3f(n.z,c.w,m.w),tree[b+9u]);
+    }
+    let b=i*20u;
+    return Knot(vec4f(centre(b),bitcast<f32>(tree[b+3u])),
+        vec4f(centre(b+4u),bitcast<f32>(tree[b+7u])),
+        vec4f(centre(b+8u),bitcast<f32>(tree[b+11u])),
+        vec4f(centre(b+12u),bitcast<f32>(tree[b+15u])),centre(b+16u),tree[b+19u]);
+}
 
 // Stable ranks within one block, independent of the order lanes arrive in.
 @group(2) @binding(0) var shadowMap: texture_depth_2d;
@@ -54,13 +81,15 @@ fn cut(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lan
     let bit = 1u << (lane & 31u);
     let word = lane >> 5u;
     if (local < level.y) {
-        let links = tree[i].links;
+        let stride=select(20u,10u,planted());
+        let b=i*stride;
+        let links=tree[b+stride-1u];
         var weight = 1.;
         if (level.w != 0u) { weight = state[links & 0x7fffffffu].down; }
         if (weight > 0.) {
-            let p = obj.origin.xyz + tree[i].a.xyz * obj.origin.w - v.eye.xyz;
+            let p = obj.origin.xyz + centre(b) * obj.origin.w - v.eye.xyz;
             let z = dot(p,v.fwd.xyz);
-            let extent = vec3f(tree[i].a.w,tree[i].b.xy);
+            let extent = spans(b);
             let radius = max(extent.x,max(extent.y,extent.z))*obj.origin.w;
             let pixels = radius / (v.px.z * max(0.001,z));
             let open = select(smoothstep(1.2,1.8,pixels),0.,(links & 0x80000000u)!=0u);
@@ -157,7 +186,7 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
     for (var j=0u; j<obj.sizes.z; j++) {
         let lamp = obj.lights[j];
         if (planted() && lamp.seed==0x534b5900u) {
-            light += daylight(lamp,p,n,through);
+            light += daylight(lamp,p,n,through*1.55);
         }
         let d = lamp.pos-p;
         if (planted() && length(d)>lamp.reach) { continue; }
@@ -168,7 +197,8 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
         else if (lamp.kind==1u) { e*=smoothstep(lamp.cone,mix(lamp.cone,1.,0.5),dot(-l,lamp.dir)); }
         else if (lamp.kind==2u) { l = -lamp.dir; e=1.-smoothstep(0.75,1.,length(d-l*dot(d,l))/lamp.radius); }
         let cosine = dot(n,l);
-        light += lamp.color*e*(max(cosine,0.)+through*max(-cosine,0.));
+        let back=select(through,through*1.62,planted());
+        light += lamp.color*e*(max(cosine,0.)+back*max(-cosine,0.));
     }
     let d = v.tpos.xyz-p;
     let r2 = max(dot(d,d),0.0001);
@@ -186,8 +216,8 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
         let cell = canopyCell(p);
         let mass = density[cell];
         let above = density[cell+1u]-p.y;
-        let shade = exp(-0.61*mass*smoothstep(-0.018,0.038,above));
-        return (0.14+0.86*shade)*light*(0.27/(1.+1.85*through));
+        let shade = exp(-0.50*mass*smoothstep(-0.018,0.038,above));
+        return (0.21+0.79*shade)*light*(0.27/(1.+1.36*through));
     }
     let uvw = (p-obj.center.xyz)/(2.*obj.extent.xyz)+0.5;
     let y = u32(clamp(32.*uvw.y+0.36,0.,31.));
@@ -204,7 +234,7 @@ fn irradiance(p: vec3f, n: vec3f, through: f32, rough: f32, toward: vec3f) -> ve
 fn scatter(@builtin(global_invocation_id) id: vec3u) {
     let i = id.x;
     if (i>=obj.sizes.x || state[i].share<=0.) { return; }
-    let k = tree[i];
+    let k = readKnot(i);
     let p = obj.origin.xyz+k.a.xyz*obj.origin.w;
     let delta = p-v.eye.xyz;
     let z = dot(delta,v.fwd.xyz);
@@ -216,9 +246,10 @@ fn scatter(@builtin(global_invocation_id) id: vec3u) {
     let b = dot(dx,dy);
     let c = dot(dy,dy);
     let det = max(0.,a*c-b*b);
-    let xx = sqrt(a+0.16);
+    let variance = select(0.16,0.075,planted());
+    let xx = sqrt(a+variance);
     let yx = b/xx;
-    let yy = sqrt(max(0.001,c+0.16-yx*yx));
+    let yy = sqrt(max(0.001,c+variance-yx*yx));
     let alpha = min(1.,k.d.y*sqrt(det)/(xx*yy))*state[i].share;
     let toward = normalize(-delta);
     let normal = vec3f(k.d.zw,k.e.x);

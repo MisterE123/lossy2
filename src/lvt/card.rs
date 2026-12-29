@@ -231,15 +231,15 @@ impl Card {
         let mut groups=0;
         let mut first=0;
         let knots=g.dev.create_buffer(&wgpu::BufferDescriptor {
-            label:Some("grown knots"),size:grove.len() as u64*80,
+            label:Some("grown knots"),size:grove.len() as u64*40,
             usage:Usage::STORAGE,mapped_at_creation:true,
         });
         // Fill the initial mapping directly, without a second set of
         // per-level staging buffers living until the next submission.
         let mut bytes=knots.slice(..).get_mapped_range_mut().unwrap();
         let levels=grove.layers.iter().enumerate().filter(|(_,l)|!l.is_empty()).map(|(j,l)| {
-            let start=first as usize*80;
-            bytes.slice(start..start+l.len()*80).copy_from_slice(bytemuck::cast_slice(l));
+            let start=first as usize*40;
+            bytes.slice(start..start+40*l.len()).copy_from_slice(bytemuck::cast_slice(l));
             let range=[first,l.len() as u32,groups,j as u32];
             let n=range[1].div_ceil(256);
             groups+=n;
@@ -256,7 +256,15 @@ impl Card {
         let mut near:Vec<_>=plan.groves.iter().map(|s|(eye.distance(eye.clamp(s.lo,s.hi)),s))
             .filter(|(d,_)|*d<26.).collect();
         near.sort_by(|a,b|a.0.total_cmp(&b.0));
-        near.truncate(2);
+        // Share a byte budget. Three full openings fit, or more small
+        // stands. The largest sort scratch is shared across them.
+        let mut left=growth::RESIDENT_BYTES;
+        near.retain(|(_,s)| {
+            let size=40*s.len()+8*s.shade.len()+1024;
+            if size>left {return false}
+            left-=size;
+            true
+        });
         self.ground.retain(|(key,_)|near.iter().any(|(_,s)|s.key==*key));
         for (_,s) in near {
             if !self.ground.iter().any(|(key,_)|s.key==*key) {

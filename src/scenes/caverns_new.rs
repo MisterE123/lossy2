@@ -673,7 +673,7 @@ fn new_start(seed: u32) -> (Vec3, f32) {
     use super::*;
     fn check(i: u32) {
         use crate::menu::title::number;
-        let seed = match i { 0 => 0, 1 => 1, 2 => GAME-1, 3 => number("cave"), 4 => number("æ°´"), _ => (i-4) * (GAME/36) };
+        let seed = match i { 0 => 0, 1 => 1, 2 => GAME-1, 3 => number("cave"), 4 => number("ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¦ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â´"), _ => (i-4) * (GAME/36) };
         let (eye, _) = Caves.spawn(seed);
         let feet = eye - Vec3::Y * crate::play::STAND;
         let f = field(seed | GAME, feet - 4.0, feet + 4.0);
@@ -1050,6 +1050,32 @@ mod daylight_tests {
             let m = wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{stage}: {}", e.emit_to_string(&src)));
             Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&m)
                 .unwrap_or_else(|e| panic!("{stage}: {}", e.emit_to_string(&src)));
+        }
+    }
+
+    #[test]
+    fn buried_horizon() {
+        let at=vec3(119.52,26.26,51.82);
+        let a=Aabb::around(at,vec3(16.,45.,16.));
+        let mut plan=Plan::default();
+        Caves.plan(7,&a,&mut plan);
+        plan.finish(&a);
+        let soil=|p:&Prim|p.mat==MUD && p.par.y==7.;
+        let below=Field::over(plan.prims.iter().copied().filter(|p|!soil(p)).collect(),a.lo,a.hi);
+        let bed=Field::over(plan.prims,a.lo,a.hi);
+        let mut covered=0;
+        for j in -4..=4 { for i in -4..=4 {
+            let from=at+vec3(i as f32*0.57,3.4,j as f32*0.57);
+            if let (Some(p),Some(q))=(bed.floor(from),below.floor(from)) {
+                if p.y>q.y+0.035 && bed.who(p,&|_|false).1.is_some_and(soil) {covered+=1}
+            }
+        }}
+        eprintln!("BED {covered}/81 probes in the raised centre");
+        assert!(covered>40);
+        // The full descent stays in air on this seed.
+        for i in 0..=25 {
+            let eye=vec3(116.179,27.542+i as f32,52.920);
+            assert!(bed.d(eye)>0.02, "buried at {eye:?}");
         }
     }
 

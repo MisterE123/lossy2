@@ -76,6 +76,7 @@ fn countryRock(p: vec3f) -> CountryRock {
 fn exposed(p: vec3f, up: f32, raw: Hit) -> Hit {
   var h = raw;
   let m = h.mat;
+  if (m==2u && h.tag.x==7.) { return h; }
   let sediment = m >= 2u && m <= 4u;
   if (fld.cnt.w == 0u || !(sediment || m == 1u || m == 10u || (m >= 24u && m <= 27u))) { return h; }
   if (h.tag.y < -15.0) {
@@ -439,6 +440,35 @@ fn patina(p: vec3f, n: vec3f, mat: u32) -> Patina {
   a.tone = sat(0.46 + v[2] + 0.52 * v[3]);
   return a;
 }
+// Washed fines overrun the exposed perimeter of the deeper deposit.
+// A few millimetres of relief survive where the loam no longer wins
+// the field. The same thickness controls the mix with the substrate.
+fn washedFines(p:vec3f,n:vec3f) -> f32 {
+  if (n.y<0.37) { return 0.; }
+  var depth=0.;
+  for (var i=fld.more.w & 65535u; i<(fld.more.w>>16u); i++) {
+    let l=lights[i];
+    if (l.seed!=0x534b5900u) { continue; }
+    let r=l.radius/0.6;
+    let off=length(p.xz-l.pos.xz);
+    let above=p.y-(l.pos.y+6.4-l.reach);
+    if (off>r*1.65+1. || above< -1.7 || above>8.) { continue; }
+    let noise=0.61*gn(p*1.9)+0.29*gn(p*7.7+3.)+0.10*gn(p*41.);
+    let radial=1.-smoothstep(0.68*r,1.36*r+0.61,off+noise);
+    let keep=smoothstep(0.39,0.76,n.y+0.23*noise);
+    depth=max(depth,radial*keep*smoothstep(-1.7,-0.82,above)*(1.-smoothstep(5.,8.,above)));
+  }
+  return depth;
+}
+fn humus(p:vec3f,n:vec3f,water:f32) -> Mat {
+  let fine=gn(p*128.)+0.42*gn(p*318.);
+  let clump=gn(p*17.)+0.59*gn(p*48.);
+  let top=sat(0.60+0.31*gn(p*3.8)+0.34*clump+0.38*fine-0.36*water);
+  let soil=mix(vec3f(0.019,0.009,0.004),vec3f(0.104,0.052,0.021),top*top);
+  let fibre=gn(vec3f(p.x*68.,p.y*126.,p.z*13.)+clump);
+  let ochre=vec3f(0.038,0.022,0.009)*smoothstep(0.29,0.66,fibre+0.38*fine);
+  return mat0((soil+ochre)*(0.64+0.36*max(n.y,0.)),0.97-0.08*water);
+}
 fn weather(m0: Mat, p: vec3f, n: vec3f, mat: u32) -> Mat {
   var m = m0;
   let a = patina(p, n, mat);
@@ -448,10 +478,39 @@ fn weather(m0: Mat, p: vec3f, n: vec3f, mat: u32) -> Mat {
   let oxide = mix(vec3f(0.14, 0.055, 0.021), vec3f(0.014, 0.010, 0.008), a.tone);
   m.albedo = mix(m.albedo, oxide, 0.74 * a.stain);
   m = wetten(m, sat(0.33 * a.rain + 0.6 * a.cut) * (1.0 - m.wet));
+  let algae=smoothstep(0.31,0.75,a.rain+0.15*a.tone+0.56*a.cut)*smoothstep(0.00017,0.0024,skylit(p,n).x);
+  let biofilm=vec3f(0.36,0.58,0.19)*(0.38+0.49*a.tone);
+  m.albedo*=mix(vec3f(1.),biofilm,algae*0.63);
+  if (n.y>0.37 && mat!=5u) {
+    let fill=washedFines(p,n);
+    if (fill>0.) {
+      let fine=humus(p,n,a.rain);
+      let veil=smoothstep(0.03,0.94,fill+0.27*gn(p*8.6)+0.18*gn(p*53.));
+      m.albedo=mix(m.albedo,fine.albedo,veil);
+      m.rough=mix(m.rough,fine.rough,veil);
+      m.wet*=1.-veil;
+    }
+  }
   return m;
 }
+// At a shallow deposit only the height belongs to the new field.
+// The old surface under the fines is still the local rock or gravel.
+// Do this only for appearance. Water still picks up mud from this bed.
+fn beneathFines(raw: Hit) -> Hit {
+  var h = raw;
+  if (raw.mat == 2u && raw.tag.x == 7. && raw.tag.y >= 1.) {
+    h.mat = u32(raw.tag.y);
+    h.tag = vec2f(0.);
+  }
+  return h;
+}
 fn scene_micro(p: vec3f, n: vec3f, raw: Hit) -> f32 {
-  let h1 = exposed(p, n.y, raw);
+  let h1 = exposed(p, n.y, beneathFines(raw));
+  if (h1.mat==2u && h1.tag.x==7.) {
+    let crag=gn(p*12.)+0.56*gn(p*29.)+0.27*gn(p*78.);
+    let grit=gn(p*162.)+0.43*gn(p*326.);
+    return 0.010+0.0085*crag+0.00185*grit;
+  }
   if (h1.mat == 27u && fld.cnt.w != 0u) {
     let polish = h1.tag.x;
     let skin = 0.003 * gn(p * 5.0) + 0.0012 * gn(p * 29.0) + 0.00085 * gn(p * 112.0);
@@ -464,6 +523,9 @@ fn scene_micro(p: vec3f, n: vec3f, raw: Hit) -> f32 {
     return 0.012 + mix(0.002 * gn(p * 41.0), planed(p, true).y, top);
   }
   var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; /* one call only: written twice it doubles the longest function there is */ var k = vec2f(0.0); if (isTill(h1) && h.mat == 3u) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); k = planed(p, false); } d = micro0(p, n, h); d = mix(d, 0.024 + k.y, k.x);
+  }
+  if (fld.more.w!=0u && h.mat!=5u && daylightSurface(h.mat) && n.y>0.37) {
+    d+=washedFines(p,n)*(0.005+0.003*gn(p*52.)+0.0018*gn(p*153.));
   }
   if (netOn_) { netK_ = mudBreak(netQ_, netD_.x, netD_.y, netD_.z, FOOT_); if (!netOnly_) { CRK = netK_.dark; d += 0.75 * netK_.t; } } return d; }
 fn micro0(p: vec3f, n: vec3f, h: Hit) -> f32 {
@@ -794,8 +856,12 @@ fn daylightSurface(m: u32) -> bool {
 // The wet rock shows through the last few centimetres of dirty ice.
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
   seaSeam_ = 0.0;
-  let exposedHit = exposed(p, ng.y, h0);
+  let exposedHit = exposed(p, ng.y, beneathFines(h0));
   var h = exposedHit;
+  if (h.mat==2u && h.tag.x==7.) {
+    let dampness=sat(0.36+0.45*skylit(p,ng).y+0.52*gn(p*vec3f(1.7,0.18,1.7)+7.));
+    return humus(p,n,dampness);
+  }
   var damp = 0.0; if (fld.cnt.w == 0u && winL_ < 4u && mixI_ > 0.01 && mixI_ < 0.99 && isRock(h0.mat) && h0.mat != 26u && h0.mat != 16u) { let t = mixI_; let k = t + 4.0 * t * (1.0 - t) * (1.5 * gn(p * 0.9 + 5.0) + 0.9 * gn(p * 3.1) + 0.40 * gn(p * 11.0) + 0.15 * gn(p * 45.0)); if (k > 0.5) { if (h.mat != 27u) { h.mat = 27u; h.tag = vec2f(0.0); } } else { if (h.mat == 27u) { h.mat = 1u; h.tag = vec2f(0.0); } damp = smoothstep(0.10, 0.48, k); } }
   if (h.mat == 27u) {
     if (fld.cnt.w != 0u) { mixI_ = 1.0; }
