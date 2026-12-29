@@ -16,20 +16,11 @@ pub fn scripted(args: &[String], set: impl Fn(&str)->bool) -> bool {
     args.iter().any(|s| matches!(s.as_str(), "--scene" | "--seed" | "--pos" | "--out")) ||
         ["LOSSY_KEYS", "START", "ROUTE", "END", "SHOTS"].iter().any(|s| set(s))
 }
-/// Only the first reading requires acknowledgement. A visit from the menu never times out.
+/// What everyone reads once before the first cave, and again from the title whenever one likes
 #[derive(Clone,Copy,PartialEq,Debug)]
-pub enum Caving { First, Again, Manual }
+pub enum Caving { First, Manual }
 impl Caving {
-    pub fn startup(direct:bool,seen:bool)->Option<Self> {
-        if direct { None } else if seen { Some(Self::Again) } else { Some(Self::First) }
-    }
-    pub fn done(self,seconds:f32,pressed:bool)->bool {
-        match self {
-            Self::First=>pressed && seconds>=1.0,
-            Self::Again=>pressed || seconds>=3.0,
-            Self::Manual=>pressed,
-        }
-    }
+    pub fn done(self,seconds:f32,pressed:bool)->bool { pressed && (self==Self::Manual || seconds>=1.0) }
 }
 #[cfg(windows)]
 fn clipboard(write: Option<&str>) -> Option<String> {
@@ -224,7 +215,7 @@ impl Deck {
             s.text(i,"Press any key to go on",x,826.0*u,26.0*u,DIM,1.0);
             return;
         }
-        let head=match self.page {Title=>"Lossy 2",Pause=>"Pause",Worlds=>"Worlds",Places=>"Places",New=>"New world",Keys=>"Keys",Picture=>"Picture"};
+        let head=match self.page {Title=>"Lossy 2: Memories",Pause=>"Pause",Worlds=>"Worlds",Places=>"Places",New=>"New world",Keys=>"Keys",Picture=>"Picture"};
         let lines=self.lines(volume);
         let per=if self.page==Places {18} else {12};
         let first=self.at/per*per;
@@ -278,11 +269,7 @@ impl Deck {
         }
     }
     #[test] fn before_caving() {
-        let first=Caving::startup(false,false).unwrap();
-        assert!(!first.done(0.99,true) && !first.done(60.0,false) && first.done(1.0,true));
-        let again=Caving::startup(false,true).unwrap();
-        assert!(again.done(0.1,true) && !again.done(2.99,false) && again.done(3.0,false));
-        for seen in [false,true] { assert_eq!(Caving::startup(true,seen),None); }
+        let first=Caving::First; assert!(!first.done(0.99,true) && !first.done(60.0,false) && first.done(1.0,true));
         let mut d=Deck::new(); d.key(K::ArrowUp,"",false); d.key(K::Enter,"",false);
         let page=d.caving.unwrap(); assert!(!page.done(60.0,false) && page.done(0.1,true));
     }
