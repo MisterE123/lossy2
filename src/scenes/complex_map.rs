@@ -71,7 +71,7 @@ pub struct Space {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Door { Open, Steel, Gas, Ordinary, Later, Bricked }
+pub enum Door { Open, Steel, Sealed, Ordinary, Later, Bricked }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opening { pub pair: [Key; 2], pub at: V, pub normal: V, pub sill: f64, pub width: f64, pub height: f64, pub door: Door }

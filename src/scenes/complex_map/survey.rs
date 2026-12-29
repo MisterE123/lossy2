@@ -160,7 +160,7 @@ pub fn command(seed: u32, args: &[String], get: impl Fn(&str) -> Option<String>)
                 if size<=550.&&(s.shape==Shape::Room||matches!(s.usage, "Men"|"Goods"|"Lock"|"Siding"|"Heading"|"Hoist"|"Escape")) { names.push((map(a.centre), s.usage.to_string())) }
             } }
         if !side&&scale>3. { for o in &p.openings { let r = o.normal.perp()*o.width/2.;
-                sheet.line(map(o.at-r), map(o.at+r), match o.door { Door::Bricked => [164, 39, 30], Door::Steel|Door::Gas => PEN, _ => PAPER }) } }
+                sheet.line(map(o.at-r), map(o.at+r), match o.door { Door::Bricked => [164, 39, 30], Door::Steel|Door::Sealed => PEN, _ => PAPER }) } }
     }
     if side { for depth in (0..=50).step_by(10) { let y = 111.+depth as f64*8.;
             sheet.text(v(10., y+5.), &format!("{} m", -depth), 16.);

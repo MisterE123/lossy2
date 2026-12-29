@@ -14,11 +14,27 @@ impl Build<'_> {
             self.bx(f, [side*a, high*0.5, 0.], [0.048, high*0.5, 0.069], IRON);
             self.bx(f, [side*(a+0.058), high*0.5, 0.], [0.017, high*0.5, 0.097], IRON);
         }
+        // Shoe plates tie both guides to the casing at each turn.
+        for level in 0..=turns {
+            let y = level as f32*high/turns as f32;
+            for k in [-1., 1.] {
+                self.bx(f, [k*a, y+0.38, 0.], [0.051, 0.105, 0.23], IRON);
+                self.bx(f, [0., y+0.12, k*a], [a, 0.042, 0.042], IRON);
+            }
+        }
         for i in 0..4*turns {
             let q = f.on(0., i as f32*rise*n as f32, 0., -((i%4) as f32)*FRAC_PI_2);
             let top = rise*n as f32;
             self.bx(q, [mid, -0.105, -mid], [width*0.5, 0.105, width*0.5], CONC);
             self.add(Prim::stairs(q.at(mid, 0., -a), q.q, width*0.5, n as u32, g, rise), CONC);
+            // Rolled outer stringer and angle at the nose of each tread.
+            let steel = Frame {p: q.at(b-0.049, top*0.5-0.08, 0.),
+                q: q.q*Quat::from_rotation_x(-top.atan2(well))};
+            self.bx(steel, [0.; 3], [0.044, 0.138, well.hypot(top)*0.5], IRON);
+            for j in 0..n {
+                let y = (j+1) as f32*rise;
+                self.bx(q, [mid, y-0.009, j as f32*g-a+0.015], [width*0.48, 0.013, 0.023], IRON);
+            }
             let x = b-0.05;
             for k in 0..=2 {
                 let z = well*k as f32*0.5-a;

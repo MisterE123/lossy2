@@ -1,16 +1,24 @@
 use super::*;
 
 impl Build<'_> {
-    pub(super) fn space(&mut self, p: &Parcel, s: &Space, f: Frame, h: f32) {
+    pub(super) fn space(&mut self, p: &Parcel, s: &Space, f: Frame, h: f32, contract: u32) {
         let (builder, year, wear, water) = if let Some(a) = p.work {
             (a.builder, a.year, (1.-a.state.upkeep)*a.state.years as f32/98., a.state.water)
-        } else {(address(0, p.owner, 0), 1910, 0.56, if s.fittings.iter().any(|i|matches!(i.kind, "Water"|"Failed drain")) {0.9} else {0.18})};
+        } else {
+            let age = 1890 + (contract % 51) as u16;
+            let wear = (1960 - age) as f32 / 98. + 0.16;
+            let flood = s.fittings.iter().any(|i| matches!(i.kind, "Water"|"Failed drain"));
+            (contract, age, wear, if flood {0.9} else {0.12 + 0.29 * wear})
+        };
         let damage = ((wear*10.+water*5.+self.r.range(0., 3.)).min(15.)) as u32;
         let style = match s.usage {
             "Kitchen"|"Wash" => 5, "Ward"|"Infirmary"|"First aid" => 4, "Engines"|"Fuel" => 8,
-            "Reservoir"|"Water" => 6, "Hoist"|"Magazine"|"Freight"|"Gallery" => 0,
+            "Reservoir"|"Water" => 6, "Freight" => 9, "Hoist"|"Magazine"|"Gallery" => 0,
             _ if p.work.is_some() => 1+builder%3, _ => 0};
         self.key = (self.key<<8)|damage<<4|style;
+        if s.lining == "Brick" {
+            self.key = (self.key & !0x0100_0000) | (u32::from(year < 1927) << 24);
+        }
         let raw = matches!(s.lining, "Raw rock"|"Timber");
         let timber = s.lining=="Timber";
         let brick = s.lining=="Brick";
@@ -41,10 +49,15 @@ impl Build<'_> {
             self.out.add(Prim::vault(f.p, f.q, w+extra, h-rise, rise+extra, end+0.16).carve().mat(3).seed(self.key & 0x7fff_ffff));
             // Keep the surveyed core clear where concrete overlaps an unlined heading.
             self.out.add(Prim::vault(f.at(0., 0.012, 0.), f.q, w.min(0.56), h-rise-0.012, rise-0.065, end).carve().layer(5).mat(23).seed(self.key));
+            if timber {
+                self.out.add(f.block([0., h*0.5+0.1, 0.], [w+0.205, h*0.5+0.1, l.min(3.31)])
+                    .carve().mat(3).seed(self.key | 0x8000_0000));
+            }
             let first = self.out.prims.len();
             self.rock(s, f, w, h, l, timber);
             for part in &mut self.out.prims[first..] {
-                part.layer = 6;
+                // Broken rock is cut by every adjacent clear section.
+                if part.layer == 8 {part.layer = 6}
             }
         } else {
             let thick = if brick {0.24} else if s.usage=="Magazine"{0.62} else {0.32+0.04*(builder%4) as f32};
@@ -69,6 +82,9 @@ impl Build<'_> {
                 for stop in s.floor.iter().chain(&s.landings) {
                     let y = (*stop-s.floor[0]) as f32+2.54;
                     let a = f.on(w, y, -w+0.71, -FRAC_PI_2);
+                    // Through tracks can open into the perimeter wall.
+                    // Keep the plate on the closed hoist casing.
+                    self.plate(f.on(0., y-0.9, -well as f32*0.5, PI), 0., 0., 5, builder);
                     let lit = p.work.is_some_and(|a|a.state.power&&self.r.chance(a.state.upkeep*0.58));
                     self.add(Prim::pipe(a.p, a.at(0., 0., 0.065), 0.124, 0., 0.005), IRON);
                     self.add(Prim::ellipsoid(a.at(0., 0., 0.065), a.q, vec3(0.081, 0.094, 0.103)), if lit {9} else {16});
@@ -81,7 +97,11 @@ impl Build<'_> {
                     }
                 }
             } else {
-                self.finish(p, s, f, w, h, end, rise, water)
+                self.finish(p, s, f, w, h, end, rise, water);
+                self.fabric(p, s, f, w, end, h-rise, damage);
+                if s.shape == Shape::Room {
+                    self.services(p, s, f, w, end, h, builder);
+                }
             }
         }
         if let Some(g) = s.gauge {
@@ -114,7 +134,7 @@ impl Build<'_> {
         if o.door==Door::Bricked {
             self.bx(f, [0., h*0.5, 0.], [w, h*0.5, 0.153], 17);return
         }
-        if through && o.door == Door::Gas {
+        if through && o.door == Door::Sealed {
             // The seal needs a solid diaphragm out to the larger of the two bores.
             let mut span = w;
             let mut crown = h;
@@ -125,10 +145,12 @@ impl Build<'_> {
             self.out.add(f.block([0., crown*0.5, 0.], [span+0.3, crown*0.5+0.28, 0.135])
                 .layer(6).mat(CONC).seed(self.key));
         }
-        let d = if through {0.84} else {0.52};
-        self.out.add(f.block([0., h*0.5, 0.], [w, h*0.5, d]).carve().layer(7).mat(CONC).seed(self.key));
+        let d = if through {0.84} else if o.door == Door::Open {0.76} else {0.52};
+        // Allow for the skew of the two returns at an unfitted mouth.
+        let throat = if o.door == Door::Open {w+0.055} else {w};
+        self.out.add(f.block([0., h*0.5, 0.], [throat, h*0.5, d]).carve().layer(7).mat(CONC).seed(self.key));
         if o.door==Door::Open && (through || p.spaces.iter().filter(|s|o.pair.contains(&s.key)).all(|s|s.shape==Shape::Run)) {return}
-        let metal = matches!(o.door, Door::Gas|Door::Steel);
+        let metal = matches!(o.door, Door::Sealed|Door::Steel);
         let m = if metal {5} else if o.door==Door::Ordinary {WOOD} else {CONC};
         let depth = if through {0.09} else {0.16};
         for side in [-1., 1.]{
@@ -142,9 +164,28 @@ impl Build<'_> {
         self.bx(f, [0., 0.017, 0.], [w, 0.024, depth], IRON);
         // A leaf needs a full swing clear of the through route.
         let room = p.spaces.iter().find(|s|s.key==o.pair[1]);
-        if w<0.56 || !room.is_some_and(|s|s.shape==Shape::Room && s.plan.half.x>o.width && s.plan.axis.dot(o.normal)>0.98) || self.r.chance(0.23) {return}
+        let sealed = o.door == Door::Sealed;
+        let swing = room.is_some_and(|s|s.shape==Shape::Room && s.plan.half.x>o.width && s.plan.axis.dot(o.normal)>0.98);
+        if sealed {
+            for side in [-1., 1.] {
+                self.bx(f, [side*(w-0.023), h*0.5, depth], [0.014, h*0.5, 0.013], 8);
+                for y in [0.33, h*0.5, h-0.33] {
+                    self.bx(f, [side*(w+0.048), y, depth], [0.067, 0.048, 0.034], IRON);
+                }
+            }
+            self.bx(f, [0., h-0.022, depth], [w, 0.015, 0.013], 8);
+            if w < 0.57 || w > 1.05 {return}
+            // A junction has no free swing on either face. Only the seat remains.
+            if room.is_some_and(|s|s.plan.axis.dot(o.normal).abs() < 0.8) {return}
+        } else if w<0.465 || !swing || self.r.chance(0.23) {
+            return
+        }
+        // Swing back into the feeder, clear of the transverse way and stair apron.
+        let f = if sealed && room.is_some_and(|s|matches!(s.shape, Shape::Stair {..})) {
+            f.on(0., 0., 0., PI)
+        } else {f};
         let k = if self.r.chance(0.5) {1.} else {-1.};
-        let a = f.on(k*(w-0.07), 0., depth+0.04, k*self.r.range(1.48, 1.57));
+        let a = f.on(k*(w-0.045), 0., depth+0.048, k*self.r.range(1.546, 1.57));
         let t = if metal {0.045} else {0.019};
         let x = -k*(w-0.044);
         self.bx(a, [x, h*0.5+0.025, 0.], [w-0.044, h*0.5-0.032, t], m);
@@ -154,6 +195,18 @@ impl Build<'_> {
         }
         self.bar(a, [1.8*x, 0.98, -t-0.05], [1.8*x, 0.98, t+0.05], 0.018, IRON);
         self.bar(a, [1.8*x, 0.98, t+0.05], [1.8*x+k*0.15, 0.96, t+0.05], 0.016, IRON);
+        if sealed {
+            for edge in [0.15, 1.85] {
+                self.bx(a, [x*edge, h*0.5, -t], [0.038, h*0.5-0.12, 0.022], IRON);
+            }
+            for y in [0.25, h-0.25] {
+                self.bar(a, [x, 1., -t-0.045], [x, y, -t-0.045], 0.013, IRON);
+                self.bx(a, [x, y, -t], [0.088, 0.034, 0.062], IRON);
+            }
+            self.add(Prim::torus(a.at(x, 1., -t-0.083), a.q*Quat::from_rotation_x(FRAC_PI_2), 0.16, 0.014, PI), IRON);
+            self.bar(a, [x-0.16, 1., -t-0.083], [x+0.16, 1., -t-0.083], 0.012, IRON);
+            self.bar(a, [x, 1., -t-0.083], [x, 1., 0.], 0.025, IRON);
+        }
         if metal {
             self.add(Prim::torus(a.at(x, 1., t+0.08), a.q*Quat::from_rotation_x(FRAC_PI_2), 0.145, 0.012, PI), IRON);
             self.bar(a, [x, 1., t], [x, 1., t+0.08], 0.024, IRON);

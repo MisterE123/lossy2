@@ -37,6 +37,11 @@ fn check(plan: &Field, f: Frame, from: f32, to: f32, height: f32, what: &str) {
                     for r in [0.125, 0.25]{
                         let at = base+vec3(r*angle.cos(), y, r*angle.sin());
                         let (gap, m) = crate::sdf::map(&local, true, at);
+                        if gap<=0. {
+                            for part in local.iter().filter(|p|p.mat==m && p.lo.cmple(at).all() && p.hi.cmpge(at).all()) {
+                                println!("contact layer {} kind {} at {:?} size {:?}", part.layer, part.kind, part.pos, part.size);
+                            }
+                        }
                         assert!(gap>0., "blocked {what} {base:?} at {at:?} mat = {m} d = {gap}");
                     }
                 }
@@ -154,4 +159,46 @@ fn overlapping_plans_agree() {
             assert_eq!(bytemuck::bytes_of(x), bytemuck::bytes_of(y));
         }
     }
+}
+
+#[test]
+fn inspection_views() {
+    let mut seen = std::collections::HashSet::new();
+    let mut shot = |name: &str, eye: Vec3, y: f32, pitch: f32| {
+        if seen.insert(name.to_owned()) {
+            println!("CAM {name} {},{},{} {y} {pitch}", eye.x, eye.y, eye.z);
+        }
+    };
+    for p in parcels(7, &Aabb::around(Vec3::ZERO, vec3(510., 75., 510.))) {
+        for s in &p.spaces {
+            let f = frame(&p, s);
+            let a = yaw(-s.plan.axis);
+            if s.lining=="Timber" {
+                shot("Timber", f.at(0., 1.46, -2.8), a, -0.08);
+            }
+            if let Shape::Stair {well, flight_width, ..} = s.shape {
+                let mid = (well+flight_width) as f32*0.5;
+                shot("Stairs", f.at(mid, 1.55, -mid-0.45), a, 0.03);
+                shot("Hoist", f.at(3.1, 1.55, -3.1), a-0.58, 0.39);
+                shot("Upper", f.at(3.1, (s.floor[1]-s.floor[0]) as f32+1.57, -3.1), a-0.66, -0.68);
+            }
+        }
+        for o in &p.openings {
+            if o.door==Door::Sealed {
+                let name = if p.work.is_some() {"Seal"} else {"Bulkhead"};
+                shot(name, world(origin(&p)+o.at+o.normal*2.25, o.sill+1.56), yaw(o.normal), -0.14);
+            }
+        }
+    }
+}
+
+#[test]
+fn surface_shader() {
+    use wgpu::naga::{front::wgsl, valid::*};
+    let scene = format!("var<private> FOOT_: f32 = 0.004;\n{}", Complex.source());
+    let src = crate::gpu::compose("trace", &scene, &["@", "trace.wgsl"], true)
+        .replace("fld.", "u.");
+    let module = wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
+    Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&src)));
 }

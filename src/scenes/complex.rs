@@ -4,9 +4,13 @@
 use super::*;
 use super::complex_map::{query, Point, Window, Parcel, Space, Opening, Door, Shape, Owner};
 use glam::DVec2 as V;
+use crate::sdf::gn;
+#[path = "strata.rs"] mod strata;
 use std::f32::consts::{PI, FRAC_PI_2};
 #[path = "complex_build/shell.rs"] mod shell;
 #[path = "complex_build/shaft.rs"] mod shaft;
+#[path = "complex_build/fabric.rs"] mod fabric;
+#[path = "complex_build/services.rs"] mod services;
 #[path = "complex_build/works.rs"] mod works;
 #[cfg(test)] #[path = "complex_build/tests.rs"] mod tests;
 pub struct Complex;
@@ -86,7 +90,7 @@ impl Scene for Complex {
     }
 
     fn ground(&self, m: u32, _: Vec3) -> Ground {
-        match m {3|23 => Ground::Rock, 5|6 => Ground::Plate, 7 => Ground::Wood, 17|24|25 => Ground::Brick, _ => Ground::Concrete}
+        match m {3|23|27 => Ground::Rock, 5|6 => Ground::Plate, 7 => Ground::Wood, 17|24|25|28 => Ground::Brick, _ => Ground::Concrete}
     }
 
     fn spawn(&self, seed: u32) -> (Vec3, f32) {
@@ -146,7 +150,7 @@ impl Scene for Complex {
                 let bounds = Prim::cuboid(f.at(0., h*0.5, 0.), f.q, vec3(s.plan.half.y as f32, h*0.5, s.plan.half.x as f32), 0.);
                 if !area.hits(bounds.lo, bounds.hi) {continue}
                 let (key, r) = build(s.key.1);
-                Build {out, key, r}.space(&p, s, f, h);
+                Build {out, key, r}.space(&p, s, f, h, address(seed, p.owner, 0));
             }
             for (i, o) in p.openings[..own].iter().enumerate() {
                 let f = Frame {p: world(origin(&p)+o.at, o.sill), q: Quat::from_rotation_y(yaw(o.normal))};

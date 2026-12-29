@@ -101,7 +101,7 @@ fn vaults(p:&mut Parcel,feed:Key,at:V,u:V,h:f64,n:usize,len:f64,powder:bool) {
     let span=if powder {16.} else {n as f64*5.6};
     let hall=|p:&mut Parcel,x|p.add("Cross passage",Rect{centre:at+u*x,axis:across,half:v(span/2.,1.1)},Shape::Run,[h;2],2.7);
     let front=hall(p,1.1);
-    p.join(feed,front,at,u,h,Door::Gas,1.8,2.2);
+    p.join(feed,front,at,u,h,Door::Sealed,1.8,2.2);
     let back=hall(p,len+3.3);
     for i in 0..n {
         let (name,width,z)=if powder {
@@ -120,7 +120,7 @@ fn portal(p:&mut Parcel,r:&mut Rng,from:Key,at:V,u:V,h:f64,goods:bool) {
     let (name,w)=if goods {("Goods",3.5)} else {("Men",2.2)};
     let side=if goods {u.perp()}else{-u.perp()};
     let lock=cut(p,"Lock",from,at,u*3.8+at,w,h,false);
-    p.openings.last_mut().unwrap().door=Door::Gas;
+    p.openings.last_mut().unwrap().door=Door::Sealed;
     let bend=at+u*3.8;
     let end=bend+u*r.range(5.,8.) as f64;
     let gate=cut(p,name,lock,bend,end,w,h,goods);
@@ -353,7 +353,7 @@ fn drive(p: &mut Parcel, r: &mut Rng, parent: Key, root: V, u: V, y: f64, w: Win
         p.join(prev, approach, at, u, y, Door::Open, 1.9, 2.3);
         at+=u*lead; floor = -5.;
         let shaft = stair(p, at+u*4., u, 8., y, floor);
-        p.join(approach, shaft, at, u, y, Door::Gas, 1.5, 2.1);
+        p.join(approach, shaft, at, u, y, Door::Sealed, 1.5, 2.1);
         prev = shaft; at+=u*8.; lead = 1.5
     }
     let mut cursor = [lead; 2]; let mut prior = [None; 2];
@@ -443,7 +443,7 @@ fn connect(seed:u32,k:Cell,j:Cell,p:Point,d:V)->Parcel {
     let dry=dry_seam(seed,k);
     let flooded=!dry && condition(seed,k).water>0.29;
     let fault=r.int(2,n as i32-1) as usize;
-    let gas=r.chance(0.28);
+    let sealed=r.chance(0.28);
     let mut bays=vec![];
     for i in 1..=n {
         let x=6.+(len-12.)*i as f64/n as f64;
@@ -470,7 +470,7 @@ fn connect(seed:u32,k:Cell,j:Cell,p:Point,d:V)->Parcel {
             s.fittings.push(Fitting{kind:"Failed drain",plan,base:y.min(next)-0.1,height:0.24});
         }
         let (pw,ph)=if i==1{(w,h)}else{let t=&way.spaces[i-2];(t.plan.half.y*2.,t.height)};
-        let door=if gas&&i==fault{Door::Gas}else{Door::Open};
+        let door=if sealed&&i==fault{Door::Sealed}else{Door::Open};
         way.join(last,id,a,dir,y,door,w.min(pw)-0.1,h.min(ph)-0.1);
         // Track gangs recess into the wall every chain of cuts. Equipment
         // and small works use the middle third, away from converging lines.

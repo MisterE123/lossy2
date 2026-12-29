@@ -2,6 +2,15 @@ use super::*;
 
 impl Build<'_> {
     pub(super) fn track(&mut self, f: Frame, g: f32, l: f32) {
+        if g > 0.8 {
+            self.bx(f, [0., -0.042, 0.], [g*0.5+0.47, 0.046, l], 27);
+            for _ in 0..(l*6.) as i32 {
+                let x = self.r.range(0.65, 1.04) * if self.r.chance(0.5) {-1.} else {1.};
+                let z = self.r.range(-l, l);
+                let r = self.r.range(0.014, 0.052);
+                self.fragment(f, x, 0., z, r, 23);
+            }
+        }
         let n = (2.*l/0.73).round() as i32;
         for i in 0..n {
             let z = l*((2*i+1) as f32/n as f32-1.);
@@ -31,14 +40,25 @@ impl Build<'_> {
                 let q = f.on(0., 0., z, 0.);
                 for k in [-1., 1.]{
                     self.bx(q, [k*(w+0.078), h*0.5, 0.], [0.081, h*0.5+0.02, 0.09], WOOD);
+                    self.bar(q, [k*(w+0.078), h-0.26, 0.], [k*(w-0.19), h+0.055, 0.], 0.057, WOOD);
+                    self.bar(q, [k*(w+0.078), h-0.105, -0.117], [k*(w+0.078), h-0.105, 0.117], 0.022, IRON);
+                    self.bx(q, [k*(w+0.078), h-0.105, 0.], [0.087, 0.034, 0.096], IRON);
                     self.bx(q, [k*(w+0.078), 0.055, 0.], [0.104, 0.062, 0.16], WOOD);
                 }
                 self.bx(q, [0., h+0.075, 0.], [w+0.19, 0.085, 0.098], WOOD);
             }
+            let n = (w/0.105).ceil() as i32;
+            for i in 0..n {
+                let x = w*((2*i+1) as f32/n as f32-1.);
+                self.bx(f, [x, h+0.178, 0.], [w/n as f32-0.005, 0.022, 3.25], WOOD);
+            }
             for k in [-1., 1.]{
                 for i in 0..(h/0.19) as i32 {
                     if self.r.chance(0.18) {continue}
-                    self.bx(f, [k*(w+0.173), 0.11+i as f32*0.19, 0.], [0.023, 0.091, 3.25], WOOD)
+                    let y = 0.11+i as f32*0.19;
+                    let t = self.r.range(0.076, 0.094);
+                    let lag = f.on(k*(w+0.173), y, 0., self.r.range(-0.005, 0.005));
+                    self.bx(lag, [0.; 3], [0.023, t, 3.25], WOOD)
                 }
             }
         } else if self.key%5<2&&h>2. {
@@ -49,16 +69,7 @@ impl Build<'_> {
                 self.bx(f, [x, h-0.058, z], [0.091, 0.012, 0.09], IRON)
             }
         }
-        if s.usage=="Squeeze" && self.r.chance(0.55) {
-            for _ in 0..38 {
-                let x = self.r.range(-w, w);
-                let z = self.r.range(-1.45, 1.45);
-                let r = self.r.range(0.04, 0.16);
-                let y = (1.-z.abs()*0.68)*0.23;
-                let q = f.q*Quat::from_rotation_y(self.r.range(-PI, PI));
-                self.out.add(Prim::block(f.at(x, y*0.5, z), q, vec3(r, y*0.5+0.05, r*1.35), 5, self.r.u(), 0.008).layer(7).mat(23));
-            }
-        }
+        self.breakage(f, w, l, h, !timber, s.usage=="Squeeze");
     }
 
     pub(super) fn finish(&mut self, p: &Parcel, s: &Space, f: Frame, w: f32, h: f32, l: f32, rise: f32, water: f32) {
