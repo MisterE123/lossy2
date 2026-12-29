@@ -14,6 +14,10 @@ pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// surveys run beside the game: with few hands, so that the game keeps its pace
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
+    fn surface(&self,_seed:u32)->Option<desert::Desert>{None}
+    fn exterior(&self,_seed:u32,_eye:Vec3)->bool{false}
+    fn surface_plan(&self,_seed:u32,_at:glam::DVec2)->crate::far::Plan{Default::default()}
+    fn field_span(&self,_seed:u32,_eye:Vec3)->Vec3{self.span()}
     fn revision(&self) -> u64 { 0 }
     fn id(&self) -> &'static str; fn title(&self) -> &'static str; fn env(&self) -> Env { Env::default() }
     /// eye position and yaw (0 looks toward -z, positive turns left) of the first view
@@ -24,9 +28,6 @@ pub trait Scene: Send + Sync {
     fn soon(&self, _seed: u32, _a: &Aabb) {}
     /// how far the line of sight is followed to the exact surface (metres; 0: as the engine thinks best). Less is faster.
     fn near(&self) -> f32 { 0.0 }
-    /// Depth below an ordinary box face guaranteed opaque after surface relief.
-    /// Unknown materials, panes and perforated sheets offer no such guarantee.
-    fn opaque_depth(&self, _mat: u32) -> Option<f32> { None }
     /// places worth a visit inside this one, to jump to from the menu: name, eye, yaw, pitch. By default the views for test pictures; better: one for every kind of surroundings there is, with a name that says what it is
     fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { self.views(seed).into_iter().filter(|v| !["-close", "-up", "-floor", "-steps"].iter().any(|e| v.0.ends_with(e))).map(|(n, p, y, t)| { let far = n.starts_with("far"); let n = n.trim_start_matches("far-").replace(['-', '_'], " "); let cut = n.trim_end_matches(|c: char| c.is_ascii_digit()).len(); let (a, b) = n.split_at(cut); let mut c = a.trim().chars(); let mut o: String = c.next().map(|x| x.to_uppercase().collect::<String>()).unwrap_or_default() + c.as_str(); if !b.is_empty() { o += &format!(" {b}"); } if far { o += ", far off"; } (o, p, y, t) }).collect() }
     /// does this place hang paintings? Then `art(layer, uv, height in metres)` in its shader shows those of art.rs (choose with art::pick)
@@ -65,8 +66,8 @@ pub trait Scene: Send + Sync {
 }
 mod walk; pub mod stroll; mod proof; mod sample; mod sewers; mod bunker; pub mod caverns; mod dark; pub mod aquarium; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle; mod forms; mod museum;
 // keys 1 to 9 and 0 in the game, in this order; page up and page down go through all of them
-pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec![Box::new(caverns::Caves), Box::new(complex::Complex), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms), Box::new(bunker::bench::Bench), Box::new(bunker::Bunker)];
-    scenes.push(Box::new(desert::Level));
+pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec![Box::new(caverns::Caves), Box::new(caverns::Caverns), Box::new(complex::Complex), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms), Box::new(bunker::bench::Bench), Box::new(bunker::Bunker)];
+
     if crate::menu::MUSEUM { scenes.push(Box::new(museum::Museum::default())); }
     scenes
 }

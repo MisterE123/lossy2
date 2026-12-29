@@ -239,7 +239,7 @@ mod fracture_tests {
         let n = 640;
         let ps: Vec<Vec4> = (0..n).map(|i| vec4(r.range(-700.0,700.0), r.range(-35.0,80.0),
             r.range(-700.0,700.0), [LIME,GYPR,MARB,LAVA,ICE][i % 5] as f32)).collect();
-        let src = Caves.source() + &crate::gpu::shader("field.wgsl") + r#"
+        let src = Caverns.source() + &crate::gpu::shader("field.wgsl") + r#"
 @group(1) @binding(0) var<storage, read_write> tp: array<vec4f>;
 @group(1) @binding(1) var<storage, read_write> to: array<vec4f>;
 @compute @workgroup_size(64) fn tm(@builtin(global_invocation_id) g: vec3u) {

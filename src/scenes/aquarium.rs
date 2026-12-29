@@ -158,9 +158,6 @@ fn closest(seed:u32)->Campus{
 }
 impl Scene for Aquarium {
     fn id(&self)->&'static str {"aquarium"}
-    fn opaque_depth(&self,m:u32)->Option<f32>{
-        matches!(m,CONCRETE|WALL|TILE|STEEL|WOOD|ASPHALT|FRAME).then_some(0.025)
-    }
     fn title(&self)->&'static str {"The Night Aquarium"}
     fn shader(&self)->&'static str {"aquarium.wgsl"}
     fn span(&self)->Vec3 {vec3(112.,32.,112.)}

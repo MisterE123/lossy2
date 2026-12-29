@@ -16,7 +16,7 @@ fn rockNormal(x: vec3f) -> vec3f {
   return normalize(select(a-b, vec3f(0,1,0), any(min(a,b) < vec3f(-100))) + vec3f(0,1e-6,0));
 }
 fn poolCell(c: vec2i, y: f32) -> i32 {
-  let b = bedNear(c,y);
+  let b = wvBed(c);
   let k = wvAt(c);
   if (b.w > 0.9 && abs(b.y-y) < 0.42 && wsa[k+DRIFT].z < 0.5 && wsa[k+SILT].z > 0.003) {
     return i32(k);
@@ -59,7 +59,7 @@ fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
   let diameter = select(sqrt(1.27324*l.flux*laneWidth(l)/max(speed,0.1)),p.diameter*0.001,p.state>=TORN_DROP);
   let reach = min(8.0,diameter*speed/0.32);
   let air = f32(amount)*gasRatio(p);
-  let c = flowPosition(u32(k));
+  let c = flowCellOf(vec3u(u32(k)&255u,u32(k)>>8u,0u));
   let f = clamp(p.p.xz/WD-vec2f(c)-0.5,vec2f(-0.5),vec2f(0.5));
   let ticket = vec4f(f32(amount),v.x,v.z,down);
   var paid = vec4i(0);
@@ -101,7 +101,7 @@ fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
   let phase = f32((t/l.stride)&32767u);
   var amount = i32(floor(q)+floor((phase+1.0)*fract(q))-floor(phase*fract(q)));
   let c = vec2i(floor(l.p.xz/WD));
-  let b = bedNear(c,l.p.y);
+  let b = wvBed(c);
   let k = wvAt(c);
   let source = (l.links & 8u) != 0u && b.w > 0.9 && abs(b.y-l.p.y)<0.21 && wsa[k+DRIFT].z < 0.5;
   if ((l.links&16u)!=0u) {
@@ -200,7 +200,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
       let a = r.x*6.28318;
       // Start on the rising side of the cavity. The footprint used
       // for the receipt extends 1.5 cells past its centre.
-      let wave=waveOn(p.p.xz,top,-1);
+      let wave=waveAt(p.p.xz);
       let outward=normalize(wave.g+0.14*vec2f(cos(a),sin(a)));
       let rim=p.p.xz+outward*min(1.5*WD,0.012*speed);
       let edge=poolCell(vec2i(floor(rim/WD)),top);
@@ -262,7 +262,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
       // Prefer the thickest touch this step, then the highest.
       let y = i32(clamp(32768.0+(p.p.y-wu.at.x)*1000.0,0.0,65535.0));
       let film = i32(round(thickness*select(0.38,1.0,p.state==SLIDE)*1e5));
-      atomicMax(&account[BOOK+32u+rockIndex(touch)],(film<<16u)|y);
+      atomicMax(&account[BOOK+32u+wvAt(touch)],(film<<16u)|y);
     }
   } else if (riding) {
     // Past the rim an isolated rivulet must be drawable without a quad.
@@ -316,7 +316,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let film = atomicExchange(&account[BOOK+32u+k],0);
   if (film>0) {
     let y = wu.at.x+f32((film&65535)-32768)*0.001;
-    wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,rockKey(wu.org.xy+((vec2i(g.xy)-wu.org.xy)&vec2i(WN-1))));
+    wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,wvKey(flowCellOf(g)));
   }
   let at = 7u*k;
   let ul = atomicExchange(&account[at],0);

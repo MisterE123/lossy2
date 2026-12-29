@@ -225,7 +225,7 @@ impl Deck {
         s.wash(x,(top+31.0)*u,x+1120.0*u,(top+32.5)*u,WARM,|t|0.45*(1.0-t));
         if self.page==Keys {
             for (k,(a,b)) in KEYS.iter().enumerate() {
-                let y=(174.0+594.0*k as f32/KEYS.len() as f32)*u;
+                let y=(180.0+29.0*k as f32)*u;
                 s.text(f,a,x,y,22.0*u,INK,1.0); s.text(i,b,x+295.0*u,y,22.0*u,DIM,1.0);
             }
         }
