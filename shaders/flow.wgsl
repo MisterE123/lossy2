@@ -251,15 +251,15 @@ fn pageActivity(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_i
   let m=wsa[k+SILT];
   let drift=wsa[k+DRIFT];
   let pressureState=wsa[k+PRESS];
+  let slope=wetFall(waters[pageWord(i32(slot),0u).z])>0.0;
   let mobile=b.w>0.5 && (m.z>FILM || any(abs(a.yz)>vec2f(0.00001)));
-  if (mobile && (any(abs(a.xyz)>vec3f(0.0000001,0.00001,0.00001)) ||
+  if (mobile && (slope || any(abs(a.xyz)>vec3f(0.0000001,0.00001,0.00001)) ||
       any(drift.xy!=vec2f(0)) || waterStillChanging(a,m,pressureState,k))) {
     atomicOr(&movingWater,1u);
   }
   workgroupBarrier();
   if (lane==0u) {
-    let slope=wetFall(waters[pageWord(i32(slot),0u).z])>0.0;
-    wsb[PAGE_ACTIVE+slot]=vec4f(select(f32(atomicLoad(&movingWater)),1.0,slope));
+    wsb[PAGE_ACTIVE+slot]=vec4f(f32(atomicLoad(&movingWater)));
   }
 }
 fn waterStillChanging(a: vec4f,m:vec4f,state:vec4f,k:u32) -> bool {
@@ -270,7 +270,7 @@ fn pageMoving(slot:i32) -> bool {
   return slot>=0 && wsb[PAGE_ACTIVE+u32(slot)].x>0.0;
 }
 fn waterAsleep() -> bool {
-  if (wu.org.w!=2 || wu.eye.w>0.5 || wu.bvel.w>0.5 || wu.rain.x>1.0 || wu.splash.w>0.0) {return false;}
+  if (wu.org.w!=2 || wu.bvel.w>0.5 || wu.rain.x>1.0 || wu.splash.w>0.0) {return false;}
   if (pageMoving(waterSlot)) {return false;}
   for (var i=0;i<4;i++) {
     if (pageMoving(waterPrev[i]) || pageMoving(waterNext[i])) {return false;}

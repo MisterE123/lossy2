@@ -416,8 +416,7 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
   // Integrate contact with the four physical columns. Adjacent sheets
   // contribute together, including where the pool runs out over its lip.
   var wet = 0.0;
-  var strongest = 0.0;
-  var course = -1;
+  var open = 0.0;
   var current = vec2f(0);
   var air = vec2f(0.0);
   var depth = 0.0;
@@ -427,22 +426,47 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
     let w = waters[i];
     if ((w.mask.w & 65535u) == 0u || s.p.y > w.hi.y + 1.95 || s.p.y < w.lo.y - 0.45) { continue; }
     let film=runFilm(w,bank,s.p.y);
+    open+=film.support;
     if (film.wet<=0.0) {continue;}
     let mass=film.wet;
-    if (mass>strongest) {strongest=mass; course=i32(i);}
     wet+=mass;
     depth+=film.thickness;
     current+=film.drift*mass;
     air+=film.air;
   }
-  if (wet < 0.001) { return s; }
-  let time = vw.misc.w;
-  // The course supplying this contact owns its waves. The mapped
-  // thickness is the incoming film where a column thins to nothing.
-  let film = waveOn(bank,s.p.y,course);
-  let present=smoothstep(0.001,max(0.006,depth),film.deep);
-  let local = select(0.0,present*waveWeight(bank)*(1.0-smoothstep(0.08,0.26,abs(film.rest-s.p.y))),film.ok);
-  let flow = mix(current/wet,film.v,0.40*local);
+  if (wet+open < 0.001) { return s; }
+  // A sheet thinner than the rock detail can miss the sight line.
+  // Interpolate its contact at the stone, choosing the wet column
+  // separately at each corner where two courses share the bed.
+  let pos=bank/WD-0.5;
+  let cell=vec2i(floor(pos));
+  var film: Wave;
+  var weight=0.0;
+  for (var j=0;j<4;j++) {
+    let tap=cell+vec2i(j&1,j>>1);
+    waterQuery(tap,s.p.y,ON_BED);
+    let b=wvBed(tap);
+    if (b.w<0.9) {continue;}
+    let at=wvAt(tap);
+    let h=wsa[at+SILT].z;
+    if (h<=FILM || wsa[at+DRIFT].z>0.5) {continue;}
+    let f=1.0-abs(pos-vec2f(tap));
+    let fit=1.0-smoothstep(0.07,0.23,abs(b.x-s.p.y));
+    let portion=f.x*f.y*fit;
+    let a=wsa[at];
+    film.deep+=portion*h;
+    film.gas+=portion*airOf(a.w);
+    film.v+=portion*a.yz;
+    film.short+=portion*bands(wsa[at+MIX].zw);
+    weight+=portion;
+  }
+  let local=waveWeight(bank)*min(1.0,weight);
+  let contact=wet+open*local;
+  if (contact<0.001) {return s;}
+  let time=vw.misc.w;
+  let norm=1.0/max(weight,0.001);
+  film.v*=norm;
+  let flow=mix(current/max(wet,0.001),film.v,max(0.40*local,open*local/contact));
   let slope = sqrt(max(0.0,1.0-sat(s.g.y)*sat(s.g.y)));
   let stream = vec3f(flow.x,-slope*length(flow),flow.y);
   let gravity = vec3f(0,-1,0)+s.g*s.g.y;
@@ -451,12 +475,11 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
   let side = cross(s.g,down);
   let speed = max(length(flow),length(tangent));
   let fine = keepw(s.r,0.021);
-  let k = smoothstep(0.01,0.62,wet);
+  let k = smoothstep(0.01,0.62,contact);
   let go = max(speed,0.32);
   let normalDepth = max(0.22,sat(s.g.y));
-  let top=runSurface(s.p.y,depth,normalDepth);
-  let thick=min(0.14,normalDepth*mix(top-s.p.y,max(film.deep,0.0),local));
-  let gas=mix(air/wet,film.gas,local);
+  let thick=min(0.14,mix(depth,film.deep*norm*normalDepth,local));
+  let gas=mix(air/max(wet,0.001),film.gas*norm,local);
   let shortSlope=waterSlope(film,bank)-film.g;
   let full = k*smoothstep(0.001,0.032,thick);
   s.alb *= 1.0-full*(0.43+0.23*slope);
@@ -996,7 +1019,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     /* the nearest crossing says where the surface is, the rule (`above`) whose it is. Found one after the other, each compared with the last, it hung on the order of the plan */ var best = -1; for (var k = 0; k < nm; k++) { if (met[k].t <= wW + SAME && (best < 0 || above(met[k], met[max(best, 0)]))) { best = k; } } if (best >= 0) { iW = met[best].i; if (wW < wt) { wt = wW; wi = iW; } } }
   // What lies on the water, and from it where the bent sight line ends below. The fine detail is asked for once only (each call of closer() is a whole copy of the scene's surfaces to the driver).
   var n = vec3f(0.0, 1.0, 0.0); var optical: SplitRay; var rough = 0.05; var wash = vec3f(0.0); var cover = 0.0; var sig = 0.0; var crest = 0.0; var gas = vec2f(0.0); var froth = 1.0; var scum = vec3f(0.78); var wv: Wave; wv.ok = false; var c1 = c; var d1 = d;
-  if (wi >= 0) { let p = vw.eye.xyz + d * wt; let w = waters[wi]; if (w.flow <= 1.0 || w.mask.x > 0u) { wv = waveOn(p.xz,p.y,wi); wv.ok = wv.ok && abs(wv.rest + wv.e - select(p.y, w.level, w.flow > 1.0)) < select(0.15, 0.6, w.flow > 1.0); } /* what legs and drops do to the sea is laid over its own waves */ let sway = wv; if (w.flow > 1.0) { wv.ok = false; }
+  if (wi >= 0) { let p = vw.eye.xyz + d * wt; let w = waters[wi]; if (w.flow <= 1.0 || w.mask.x > 0u) { wv = waveOn(p.xz,p.y,select(wi,ON_FACE,wetFall(w)>0.0)); wv.ok = wv.ok && abs(wv.rest + wv.e - select(p.y, w.level, w.flow > 1.0)) < select(0.15, 0.6, w.flow > 1.0); } /* what legs and drops do to the sea is laid over its own waves */ let sway = wv; if (w.flow > 1.0) { wv.ok = false; }
       // Both rays use the same resolved and short-wave slopes.
       var dn=vec2f(0.0);
       if (wv.ok) {

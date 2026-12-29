@@ -65,6 +65,8 @@ fn pageHead(c: vec2i) -> i32 {
 // Light travels down to the first exposed surface below its source.
 // A second storey above the lamp cannot receive this ray.
 const BELOW_LIGHT = -2;
+const ON_BED = -3;
+const ON_FACE = -4;
 fn waterPage(c: vec2i, y: f32, sheet: i32) -> i32 {
   var best = -1;
   var distanceToWater = 1e9;
@@ -80,7 +82,16 @@ fn waterPage(c: vec2i, y: f32, sheet: i32) -> i32 {
         // The dry continuation of an upper course must not steal
         // light or a landing from the exposed water underneath.
         let dry=select(0.0,16.0,b.w<0.9 || b.x>=b.y);
-        let gap = dry+max(0.0,max(b.x-y,y-b.y))+0.002*abs(b.y-y);
+        var gap = dry+max(0.0,max(b.x-y,y-b.y))+0.002*abs(b.y-y);
+        if (sheet==ON_FACE || sheet==ON_BED) {
+          // Within one cell of the same interface, use the incoming
+          // discharge. A dry continuation has no claim on the contact.
+          let a=wsa[at];
+          let off=abs(select(b.y+a.x,b.x,sheet==ON_BED)-y);
+          let h=wsa[at+SILT].z;
+          let flux=min(h,0.12)*length(a.yz);
+          gap=off-0.08*min(1.0,flux*12.0)+select(0.,16.,h<=FILM || wsa[at+DRIFT].z>0.5 || b.w<0.9);
+        }
         if (gap<distanceToWater) {best=slot; distanceToWater=gap;}
       }
     }

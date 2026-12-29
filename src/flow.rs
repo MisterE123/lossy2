@@ -158,7 +158,8 @@ impl Flow {
             }
             // Refresh before a front can cross the one-page awake halo.
             for k in 0..now {
-                if self.falling() && (start.wrapping_add(k+1)&1)==0 {
+                let landed = self.falling() && (start.wrapping_add(k+1)&1)==0;
+                if landed {
                     drop(c);
                     let at=20+2*self.flights;
                     let stamp=clock.filter(|_|at<80).map(|q|wgpu::ComputePassTimestampWrites{query_set:q,beginning_of_pass_write_index:Some(at),end_of_pass_write_index:Some(at+1)});
@@ -172,7 +173,8 @@ impl Flow {
                     c.set_bind_group(0,field,&[]);
                 }
                 c.set_bind_group(1, &bg, &[(k + 1) * SLOT as u32]);
-                if k%4==0 && n>0 && !self.falling() {
+                // A receipt changes local columns before the pressure step.
+                if n > 0 && (landed || k == 0 || (!self.falling() && k % 4 == 0)) {
                     c.set_pipeline(&self.p[6]);
                     c.dispatch_workgroups(n,1,1);
                 }
