@@ -62,6 +62,10 @@ impl Mechanisms {
     }
     fn angle(&self,h:Hinge)->f32{self.states.get(&h.key).copied().unwrap_or_default().angle}
     pub fn draw(&self,h:Hinge)->Alive{h.draw(self.angle(h))}
+    // The handle changes the goal before the first tick moves the leaf.
+    pub fn shut(&self,h:Hinge)->bool{
+        self.states.get(&h.key).is_some_and(|m|m.goal==0. && m.angle==0. && m.speed==0.)
+    }
     pub fn tick(&mut self,plan:&Plan,feet:Vec3,high:f32,dt:f32){
         self.near.clear();
         self.remainder+=dt.min(0.1);
