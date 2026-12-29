@@ -1,4 +1,8 @@
 """Run with python tools/wall.py suite FOLDER [lossy2.exe].
+Use "ledge FOLDER [lossy2.exe]" in separate folders for the two builds.
+Use "section PREFIX [PRIM]" then the wall command at the ledge to sample
+the field or one primitive at 2 mm intervals. Read PREFIX.hits as float32
+with shape (5,1500,8), from 8.5 m along the rays in section() order.
 For an individual patch, prepare rays with PREFIX yaw pitch x y w h step,
 run lossy2 wall --scene caves --seed SEED --pos X,Y,Z --out PREFIX,
 then run this tool with PREFIX alone to audit. Requires numpy.
@@ -130,6 +134,54 @@ def audit(out):
                 print(rays[j,3:5],h[j],info[j])
     np.savetxt(out+'.csv',np.column_stack((rays[:,3:6],h,info,found)),fmt='%.8g',delimiter=',',header='x,y,view,wx,wy,wz,t,mat,prim,coats,residual,level,px,py,pz,cx,cy,cz,stage,d,soft,solid')
 
+def ledge(folder, exe):
+    """Repeat the ledge regression with one build in a fresh directory."""
+    import subprocess
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    cases = [
+        ('ledge', 7, '821.24,1.54,455.72', 1.186, .454),
+        ('hall', 7, '330.53,44.12,208.74', 2.79, -.35),
+        ('ice', 7, '98.19,10.07,-142.28', 1.4, .13),
+        ('gypsum', 3, '-168.0,21.4,313.9', -3.01, 0),
+        ('drip', 7, '40.6,42.1,175.6', 2.15, 0),
+        ('ice3', 3, '1213.9,18.3,-310.6', -2.01, 0),
+    ]
+    for name, seed, eye, yaw, pitch in cases:
+        out = str(folder / name)
+        if name == 'ledge':
+            rays = prepare(yaw, pitch, 760, 500, 210, 116, 2)
+        elif name == 'ice':
+            batch = []
+            for i in (9, 10):
+                r = prepare(yaw+i*np.pi/6, pitch, 720, 390, 160, 120, 4)
+                r[:,5] = i
+                batch.append(r)
+            rays = np.concatenate(batch)
+        else:
+            rays = prepare(yaw, pitch, 600, 300, 400, 300, 6)
+        rays.tofile(out+'.rays')
+        subprocess.run([exe, 'wall', '--scene', 'caves', '--seed', str(seed),
+                        '--pos', eye, '--out', out], check=True)
+        audit(out)
+
+def section(out, prim=None):
+    # Evaluate both sides of each bracket independently of the voxel lists.
+    # Mode 9 returns the full distance, winning primitive and its own distance.
+    # Mode 10 follows a specified primitive through changes of winner.
+    eye = np.array([821.24, 1.54, 455.72], dtype='f')
+    t = np.arange(8500, 11500, 2, dtype='f') / 1000
+    batch = []
+    for x, y in [(862,570), (900,560), (820,590), (862,530), (800,574)]:
+        ray = prepare(1.186, .454, x, y, 1, 1, 1)[0,:3]
+        samples = np.zeros((len(t), 8), dtype='f')
+        samples[:,:3] = eye + ray*t[:,None]
+        samples[:,7] = 9 if prim is None else 10
+        if prim is not None:
+            samples[:,4] = int(prim)
+        batch.append(samples)
+    np.concatenate(batch).tofile(out+'.rays')
+
 def suite(folder, exe):
     import subprocess
     folder=Path(folder)
@@ -162,6 +214,9 @@ if __name__=='__main__':
     out=sys.argv[1]
     if out=='suite':
         suite(sys.argv[2],sys.argv[3] if len(sys.argv)>3 else 'target/release/lossy2.exe')
+    elif out=='ledge':
+        ledge(sys.argv[2], sys.argv[3] if len(sys.argv)>3 else 'target/release/lossy2.exe')
+    elif out=='section': section(*sys.argv[2:])
     elif out=='centers': centers(sys.argv[2])
     elif out=='read-centers': read_centers(sys.argv[2])
     elif out=='compare': compare(*sys.argv[2:])

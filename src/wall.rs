@@ -81,6 +81,7 @@ impl Engine {
         for (l,x,y,z) in keys {
             let k = Key(l,x,y,z);
             let b = self.bounds(k);
+            println!("{k:?} CPU empty {} spacing {}", self.nothing(&b), self.size(l)/256.0);
             if let Some([find,seek])=&old {
                 let mut times=[vec![],vec![]];
                 let mut sums=[0u64;2];

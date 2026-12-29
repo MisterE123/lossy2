@@ -12,12 +12,14 @@ fn markCube(d: f32, stage: u32) -> u32 { return (bitcast<u32>(d) & ~7u) | stage;
   let mode = u32(bitcast<f32>(probe[at+7u]));
   if (mode != 0u) {
     let p = dir;
+    let spacing = bitcast<f32>(probe[at+6u]);
+    let step = select(0.006, spacing, spacing > 0.0);
     nn = -1;
     care_ = 1e9;
     if (mode == 2u || mode == 3u || mode == 6u) {
-      gather(p, 0.05 + REACH_ + 0.30 + 0.006 * 3.5);
+      gather(p, 0.05 + REACH_ + 0.30 + step * 3.5);
     }
-    if (mode == 2u || mode == 3u || mode == 5u) { care_ = 0.006 * 2.6; }
+    if (mode == 2u || mode == 3u || mode == 5u) { care_ = step * 2.6; }
     let h = map(p);
     var a = array<f32,8>(h.d, liftT_, covR_, 0.0, f32(covW_), f32(covO_), covB_, covF_[0]);
     if (mode == 3u || mode == 4u) {
@@ -30,6 +32,13 @@ fn markCube(d: f32, stage: u32) -> u32 { return (bitcast<u32>(d) & ~7u) | stage;
     if (mode == 8u) {
       a = array<f32,8>(sdPrim(prims[win],p),sdPrim(prims[max(0,covO_)],p),sdPrim(prims[max(0,covW_)],p),0.0,prims[max(0,covO_)].blend,prims[max(0,covW_)].blend,prims[max(0,covO_)].par.y,prims[max(0,covW_)].par.y);
     }
+    if (mode == 9u) {
+      a = array<f32,8>(h.d, f32(win), f32(h.mat), 0.0, f32(prims[win].kind), f32(prims[win].op), f32(prims[win].layer), sdPrim(prims[win],p));
+    }
+    if (mode == 10u) {
+      let k = u32(bitcast<f32>(probe[at+4u]));
+      a = array<f32,8>(sdPrim(prims[k],p),prims[k].blend,prims[k].round,0.0, max(max(prims[k].lo.x-p.x,p.x-prims[k].hi.x),max(max(prims[k].lo.y-p.y,p.y-prims[k].hi.y),max(prims[k].lo.z-p.z,p.z-prims[k].hi.z))),f32(prims[k].kind),f32(prims[k].mat),f32(cellList(p).y));
+    }
     for (var j=0u;j<8u;j++) { probe[at+j]=bitcast<u32>(a[j]); }
     return;
   }
@@ -41,7 +50,7 @@ fn markCube(d: f32, stage: u32) -> u32 { return (bitcast<u32>(d) & ~7u) | stage;
   var id = 0u;
   var residual = 0.0;
   nn = -1;
-  for (var i = 0; i < 100; i++) {
+  for (var i = 0; i < 240; i++) {
     let p = ch.lo + dir*t;
     let h = map(p);
     mat = h.mat;
@@ -54,7 +63,7 @@ fn markCube(d: f32, stage: u32) -> u32 { return (bitcast<u32>(d) & ~7u) | stage;
       t = (lo+hi)*0.5;
     } else {
       t += clamp(h.d*0.75,0.001,0.6);
-      if (t > 8.0) { break; }
+      if (t > 20.0) { break; }
     }
   }
   let p = ch.lo + dir*t;

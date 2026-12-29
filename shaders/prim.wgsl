@@ -33,11 +33,22 @@ fn pileH(p: Prim, l: vec2f) -> f32 {
 fn pileSilt(p: Prim, l: vec2f, H: f32, V: f32) -> vec2f { let hi = p.size.y - p.par.x; let rel = clamp(H / hi, 0.0, 1.0); let t = p.pos.x * 0.37 + p.pos.z * 0.23; let lee = dot(l / p.size.xz, vec2f(cos(t), sin(t))); let u = clamp((1.35 * p.round - 0.15 - 0.75 * rel * rel + 0.30 * lee - 0.52 * V) / 0.55, 0.0, 1.0); return vec2f(u * u * (3.0 - 2.0 * u), min(0.24 * bitcast<f32>(p.seed), 0.40 * hi)); }
 fn pileFlat(p: Prim) -> f32 { let e = 2.6 * (p.size.y - p.par.x) / min(p.size.x, p.size.z); return 1.0 / sqrt(1.0 + e * e); }
 // what lies between the blocks: rubble, -par.z how lumpy
-fn heapD(p: Prim, w: vec3f, l: vec3f) -> f32 { let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let far = max(y - 1.2 * (s.y - p.par.x) - 1.4 * k, (length(l.xz / s.xz) - 1.6) * min(s.x, s.z)) * 0.7 - 0.32 * p.round * (s.y - p.par.x); if (far > 0.8) { return far; } let V = lump(w); var H = pileH(p, l.xz); if (p.round <= 0.0) { return max((y - H) * pileFlat(p) + k * V, -l.y - min(s.y - p.par.x, 0.6)); }
+// The old far > 0.8 cutoff is part of the shape. Below the crest the
+// height field can still be solid there. Intersect with the signed
+// distance bound of that same envelope (Prim::heap_limits, sdf::heap_edge).
+fn heapD(p: Prim, w: vec3f, l: vec3f) -> f32 {
+  let s = p.size; let k = -p.par.z; let y = l.y - p.par.x;
+  let high = s.y - p.par.x;
+  let pad = (0.8 + 0.32 * p.round * high) / 0.7;
+  let radial = (length(l.xz / s.xz) - 1.6) * min(s.x, s.z);
+  let edge = max(y - 1.2 * high - 1.4 * k, radial) - pad;
+  if (edge > 0.8) { return edge; }
+  let base = max(edge, -l.y - min(high, 0.6));
+  let V = lump(w); var H = pileH(p, l.xz); if (p.round <= 0.0) { return max((y - H) * pileFlat(p) + k * V, base); }
   /* the sediment: it fills, slumps along a scar near the top, and water that ran off it cut small gullies */ let hi = s.y - p.par.x; let m = pileSilt(p, l.xz, H, V); let rel = clamp(H / hi, 0.0, 1.0); let q = l.xz / min(s.x, s.z); let g = 1.0 - abs(sin(4.0 * q.x + 1.7 * V + p.pos.z) + sin(4.6 * q.y - 1.3 * V + p.pos.x)) * 0.9; let scar = 1.0 - smoothstep(0.0, 0.10, rel - 0.60 - 0.16 * V);
   H += m.x * (m.y - 0.07 * hi * scar * smoothstep(0.10, 0.60, rel) - 0.30 * m.y * max(g, 0.0) * max(g, 0.0));
   /* and at the foot it runs out into the floor */ let lvl = -0.05 - 0.6 * max(length(l.xz / s.xz) - 1.0, 0.0) * min(s.x, s.z); let b = 0.32 * p.round * hi; let e = max(b - abs(H - lvl), 0.0); H = max(H, lvl) + e * e * 0.25 / max(b, 0.01);
-  return max((y - H) * pileFlat(p) + k * V * (1.0 - 0.80 * m.x), -l.y - min(s.y - p.par.x, 0.6)); }
+  return max((y - H) * pileFlat(p) + k * V * (1.0 - 0.80 * m.x), base); }
 fn hash3(a: u32, b: u32) -> vec3f { return vec3f(pcg3(vec3u(a, b, 77u)) >> vec3u(8u)) / 16777216.0; }
 // A block that broke out of a bed, by hand of nobody: par.z = size of its larger chips in metres. Mirrored in src/sdf.rs, number for number.
 // top and bottom are bedding planes, a little wavy; the sides are joints that broke back bed by bed, each by its own measure; along the edges flakes are gone, here none, there many; corners are lost; some blocks are cracked through
