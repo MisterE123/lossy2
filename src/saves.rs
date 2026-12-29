@@ -8,15 +8,19 @@ use glam::*;
 #[derive(Clone, Debug, PartialEq)] pub struct Point { /// set by the game itself
     pub mode: crate::mode::Mode, pub word: String, pub auto: bool, pub id: String, pub seed: u32, pub stand: Stand, pub torch: bool, /// seconds since 1970
     pub when: u64, /// worth trying when the air has run out. One set by hand may well hang in a shaft or lie under water: it stays in the list, but nobody is woken there. Old files do not say: then it is tried
-    pub safe: bool }
+    pub safe: bool, /// what he calls this spot (F6): then it is a named place and lies in a file of its own. `gone`: he has forgotten it again; the line stays, for nothing is ever taken out of these files
+    pub name: String, pub gone: bool }
 /// how many of its own the game keeps. Those set by hand are his: they all stay
 const AUTO: usize = 6;
 /// a number that is another one if anything in the line is (FNV)
 pub(crate) fn sum(l: &str) -> u32 { l.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) }
+fn hex(t: &str) -> String { t.bytes().map(|b| format!("{b:02x}")).collect() }
+fn unhex(w: &str) -> Option<String> { if !w.is_ascii() || w.len() % 2 != 0 { return None; } String::from_utf8((0..w.len()).step_by(2).map(|i| u8::from_str_radix(&w[i..i + 2], 16).ok()).collect::<Option<Vec<_>>>()?).ok() }
 impl Point {
     fn words(&self) -> String { let s = &self.stand; let q = s.turn; format!("1 {} {} {} {:.3} {:.3} {:.3} {:.4} {:.4} {} {}{} turn={:.6},{:.6},{:.6},{:.6} safe={}", if self.auto { "auto" } else { "own" }, self.id, self.seed, s.feet.x, s.feet.y, s.feet.z, s.yaw, s.pitch, self.torch as u8, self.when, s.high.map_or(String::new(), |h| format!(" high={h:.3}")), q.x, q.y, q.z, q.w, self.safe as u8)
         + if self.mode.free() { " creative=1" } else { "" }
-        + &if self.word.is_empty() { String::new() } else { format!(" word={}", self.word.bytes().map(|b| format!("{b:02x}")).collect::<String>()) } }
+        + &if self.word.is_empty() { String::new() } else { format!(" word={}", self.word.bytes().map(|b| format!("{b:02x}")).collect::<String>()) }
+        + &if self.name.is_empty() { String::new() } else { format!(" name={}", hex(&self.name)) } + if self.gone { " gone=1" } else { "" } }
     fn line(&self) -> String { let w = self.words(); format!("{w} sum={:08x}", sum(&w)) }
     /// the first eleven words are what there was at first; what came later, or will, stands behind them as name=value, and a version that does not know a name passes over it. `sum` speaks for all that stands before it: a line in which a digit has gone wrong is no checkpoint. Old lines have none
     fn read(l: &str) -> Option<Point> { let l = l.trim(); if let Some((w, s)) = l.split_once(" sum=") { if s.split_whitespace().next() != Some(&format!("{:08x}", sum(w))) { return None; } }
@@ -27,8 +31,9 @@ impl Point {
             let bytes = (0..w.len()).step_by(2).map(|i| u8::from_str_radix(&w[i..i+2],16).ok()).collect::<Option<Vec<_>>>()?;
             String::from_utf8(bytes).ok()
         }).unwrap_or_default();
+        let name = more("name").and_then(unhex).unwrap_or_default(); let gone = more("gone") == Some("1");
         let mode = if more("creative")==Some("1") { crate::mode::Mode::Creative } else { Default::default() };
-        Some(Point { mode, word, auto: v[1] == "auto", id: v[2].into(), seed: v[3].parse().ok()?, stand, torch: v[9] == "1", when: v[10].parse().ok()?, safe: more("safe") != Some("0") }) }
+        Some(Point { mode, word, auto: v[1] == "auto", id: v[2].into(), seed: v[3].parse().ok()?, stand, torch: v[9] == "1", when: v[10].parse().ok()?, safe: more("safe") != Some("0"), name, gone }) }
     /// The same one, though it has been written down and read again, which rounds it? Then it says the same, word for word: two that were set in one second, with the torch on and off, are two. Only the first versions left out all that comes after the eleventh word
     fn same(&self, o: &Point) -> bool { if self.when != o.when || self.seed != o.seed || self.auto != o.auto || self.id != o.id { return false; } let (a, b) = (self.words(), o.words()); let first = |w: &str| w.split(' ').take(11).map(String::from).collect::<Vec<_>>(); a == b || (self.stand.high.is_none() || o.stand.high.is_none()) && first(&a) == first(&b) }
     pub fn ago(&self, now: u64) -> String { let s = now.saturating_sub(self.when); if s < 90 { "just now".into() } else if s < 5400 { format!("{} min ago", (s + 30) / 60) } else if s < 129600 { format!("{} h ago", (s + 1800) / 3600) } else { format!("{} days ago", (s + 43200) / 86400) } }
@@ -113,6 +118,10 @@ struct Keeper { to: mpsc::Sender<Point>, back: mpsc::Receiver<Note>, owed: Owed 
     keeper: Option<Keeper> }
 impl Saves {
     pub fn open() -> Saves { std::env::current_exe().map_or(Saves::default(), |p| Saves::at(p.with_file_name("Lossy 2 checkpoints.txt"))) }
+    /// the places he has named himself: kept with the same care, in a file of their own
+    pub fn named() -> Saves { std::env::current_exe().map_or(Saves::default(), |p| Saves::at(p.with_file_name("Lossy 2 places.txt"))) }
+    /// Those that stand, by name. The same name once more in the same world is the same place, moved. Those of this world come first
+    pub fn places(&self, id: &str, seed: u32) -> Vec<Point> { let mut had = std::collections::HashSet::new(); let mut v = self.all(); v.sort_by_key(|p| std::cmp::Reverse(p.when)); v.retain(|p| !p.name.is_empty() && had.insert((p.name.to_lowercase(), p.id.clone(), p.seed)) && !p.gone); v.sort_by_key(|p| (p.id != id || p.seed != seed, p.name.to_lowercase())); v }
     fn at(f: PathBuf) -> Saves { let (to, rx) = mpsc::channel(); let (tx, back) = mpsc::channel(); let owed = Owed::default(); let o = owed.clone(); std::thread::spawn(move || keep(f, rx, tx, o)); Saves { keeper: Some(Keeper { to, back, owed }), ..Default::default() } }
     pub fn add(&mut self, p: Point) { place(&mut self.v, p.clone()); if let Some(k) = &self.keeper { self.n += 1; self.sent.push_back((self.n, p.clone())); k.owed.more(); if k.to.send(p).is_err() { k.owed.less(1); } } }
     /// has anything happened since this was asked last?
@@ -139,7 +148,7 @@ impl Due {
     pub fn calm(&mut self) { self.safe = 0.0; }
 }
 #[cfg(test)] mod tests { use super::*; use std::time::Instant;
-    fn at(x: f32, auto: bool, when: u64) -> Point { Point { mode:Default::default(), word:String::new(), auto, id: "caves".into(), seed: 7, stand: Stand { feet: vec3(x, -2.5, 3.25), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: Some(0.75) }, torch: true, when, safe: true } }
+    fn at(x: f32, auto: bool, when: u64) -> Point { Point { mode:Default::default(), word:String::new(), auto, id: "caves".into(), seed: 7, stand: Stand { feet: vec3(x, -2.5, 3.25), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: Some(0.75) }, torch: true, when, safe: true, name: String::new(), gone: false } }
     /// a folder of its own under the computer's temporary ones: never beside the game
     fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("lossy2-saves-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
     fn open(f: &Path) -> Saves { let mut s = Saves::at(f.into()); assert_eq!(told(&mut s), Word::Read(0)); s }
@@ -166,6 +175,10 @@ impl Due {
     }
     #[test] fn ways_back() { let mut s = Saves::default(); s.add(at(1.0, false, 1)); s.add(at(20.0, true, 2)); s.add(Point { safe: false, ..at(30.0, false, 3) }); s.add(Point { seed: 8, ..at(40.0, false, 4) }); let x = |v: Vec<Goal>| v.iter().map(|g| g.stand.map(|s| s.feet.x)).collect::<Vec<_>>(); assert_eq!(x(s.ways("caves", 7, None)), [None, Some(1.0), Some(20.0)]); assert_eq!(x(s.ways("caves", 7, Some(&at(20.0, true, 2)))), [None, Some(1.0)]); assert_eq!(x(s.ways("lot", 7, None)), [None]); }
     #[test] fn sets_them_in_time() { let mut s = Due::default(); let dt = 1.0 / 60.0; let mut n = vec![]; for i in 0..60 * 300 { let p = vec3(i as f32 * dt * 1.4, 0.0, 0.0); if s.step(p, i % 1800 > 300, dt) { s.set(p); n.push(i as f32 * dt); } } assert!(n.len() == 5 && n[0] < 9.0, "{n:?}"); let mut s = Due::default(); for _ in 0..6000 { assert!(!s.step(Vec3::ZERO, false, dt)); } }
+    /// Named places: written and read again they are the same; the same name in the same world is the same place, moved; one that was forgotten is gone, also after a new start, and may be named again; those of this world stand first
+    #[test] fn named_places() { let d = folder("places"); let f = d.join("places.txt"); let p = |n: &str, x: f32, seed: u32, when: u64| Point { name: n.into(), seed, ..at(x, false, when) }; let odd = "Die grosse Halle, 2. Stock = sum=ab \u{fc}\u{4e2d}"; let q = p(odd, 1.0, 7, 5); assert_eq!(Point::read(&q.line()), Some(q.clone()));
+        let names = |s: &Saves| s.places("caves", 7).iter().map(|p| (p.name.clone(), p.stand.feet.x)).collect::<Vec<_>>(); let mut s = open(&f); s.add(p("Beach", 9.0, 8, 1)); s.add(p("waterfall", 1.0, 7, 2)); s.add(p("Arch", 2.0, 7, 3)); s.add(p("Waterfall", 3.0, 7, 4)); let want = vec![("Arch".to_string(), 2.0), ("Waterfall".to_string(), 3.0), ("Beach".to_string(), 9.0)]; assert_eq!(names(&s), want); assert!(s.owed().wait()); drop(s);
+        let mut s = open(&f); assert_eq!(names(&s), want); s.add(Point { gone: true, when: 9, ..p("Arch", 2.0, 7, 3) }); assert_eq!(names(&s), want[1..]); assert!(s.owed().wait()); drop(s); let mut s = open(&f); assert_eq!(names(&s), want[1..]); s.add(p("Arch", 5.0, 7, 12)); assert_eq!(names(&s)[0], ("Arch".to_string(), 5.0)); drop(s); let _ = std::fs::remove_dir_all(d); }
     #[test] fn reaches_the_disk() { let d = folder("disk"); let f = d.join("points.txt"); let mut s = open(&f); for i in 0..30 { s.add(at(i as f32, false, i)); } s.owed().wait(); let mut n = 0; while let Some(w) = s.heard() { assert_eq!(w, SET); n += 1; } assert!(n > 0 && s.sent.is_empty() && !s.waits()); let v = s.v.clone(); drop(s); assert_eq!(open(&f).v, v); assert!((0..3).all(|i| !spare(&f, i).exists()));
         /* older versions find what they look for: the number of lines at the end, and eleven words in each */ let t = std::fs::read_to_string(&f).unwrap(); assert!(whole(&t) && t.ends_with("# 30 in all\n")); let _ = std::fs::remove_dir_all(d); }
     /// the file cannot be read or replaced, for hours: each checkpoint is on the disk all the same, in the spare files by turns, and never in one only while that is written anew
