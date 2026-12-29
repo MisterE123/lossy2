@@ -23,7 +23,7 @@ impl Caving {
     pub fn done(self,seconds:f32,pressed:bool)->bool { pressed && (self==Self::Manual || seconds>=1.0) }
 }
 #[cfg(windows)]
-fn clipboard(write: Option<&str>) -> Option<String> {
+pub(crate) fn clipboard(write: Option<&str>) -> Option<String> {
     use std::ffi::c_void;
     type Handle = *mut c_void;
     #[link(name="user32")] extern "system" {
@@ -60,7 +60,7 @@ fn clipboard(write: Option<&str>) -> Option<String> {
         CloseClipboard(); result
     }
 }
-#[cfg(not(windows))] fn clipboard(_: Option<&str>) -> Option<String> { None }
+#[cfg(not(windows))] pub(crate) fn clipboard(_: Option<&str>) -> Option<String> { None }
 #[derive(Clone,Copy,PartialEq,Debug)]
 pub enum Screen { Title, Pause, New, Places, Worlds, Picture, Keys }
 use Screen::*;
@@ -100,7 +100,7 @@ impl Deck {
                     row(Do(Pick::Close),"Go on","");
                     let w=if self.word.is_empty() { String::new() } else { format!(" ({})",self.word) };
                     row(Copy,&format!("This world: seed {}{w}",self.seed),"Copy   ·   Ctrl+C");
-                    row(Do(Pick::Checkpoints),"Checkpoints","F9"); row(Do(Pick::Spots),"Spots in this place","T");
+                    row(Do(Pick::Checkpoints),"Checkpoints","F9"); row(Do(Pick::Places),"Named places","F7"); row(Do(Pick::Spots),"Spots in this place","T");
                     row(Open(Places),"Change place","Keep this seed");
                 }
                 row(Open(New),"New world","");
@@ -293,7 +293,7 @@ impl Deck {
         press(&mut d,ArrowDown); press(&mut d,Enter); assert_eq!(d.page,Keys); press(&mut d,Escape);
         press(&mut d,ArrowDown); assert!(press(&mut d,Enter)==Pick::Credits);
         d.root(Screen::Pause);
-        for p in [Pick::Checkpoints,Pick::Spots] {
+        for p in [Pick::Checkpoints,Pick::Places,Pick::Spots] {
             if d.at==0 { press(&mut d,ArrowDown); }
             press(&mut d,ArrowDown); assert!(press(&mut d,Enter)==p);
         }

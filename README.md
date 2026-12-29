@@ -115,6 +115,7 @@ Every push is built and tested by GitHub. `tools/card_tests.txt` names the tests
 | F | torch |
 | V | survival (on your own feet) or creative (fly where you look, through rock too; Space up, C down) |
 | F5, F9 | set a checkpoint; the list of all of them (also in the Esc menu) |
+| F6, F7 | name the spot where you stand; the list of your named places. Only creative mode can go to one |
 | Page Up, Page Down, 1 to 9, 0 | go to another place |
 | M, minus, equals | sound off, softer, louder |
 | Esc or Tab | list of places |
