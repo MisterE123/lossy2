@@ -422,9 +422,9 @@ fn return_through_a_leaf() {
     for &door in &plan.things {
         let mut moving=crate::moving::Mechanisms::default();
         let f=Frame{p:door.pivot,q:Quat::from_rotation_y(door.yaw)};
-        let mid=f.at(door.width*0.5,0.,0.);
-        let inside=f.at(door.width*0.52,1.53,0.93);
-        let outside=f.at(door.width*0.52,1.53,-0.87);
+        let mid=f.at(door.side()*door.width*0.5,0.,0.);
+        let inside=f.at(door.side()*door.width*0.52,1.53,0.93);
+        let outside=f.at(door.side()*door.width*0.52,1.53,-0.87);
         if moving.use_handle(&plan,inside,f.q*Vec3::NEG_X).is_none(){continue}
         let steps=|m:&mut crate::moving::Mechanisms,p|for _ in 0..100 {m.tick(&plan,p,1.69,1./60.)};
         steps(&mut moving,mid);
