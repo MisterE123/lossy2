@@ -1,10 +1,10 @@
-mod figure; mod near; mod surface; mod kit; mod being;
+mod figure; mod near; mod kit; mod being;
 mod waves; mod art; mod books; mod air; mod seen;
 mod far;
 mod far_stream;
 mod far_trial;
 mod threshold; mod moving;
-mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
+mod casts; mod doors; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
     env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("lab"))).unwrap_or(false) { "lab" } else { "play" }.into());

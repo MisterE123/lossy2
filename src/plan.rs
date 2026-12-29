@@ -313,48 +313,6 @@ impl Plan {
         changed
     }
 }
-/// Closed circulation. Metres, seconds and cubic metres per second.
-/// The horizontal extent of the grille is a radius, the outlet a full width.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pump {
-    pub intake: Vec3, pub reach: f32,
-    pub mouth: Vec3, pub dir: Vec3, pub width: f32, pub flow: f32,
-}
-#[derive(Clone, Copy, Debug)]
-pub struct Circuit {
-    pub pump: Pump, pub from: usize, pub to: usize, pub exit: Vec3, pub end: Vec3,
-}
-impl Circuit {
-    pub fn near(&self, eye: Vec3) -> bool {
-        let a=self.pump.intake;
-        let b=self.pump.mouth;
-        eye.clamp(a.min(b),a.max(b)).distance(eye) < 10.25
-    }
-}
-impl Pump {
-    pub fn circuit(&self, plan: &Plan) -> Option<Circuit> {
-        if !(self.flow>0. && self.width>0. && self.reach>0.) {return None;}
-        let dir=self.dir.try_normalize()?;
-        let in_water=|q: Vec3| plan.waters.iter().enumerate().find_map(|(i,w)| {
-            let (top,bed,open)=w.over(&plan.marks,q.x,q.z)?;
-            (open && q.y<=top && q.y>=bed-0.02).then_some((i,top))
-        });
-        let (from,_)=in_water(self.intake)?;
-        // A rectangular free outlet at critical depth. The pump supplies
-        // the head. The flight, including all collisions, belongs to strands.
-        let exit=dir*(9.81*self.flow/self.width).cbrt();
-        for j in 0..=240 {
-            let t=j as f32/60.;
-            let mut end=self.mouth+exit*t-Vec3::Y*(4.905*t*t);
-            if let Some((to,surface))=in_water(end) {
-                end.y=surface;
-                return Some(Circuit{pump:*self,from,to,exit,end});
-            }
-        }
-        None
-    }
-}
-
 #[derive(Default, Clone)] pub struct Plan { pub things: Vec<crate::moving::Hinge>, pub waves: Option<std::sync::Arc<crate::waves::Chart>>, pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
     pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
@@ -373,7 +331,6 @@ impl Pump {
     /// the waters as they stand without a flood, once there has been one (surge)
     pub calm: Vec<Water>,
     pub sumps: Vec<Sump>,
-    pub pumps: Vec<Pump>, pub circuits: Vec<Circuit>,
     pub mist: Option<crate::mist::Mist>,
     /// Optional world-space rock map, appended after the water and mist in idx.
     pub geology: Vec<u32> }
@@ -418,7 +375,6 @@ impl Plan {
     }
     /// the waters of another plan, with their outlines
     pub fn pour(&mut self, o: &Plan) { if self.waves.is_none() { self.waves = o.waves.clone(); } let at = self.marks.len() as u32; self.marks.extend(&o.marks);
-        self.pumps.extend_from_slice(&o.pumps);
         self.sumps.extend(o.sumps.iter().cloned().map(|mut s| {
             for (mark, _, _) in &mut s.sheets { *mark += at; }
             s
@@ -446,7 +402,6 @@ impl Plan {
         self.prims.retain(|p| a.hits(p.lo, p.hi)); ordered(&mut self.prims);
         self.lights.retain(|l| l.kind == 3 || a.grow(l.reach).has(l.pos)); self.lights.sort_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); self.lights.dedup_by_key(|l| hash(&[l.pos.x.to_bits(), l.pos.y.to_bits(), l.pos.z.to_bits()])); /* a round one is a table for others too: open_seas has said whether it is needed (caverns_basin.rs) */ self.waters.retain(|w| w.round() || a.hits(w.lo, w.hi)); for v in [&mut self.alive, &mut self.tufts] { v.retain(|q| a.hits(q.pos - q.size, q.pos + q.size)); v.sort_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); v.dedup_by_key(|q| hash(&[q.pos.x.to_bits(), q.pos.y.to_bits(), q.pos.z.to_bits(), q.kind, q.seed])); } self.panes.retain(|q| { let e = q.x.abs() + q.y.abs(); a.hits(q.c - e, q.c + e) }); self.lights.sort_by_key(|l| (l.kind != 3) as u32);
         let k = |d: &Drip| hash(&[d.tip.x.to_bits(), d.tip.y.to_bits(), d.tip.z.to_bits()]); let b = a.grow(1.0); self.drips.retain(|d| b.has(d.tip) || b.has(d.land)); self.drips.sort_by_key(k); self.drips.dedup_by_key(|d| k(d)); let mut had = std::collections::HashSet::new(); self.bodies.retain(|b| had.insert(b.key));
-        self.pumps.retain(|p| a.hits(p.intake.min(p.mouth)-Vec3::splat(p.reach),p.intake.max(p.mouth)+Vec3::splat(p.width)));
         self.falls.retain(|f| { let (l, h) = f.bounds(); a.hits(l, h) }); self.falls.sort_by_key(|f| f.key()); self.falls.dedup_by_key(|f| f.key()); self.meet();
     }
     pub fn impacts(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
@@ -457,26 +412,9 @@ impl Plan {
             };
             f.hits.iter().map(move |h| (h.p, -depth(h.v)))
                 .chain(f.wet.then(|| (f.end, depth(f.speed))))
-        }).chain(self.circuits.iter().filter_map(|run| {
-            let h=run.pump.mouth.y-run.end.y;
-            let watts=500.*run.pump.flow*(run.exit.length_squared()+19.62*h);
-            (h>0.).then(|| (run.end,0.085*watts/(watts+32.)))
-        }))
+        })
     }
-    pub fn meet(&mut self) {
-        self.circuits=self.pumps.iter().filter_map(|p|p.circuit(self)).collect();
-        for run in &self.circuits {
-            for i in [run.from,run.to] {
-                let w=&mut self.waters[i];
-                if w.flow<=1. { w.flow=0.; }
-                if !w.celled() {continue;}
-                let n=(w.mask[1]*w.mask[2]) as usize;
-                let start=w.mask[0] as usize-1+n;
-                // Preserve the flood share in the top byte.
-                for v in &mut self.marks[start..start+n] {*v &= 0xff000000;}
-            }
-        }
-        let mut new = vec![]; for f in &self.falls { let (l, h) = f.bounds(); let near: Vec<&Water> = self.waters.iter().filter(|w| !w.gone() && w.lo.x <= h.x && w.hi.x >= l.x && w.lo.z <= h.z && w.hi.z >= l.z && w.lo.y <= h.y).collect(); new.extend(f.supply(&|p| near.iter().filter_map(|w| { let (l, b, open) = w.over(&self.marks, p.x, p.z)?; (open && p.y < l && p.y > b - 0.05).then_some(l) }).min_by(|a, b| a.total_cmp(b)))); } self.supplies = new; }
+    pub fn meet(&mut self) { let mut new = vec![]; for f in &self.falls { let (l, h) = f.bounds(); let near: Vec<&Water> = self.waters.iter().filter(|w| !w.gone() && w.lo.x <= h.x && w.hi.x >= l.x && w.lo.z <= h.z && w.hi.z >= l.z && w.lo.y <= h.y).collect(); new.extend(f.supply(&|p| near.iter().filter_map(|w| { let (l, b, open) = w.over(&self.marks, p.x, p.z)?; (open && p.y < l && p.y > b - 0.05).then_some(l) }).min_by(|a, b| a.total_cmp(b)))); } self.supplies = new; }
     /// The flood stands so high now (Water::surge), and all that falls ends at it. Always from the waters as they are without one: so it is the same however the flood came there
     pub fn surge(&mut self, rise: f32, cloud: f32) { if self.calm.len() != self.waters.len() { self.calm = self.waters.clone(); } for (w, c) in self.waters.iter_mut().zip(&self.calm) { *w = *c; w.surge(rise, cloud); } self.meet(); }
 }

@@ -80,7 +80,8 @@ impl Plan {
         (p-a-v*((p-a).dot(v)/v.length_squared().max(1e-8)).clamp(0.,1.)).length()-w
     }
     pub fn occupied(&self,p:DVec3)->bool {
-        self.bodies.iter().any(|b|{
+        // Kind 6 is banked sand: it is walked through.
+        self.bodies.iter().filter(|b|b.kind!=6).any(|b|{
             let q=(p-b.centre).as_vec3();
             let d=glam::Quat::from_rotation_y(-b.yaw)*q;
             d.x.abs()<b.half.x+0.24 && d.z.abs()<b.half.z+0.24 &&

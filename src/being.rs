@@ -6,7 +6,7 @@ use crate::{figure::*, flow::Limb, kit::Kit, near::{Block, Place}, play::{Body, 
 use glam::*;
 
 /// Survival is true movement (his decision 3; creative flies, there is no body in it): how fast one walks and runs on open ground (m/s). The place to help a little where play needs it; the game before had 3.0 and 4.6
-const PACE: [f32; 2] = [2.0, 4.5];
+const PACE: [f32; 2] = [1.66, 3.55];
 /// and how much stronger the strokes are than a real swimmer's in clothes and boots (1: true, 0.6 m/s at ease and 0.9 hard)
 const SWIM: f32 = 1.12;
 // Breath goes by itself (decision 2): figure/tight.rs, `breathe`. Stuck, only R sets one free (decision 4): nothing here counts the time
@@ -32,16 +32,16 @@ pub struct Around<'a> { pub doors: Option<&'a crate::moving::Mechanisms>, pub wi
     pub level: Option<f32>, pub stream: Vec3 }
 struct Wet { level: Option<f32>, flow: Vec3 } impl Water for Wet { fn level(&self, _: Vec3) -> Option<f32> { self.level } fn flow(&self, _: Vec3) -> Vec3 { self.flow } }
 
-pub struct Being { guide: Guide, sore: f32, tether: bool, pub fig: Figure, /// the simulation's origin in the body's own world; how that world is turned; where the body was left
+pub struct Being { sore: f32, tether: bool, pub fig: Figure, /// the simulation's origin in the body's own world; how that world is turned; where the body was left
     home: Vec3, q: Quat, put: Vec3, fresh: bool, /// the eye (own world), its speed, and the view's tilt
-    view: Vec3, eye: Vec3, /// where the true eye was at the last picture
+    eye: Vec3, /// where the true eye was at the last picture
     head: Vec3, drift: Vec3, roll: f32, calm: Vec3, /// how long deep in rock
     deep: f32, air: f32, landed: f32, /// the last answers to what the ground is, on a grid of 10 cm
     known: std::cell::RefCell<std::collections::HashMap<IVec3, Ground>>, turn: u32, /// what came down in this picture; his limbs in the water (place), and where they were a picture ago (own world)
     pub hits: Vec<(Vec3,Vec3,bool)>, pub trods: Vec<Trod>, pub limbs: Vec<Limb>, last: Option<[Vec3; 5]>, /// for whoever measures: ms of the processor, in how many pictures, and the most in one
     pub spent: (f32, u32, f32) }
 impl Being {
-    pub fn new(kit: &Kit) -> Being { Being { guide: Guide::default(), sore:0., tether:false, fig: Figure::new(DEFAULT, &kit.load(), Vec3::ZERO, 0.0, 1.62), home: Vec3::ZERO, q: Quat::IDENTITY, put: Vec3::splat(1e9), fresh: true, view: Vec3::ZERO, eye: Vec3::ZERO, head: Vec3::ZERO, drift: Vec3::ZERO, roll: 0.0, calm: Vec3::ZERO, deep: 0.0, air: 0.0, landed: 9.0, known: Default::default(), turn: 0, hits: vec![], trods: vec![], limbs: vec![], last: None, spent: (0.0, 0, 0.0) } }
+    pub fn new(kit: &Kit) -> Being { Being { sore:0., tether:false, fig: Figure::new(DEFAULT, &kit.load(), Vec3::ZERO, 0.0, 1.62), home: Vec3::ZERO, q: Quat::IDENTITY, put: Vec3::splat(1e9), fresh: true, eye: Vec3::ZERO, head: Vec3::ZERO, drift: Vec3::ZERO, roll: 0.0, calm: Vec3::ZERO, deep: 0.0, air: 0.0, landed: 9.0, known: Default::default(), turn: 0, hits: vec![], trods: vec![], limbs: vec![], last: None, spent: (0.0, 0, 0.0) } }
     /// The loose pack travels in world coordinates, even as the body shifts its origin.
     pub fn pack(&mut self, kit: &mut Kit, b: &Body, a: &Around, dt:f32) {
         use crate::kit::Pack::*;
@@ -68,7 +68,7 @@ impl Being {
     /// The middle of the trunk is deep in rock: nobody gets there by walking, so the rock has come to him
     pub fn swallowed(&self) -> bool { self.deep > 0.5 }
     /// where the eye is (the body's own world, as `Body::feet`)
-    pub fn eye(&self) -> Vec3 { self.view }
+    pub fn eye(&self) -> Vec3 { self.eye }
     /// the simulation's origin in the body's own world
     pub fn origin(&self) -> Vec3 { self.home }
     pub fn tilt(&self) -> f32 { self.roll }
@@ -78,23 +78,20 @@ impl Being {
     pub fn step(&mut self, b: &mut Body, a: &Around, h: &Hands, dt: f32) {
         self.trods.clear(); self.hits.clear(); self.limbs.clear(); let mut settled = false;
         // somebody has moved the body, or its down is another
-        if self.fresh || b.feet.distance_squared(self.put) > 1e-6 || self.q != b.turn { self.home = b.feet.round(); self.q = b.turn; let v = b.vel; self.fig.settle(b.feet - self.home, b.yaw, b.high.max(0.3)); self.fig.fling(v.clamp_length_max(18.0)); self.eye = self.fig.skeleton().eye + self.home; self.guide.reset(b.feet-self.home,self.eye-self.home,v); self.head = self.eye; self.drift = v; self.calm = v; self.fresh = false; self.deep = 0.0; self.air = 0.0; self.landed = 9.0; self.last = None; settled = true; }
-        if (b.feet - self.home).abs().max_element() > FAR { let to = b.feet.round(); self.fig.shift(self.home - to); self.guide.shift(self.home-to); self.home = to; }
+        if self.fresh || b.feet.distance_squared(self.put) > 1e-6 || self.q != b.turn { self.home = b.feet.round(); self.q = b.turn; let v = b.vel; self.fig.settle(b.feet - self.home, b.yaw, b.high.max(0.3)); self.fig.fling(v.clamp_length_max(18.0)); self.eye = self.fig.skeleton().eye + self.home; self.head = self.eye; self.drift = v; self.calm = v; self.fresh = false; self.deep = 0.0; self.air = 0.0; self.landed = 9.0; self.last = None; settled = true; }
+        if (b.feet - self.home).abs().max_element() > FAR { let to = b.feet.round(); self.fig.shift(self.home - to); self.home = to; }
         let home = self.home; let known = &self.known; let kind = |p: Vec3| -> Ground { *known.borrow_mut().entry((p * 10.0).floor().as_ivec3()).or_insert_with(|| (a.kind)(p)) };
         let rock = Place { doors: a.doors, wide: a.wide, fine: a.fine, q: self.q, home, kind: &kind }; let water = Wet { level: a.level.map(|l| l - home.y), flow: a.stream };
         // --- keys to wishes
         let lying = self.fig.stance() == Stance::Lie; let tight = lying || self.fig.report.stuck > 0.1; let swim = self.fig.swim; let f = facing(b.yaw); let r = f.cross(Vec3::Y); let e = h.hard as i32 as f32;
         // in the water one goes where one looks; in a tight place left and right throw the weight about instead
         let ahead = if swim { Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch) * Vec3::NEG_Z } else { f }; let sideways = if tight && h.ahead != 0.0 { 0.0 } else { h.right };
-        let z = self.fig.sizes(); let pace = match self.fig.stance() {
-            Stance::Crawl=>1.0/z.crawl, Stance::Lie=>0.5/z.lie,
-            _=>PACE[h.hard as usize] / (z.walk + (z.run - z.walk) * e)
-        };
+        let z = self.fig.sizes(); let pace = PACE[h.hard as usize] / (z.walk + (z.run - z.walk) * e);
         let unpadded = !z.load.pads && self.fig.stance()==Stance::Crawl;
         self.sore=(self.sore + dt*if unpadded && h.ahead!=0. {0.08} else {-0.04}).clamp(0.,1.);
         let effort=if self.tether && h.ahead>0. {0.} else {1.-0.32*self.sore};
         let will = Will { go: (ahead * h.ahead + r * sideways).normalize_or(Vec3::ZERO)*effort, yaw: b.yaw, pitch: b.pitch, /* where there is no room to jump the key puts an arm ahead */ up: if h.up && !lying { 1.0 } else if swim && (h.stoop || h.lie) { -1.0 } else { 0.0 }, effort: e, small: if h.small && swim { 1.0 } else { 0.0 }, low: if h.lie { CRAWL + 0.05 } else if h.stoop { STOOP } else { 9.0 }, side: if h.turn { 1.0 } else { 0.0 }, wiggle: if tight { h.right } else { 0.0 }, ahead: h.up && lying, limp: false, pace };
-        self.fig.sheer = b.sea_wall; self.fig.strong = SWIM; let was_air = self.air; let t0 = std::time::Instant::now(); self.fig.walk(&mut self.guide, &rock, &water, &will, dt); let head_load=self.fig.report.pressure[Part::Head as usize];
+        self.fig.sheer = b.sea_wall; self.fig.strong = SWIM; let was_air = self.air; let t0 = std::time::Instant::now(); self.fig.step(&rock, &water, &will, dt); let head_load=self.fig.report.pressure[Part::Head as usize];
         let knock=(head_load/900.).clamp(0.,1.)*(1.-self.fig.sizes().load.guard);
         self.fig.report.strain += knock + 0.4*self.sore + if self.fig.climb {0.6} else {0.}; let ms = t0.elapsed().as_secs_f32() * 1e3; self.spent = (self.spent.0 + ms, self.spent.1 + 1, self.spent.2.max(ms));
         // --- the public face
@@ -103,22 +100,10 @@ impl Being {
         // Within a picture the head goes in a line from where it was to where it is, whether the picture took 8 ms or 80: a guess from the speed instead throws the eye past the head in every long picture
         let (calm, head) = (self.calm, self.head); self.calm += (f.vel - self.calm) * (1.0 - (HEED * -dt).exp()); let to = sk.eye + home; if !settled { let n = (dt / 0.004).ceil().max(1.0); let k = dt / n; for i in 0..n as i32 { let s = (i + 1) as f32 / n; let to = head.lerp(to, s); let calm = calm.lerp(self.calm, s); let far = to - self.eye; /* the further from the head, the tighter: no stop that one would run into */ let a = far * (NECK * NECK) * (1.0 + (far.length() / LEASH).powi(2)) + (calm - self.drift) * (2.0 * NECK); self.drift += a * k; self.eye += self.drift * k; } } self.head = to;
         // no further from the head than a neck is long, and never into the rock
-        let off = self.eye - to; if off.length() > 3.0 * LEASH { self.eye = to + off.normalize() * 3.0 * LEASH; }
-        // The spring follows only the head. Feeding the blended camera back
-        // into it stored energy whenever stance or footing changed.
-        let target=self.eye.lerp(self.guide.eye+home,self.guide.weight);
-        if settled {self.view=target;} else {
-            let mut delta=target-self.view;
-            let vertical=if f.fall { f.vel.y.abs()+2.6 } else { 2.7+0.45*e };
-            delta.y=delta.y.clamp(-vertical*dt,vertical*dt);
-            let limit=f.vel.length().max(b.vel.length())+3.6;
-            self.view+=delta.clamp_length_max(limit*dt);
-        }
-        for _ in 0..3 { let p = self.view - home; let d = rock.at(p); if d >= OFF { break; } self.view += rock.grad(p) * (OFF - d).min(0.05); }
+        let off = self.eye - to; if off.length() > 3.0 * LEASH { self.eye = to + off.normalize() * 3.0 * LEASH; } for _ in 0..3 { let p = self.eye - home; let d = rock.at(p); if d >= OFF { break; } self.eye += rock.grad(p) * (OFF - d).min(0.05); }
         let up = sk.cores[3].1 * Vec3::Y; let look = facing(b.yaw); let lean = up.dot(look.cross(Vec3::Y)).atan2(up.y.max(0.2)); self.roll += ((-lean * 0.35).clamp(-ROLL, ROLL) - self.roll) * (1.0 - (-dt * 5.0).exp());
-        self.roll+=(self.guide.roll-self.roll)*self.guide.weight;
         let mid = 0.5 * (sk.cores[0].0 + sk.cores[2].0); self.deep = if rock.at(mid) < -0.10 { self.deep + dt } else { 0.0 };
-        b.wears(feet, f.vel, self.view.y - feet.y, f.stride, self.air, f.swim, a.level); b.climb = f.climb; self.put = feet;
+        b.wears(feet, f.vel, self.eye.y - feet.y, f.stride, self.air, f.swim, a.level); b.climb = f.climb; self.put = feet;
         // --- what is heard of it, and leaves a mark
         let q = self.q; self.landed += dt; let run = vec2(f.vel.x, f.vel.z).length(); let low = f.stance() != Stance::Upright; let mut landed = self.landed; for t in f.report.touches.iter().filter(|t| t.down) { let (hand, knee) = (t.part == Part::Hand, t.part == Part::Knee);
             let gait = if swim { continue } else if hand && !low { Gait::Climb } else if low { if hand || knee { Gait::Crawl } else { continue } } else if was_air > 0.12 && self.air == 0.0 { if landed < 0.3 { continue; } landed = 0.0; Gait::Land } else if landed < 0.15 { continue } else if run > 2.2 { Gait::Run } else if run < 0.35 { Gait::Halt } else { Gait::Walk };

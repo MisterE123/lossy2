@@ -4,9 +4,6 @@
 @group(2) @binding(2) var<storage, read_write> account: array<atomic<i32>>;
 const BOOK = 458752u;
 const DT = 1.0 / 60.0;
-// Sixteen stamps in the spare book words. A clean group of sixteen
-// pages has no transfers to consume. A clock wrap only adds a scan.
-fn transferStamp(k:u32) -> u32 { return BOOK+16u+(k>>12u); }
 fn rockAir(x: vec3f) -> f32 {
   var d = 1e3;
   //CAST d = airSoft(x);
@@ -30,7 +27,7 @@ fn poolCell(c: vec2i, y: f32) -> i32 {
 // the nearest supported column can be a few fine cells away.
 fn receiver(x: vec3f) -> i32 {
   let c = vec2i(floor(x.xz / WD));
-  if (wu.org.w!=2 && !wvIn(c)) { return -1; }
+  if (!wvIn(c)) { return -1; }
   for (var r = 0; r <= 4; r++) {
     for (var j = -r; j <= r; j++) {
       for (var i = -r; i <= r; i++) {
@@ -48,7 +45,7 @@ fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
   let amount = p.ul-rebound.ul;
   if (warm || amount == 0) { return; }
   var k = k0;
-  if (k < 0 && l.fromSheet<0) { k = receiver(p.p); }
+  if (k < 0) { k = receiver(p.p); }
   if (k < 0 && (l.links & 4u) != 0u) { k = receiver(l.end); }
   if (k < 0) {
     atomicAdd(&account[BOOK+2u], amount);
@@ -57,13 +54,10 @@ fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
   atomicAdd(&account[BOOK+7u],amount);
   let v = f32(p.ul)*p.v - f32(rebound.ul)*rebound.v;
   let energy = 0.5*(f32(p.ul)*dot(p.v,p.v)-f32(rebound.ul)*dot(rebound.v,rebound.v));
-  // A submerged outlet can point up as well as down. Its vertical
-  // momentum lifts the surface through the same signed pressure.
-  let submerged = l.fromSheet>=0 && p.age==0.0;
-  let down = select(max(-v.y,0.0),-v.y,submerged);
-  let speed = select(max(-p.v.y,0.0),abs(p.v.y),submerged);
+  let down = max(-v.y,0.0);
+  let speed = max(-p.v.y,0.0);
   let diameter = select(sqrt(1.27324*l.flux*laneWidth(l)/max(speed,0.1)),p.diameter*0.001,p.state>=TORN_DROP);
-  let reach = select(min(8.0,diameter*speed/0.32),max(0.,wbd[k].y-p.p.y),submerged);
+  let reach = min(8.0,diameter*speed/0.32);
   let air = f32(amount)*gasRatio(p);
   let c = flowPosition(u32(k));
   let f = clamp(p.p.xz/WD-vec2f(c)-0.5,vec2f(-0.5),vec2f(0.5));
@@ -84,14 +78,13 @@ fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
     let next = select(share+w.x*w.y,1.0,i==8);
     let total = vec4i(round(ticket*next));
     let a = total-paid;
-    atomicStore(&account[transferStamp(u32(id))],i32(wu.rain.y));
     let at = 7u*u32(id);
     atomicAdd(&account[at],a.x);
     atomicAdd(&account[at+1u],a.y);
     atomicAdd(&account[at+2u],a.z);
     atomicAdd(&account[at+3u],a.w);
     atomicAdd(&account[at+4u],i32(round(energy*(next-share)*0.1)));
-    atomicAdd(&account[at+5u],i32(round(abs(down)*reach*(next-share))));
+    atomicAdd(&account[at+5u],i32(round(down*reach*(next-share))));
     atomicAdd(&account[at+6u],i32(round(air*next))-i32(round(air*share)));
     paid = total;
     share = next;
@@ -100,60 +93,6 @@ fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
 fn pay(l: Lip,p: Parcel,k: i32,warm: bool) {
   var empty: Parcel;
   settle(l,p,empty,k,warm);
-}
-// One reservation for a falling lip or a pump. All lanes drawing
-// from the same column compete for the same integer microlitres.
-fn withdraw(k:u32, amount:i32, h:f32, cargo:u32) -> i32 {
-  atomicStore(&account[transferStamp(k)],i32(wu.rain.y));
-  let at=7u*k;
-  let old=atomicSub(&account[at],amount);
-  let take=clamp(i32(floor(h*WD*WD*1e9))+old,0,amount);
-  atomicAdd(&account[at],amount-take);
-  let v=wsa[k].yz;
-  let mv=vec2i(round(v*f32(take)));
-  atomicSub(&account[at+1u],mv.x);
-  atomicSub(&account[at+2u],mv.y);
-  atomicSub(&account[at+4u],i32(round(0.05*f32(take)*dot(v,v))));
-  atomicSub(&account[at+6u],i32(round(f32(take)*f32(cargo)/65535.0)));
-  atomicAdd(&account[BOOK+3u],take);
-  atomicAdd(&account[BOOK+1u],take);
-  return take;
-}
-// Weight the actual submerged openings of the grille. Round cumulative
-// shares so a hundred cells do not round away a small discharge.
-fn pumpDraw(l:Lip, wanted:i32) -> vec2i {
-  let radius=max(l.reach,0.8*WD);
-  let centre=vec2i(floor(l.intake.xz/WD));
-  let span=i32(ceil(radius/WD));
-  var weight=0.0;
-  var taken=vec2i(0);
-  for (var passNo=0;passNo<2;passNo++) {
-    var sum=0.0;
-    var paid=0;
-    for (var z=-span;z<=span;z++) {for(var x=-span;x<=span;x++) {
-      let c=centre+vec2i(x,z);
-      let r=((vec2f(c)+0.5)*WD-l.intake.xz)/radius;
-      let share=max(0.0,1.0-dot(r,r));
-      if (share<=0.) {continue;}
-      waterQuery(c,l.intake.y,l.fromSheet);
-      let b=wvBed(c);
-      if (b.w<0.9 || b.x>l.intake.y) {continue;}
-      let k=wvAt(c);
-      let h=wsa[k+SILT].z;
-      if (h<=FILM || b.x+h<=l.intake.y) {continue;}
-      sum+=share;
-      if (passNo==0) {continue;}
-      let total=i32(round(f32(wanted)*(sum/weight)));
-      let bubbles=airOf(wsa[k].w);
-      let cargo=u32(round(sat((bubbles.x+bubbles.y)/h)*65535.0));
-      let debit=withdraw(k,total-paid,h,cargo);
-      taken+=vec2i(debit,i32(round(f32(debit)*f32(cargo)/65535.0)));
-      paid=total;
-    }}
-    if (sum==0.) {break;}
-    weight=sum;
-  }
-  return taken;
 }
 fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
   let time = f32(t)*DT;
@@ -174,30 +113,27 @@ fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
         + max(wsa[k+SILT].z,0.025) + 4.905*flight*flight) {var empty: Parcel; return empty;}
   }
   var cargo = 0u;
-  if (l.fromSheet>=0) {
-    var empty: Parcel;
-    // Never pre-fill history from a closed tank. Do not start a transfer
-    // until both ends are resident. A dry intake cannot emit water.
-    if (warm || amount<=0) {return empty;}
-    let sink=receiver(l.end);
-    if (sink<0) {return empty;}
-    let draw=pumpDraw(l,amount);
-    if (draw.x<=0) {return empty;}
-    amount=draw.x;
-    cargo=u32(round(65535.0*f32(draw.y)/f32(amount)));
-    if (b.w>0.9 && b.x<=l.p.y && b.y+wsa[k].x>=l.p.y && wsa[k+SILT].z>FILM) {
-      let jet=Parcel(l.p,amount,l.v,FREE,0.,t|(cargo<<16u),0.,0.);
-      atomicAdd(&account[BOOK],amount);
-      pay(l,jet,i32(k),false);
-      return empty;
-    }
-  }
   if (source) {
     let h = wsa[k+SILT].z;
     let air = airOf(wsa[k].w);
     cargo = u32(round(sat((air.x+air.y)/max(h,FILM))*65535.0));
     if (!warm) {
-      amount=withdraw(k,amount,h,cargo);
+      // Reserve only whole available microlitres. Every rejected share
+      // stays at the lip, including when several lanes share one cell.
+      let at = 7u*k;
+      let old = atomicSub(&account[at],amount);
+      let take = clamp(i32(floor(h*WD*WD*1e9))+old,0,amount);
+      atomicAdd(&account[at],amount-take);
+      amount = take;
+      let current = wsa[k].yz;
+      let momentum = vec2i(round(current*f32(amount)));
+      atomicSub(&account[at+1u],momentum.x);
+      atomicSub(&account[at+2u],momentum.y);
+      atomicSub(&account[at+4u],i32(round(0.05*f32(amount)*dot(current,current))));
+      atomicSub(&account[at+6u],i32(round(f32(amount)*f32(cargo)/65535.0)));
+      atomicAdd(&account[BOOK+3u],amount);
+      // The integral of net depth change plus debits is gross receipt.
+      atomicAdd(&account[BOOK+1u],amount);
     }
   }
   if (!warm) {atomicAdd(&account[BOOK],amount);}
@@ -248,12 +184,12 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let wet = (l.links&4u)!=0u;
   let cascade = (l.links&16u)!=0u;
   var k = poolCell(c,p.p.y);
-  if (k>=0 && l.fromSheet<0 && ((wbd[k].y>=l.p.y-0.04 && p.state!=SPLASH) ||
+  if (k>=0 && ((wbd[k].y>=l.p.y-0.04 && p.state!=SPLASH) ||
       (cascade && (wbd[k].y>l.p.y-0.024 || distance(p.p.xz,l.p.xz)<0.09)))) {k=-1;}
   var top=l.end.y;
   if (k>=0) {top=wbd[k].y+wsa[k].x;}
   let crossed=k>=0 && (previous.y>=top || p.p.y>=wbd[k].x-0.08);
-  if (p.v.y<0.0 && p.p.y<=top && p.age>DT && (crossed || (!wvIn(c) && wet && l.fromSheet<0))) {
+  if (p.v.y<0.0 && p.p.y<=top && p.age>DT && (crossed || (!wvIn(c) && wet))) {
     let fraction=clamp((previous.y-top)/max(0.0001,previous.y-p.p.y),0.0,1.0);
     p.p=mix(previous,p.p,fraction);
     let jump = p.state != SPLASH && speed>1.25 && r.z<0.84;
@@ -354,7 +290,6 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
 // replayed into an already filled pool.
 @compute @workgroup_size(64) fn primeStrands(@builtin(global_invocation_id) g: vec3u) {
   let l = lips[g.x/ROWS];
-  if (l.fromSheet>=0) {return;} // new pumps start empty, retained pumps keep their flight
   let now = u32(wu.rain.y)/2u + 32768u;
   let latest = (now-1u)/l.stride;
   let birth = (latest-((latest-g.x)&(ROWS-1u)))*l.stride;
@@ -378,13 +313,11 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
 }
 @compute @workgroup_size(8,8) fn receiveStrands(@builtin(global_invocation_id) g: vec3u) {
   let k = g.x+g.y*256u;
-  let film = atomicLoad(&account[BOOK+32u+k]);
+  let film = atomicExchange(&account[BOOK+32u+k],0);
   if (film>0) {
-    atomicStore(&account[BOOK+32u+k],0);
     let y = wu.at.x+f32((film&65535)-32768)*0.001;
     wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,rockKey(wu.org.xy+((vec2i(g.xy)-wu.org.xy)&vec2i(WN-1))));
   }
-  if (atomicLoad(&account[transferStamp(k)])!=i32(wu.rain.y)) {return;}
   let at = 7u*k;
   let ul = atomicExchange(&account[at],0);
   let mx = atomicExchange(&account[at+1u],0);
@@ -401,7 +334,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let depth = max(0.0,h+f32(ul)*scale);
   let v = (h*a.yz+vec2f(f32(mx),f32(mz))*scale)/max(depth,1e-8);
   let lost = max(0.0,f32(energy)*10.0*scale + 0.5*(h*dot(a.yz,a.yz)-depth*dot(v,v)));
-  waterReceipt(k,f32(j)*scale,lost,f32(moment)/max(1.0,abs(f32(j))),depth);
+  waterReceipt(k,f32(j)*scale,lost,f32(moment)/max(1.0,f32(j)),depth);
   var bubbles = airOf(a.w);
   if (gas<0) {
     let keep = max(0.0,1.0+f32(gas)*scale/max(bubbles.x+bubbles.y,1e-9));
@@ -409,7 +342,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
     wsa[k+MIX].x *= keep;
   } else {
     bubbles.x += f32(gas)*scale;
-    wsa[k+MIX].x += f32(gas)*scale*min(depth,f32(moment)/max(abs(f32(j)),1.0));
+    wsa[k+MIX].x += f32(gas)*scale*min(depth,f32(moment)/max(f32(j),1.0));
   }
   wsa[k] = vec4f(a.x+f32(ul)*scale,select(vec2f(0),v,depth>FILM),airWord(bubbles));
   m.z = depth;

@@ -12,14 +12,14 @@ pub fn habitats(s:&Campus,w:&Wing)->Vec<Habitat>{
     w.panes.iter().enumerate().map(|(i,&span)|{
         let key=hash(&[w.key,i as u32,0xf397]);
         let centre=left+span*0.5;left+=span;
-        let cave=w.way==Some(Way::Limestone) && i==0;
-        let dry=!w.slide && !cave && span>=6. && key%17==0;
-        let leaking=w.front>w.depth/2.+6.35 && !w.slide && !dry && !cave && mix(key)%11==0;
-        let bed=if cave {Bed::Limestone} else if span>9. && (key%3!=0 || s.history.tide>0.6) {Bed::Kelp}
+        let cave=s.way==Some(Way::Limestone) && w.key==s.wings[0].key && i==0;
+        let dry=!cave && span>=6. && key%17==0;
+        let leaking=!dry && !cave && mix(key)%11==0;
+        let bed=if cave {Bed::Limestone} else if span>9. && key%3!=0 {Bed::Kelp}
             else if span<6. {Bed::Roots} else if key%2==0 {Bed::Shoal}else{Bed::Outcrop};
         let bottom=if span<5. {0.73} else {0.12};
         let level=if dry {bottom}else if leaking {1.64} else if span<5. {2.16} else {w.deck-0.27};
-        Habitat{key,bed,centre,span,bottom,level,depth:w.depth,dry,leaking}
+        Habitat{key,bed,centre,span,bottom,level,depth:s.depth,dry,leaking}
     }).collect()
 }
 fn thickness(head:f32,span:f32)->f32{
@@ -32,18 +32,15 @@ impl Build<'_> {
         let a=f.at(-w*0.5,floor,-d*0.5);
         let b=f.at(w*0.5,top+0.02,d*0.5);
         let lo=a.min(b);let hi=a.max(b);
-        // wetCell floors the address and then checks the exact footprint.
-        // Even a partial final column must exist or the inner face of the
-        // acrylic can open onto a dry strip almost 125 mm deep.
-        let nx=((hi.x-lo.x)*4.).ceil() as usize;
-        let nz=((hi.z-lo.z)*4.).ceil() as usize;
+        let nx=((hi.x-lo.x)*4.).round() as usize;
+        let nz=((hi.z-lo.z)*4.).round() as usize;
         let mut cells=vec![wet_cell(0.,top-floor,true,murk,true);nx*nz];
-        if speed>0. {for z in 0..nz {for x in 0..nx{
+        for z in 0..nz {for x in 0..nx{
             let u=(x as f32+0.5)*PI/nx as f32;
             let v=(z as f32+0.5)*PI/nz as f32;
             let e=vec2(u.sin()*v.cos()*nx as f32,-u.cos()*v.sin()*nz as f32);
             cells.push(current(e*(speed/nx.max(nz) as f32),0.))
-        }}}
+        }}
         self.o.mark(Water{lo,hi,level:top,murk,tint,flow:speed,mask:[0;4]},nx,nz,&cells);
     }
     pub(super) fn drip(&mut self,tip:Vec3,floor:f32,period:f32,seed:u32){
@@ -53,7 +50,7 @@ impl Build<'_> {
         self.o.alive.push(Alive{kind:3,pos:tip,seed,count:12,color:Vec3::X,size:vec3(0.12,tip.y-floor+0.4,0.12),par:vec4(period,d.phase,tip.y-floor,d.size)})
     }
     pub(super) fn tanks(&mut self,s:&Campus,w:&Wing,f:F){
-        let d=w.depth;
+        let d=s.depth;
         let h=w.deck;
         let mut sources=Vec::new();
         let mut area=0.;
@@ -67,33 +64,10 @@ impl Build<'_> {
             let bottom=a.bottom;
             let level=a.level;
             let height=if width<5. {2.46}else{h};
-            let mut tint=match a.bed{Bed::Kelp=>vec3(0.066,0.58,0.75),Bed::Limestone=>vec3(0.42,0.68,0.66),
+            let tint=match a.bed{Bed::Kelp=>vec3(0.066,0.58,0.75),Bed::Limestone=>vec3(0.42,0.68,0.66),
                 Bed::Roots=>vec3(0.27,0.57,0.43),Bed::Shoal=>vec3(0.14,0.69,0.76),Bed::Outcrop=>vec3(0.08,0.39,0.69)};
-            tint=tint.lerp(vec3(0.24,0.44,0.29),0.34*(1.-s.history.tide));
             let centre=g.sub(0.,0.,-d*0.5,0.);
-            if !a.dry {
-                let murk=r.range(0.043,0.093);
-                let duty=r.range(0.09,0.27);
-                self.pool(centre,water,d-1.,bottom,level,tint,murk,0.);
-                // Return along one side from the rear service chase.
-                let x=-water*0.24;
-                let y=level+0.19;
-                let z=1.56-d;
-                let low=bottom+0.42*(level-bottom);
-                let width=(0.07*water).clamp(0.18,0.42);
-                let intake=g.at(-x,low,-1.12);
-                self.o.pumps.push(Pump{intake,reach:0.24,mouth:g.at(x,y,z),
-                    dir:g.q*vec3(0.08,0.,1.),width,flow:(duty*water*0.022).clamp(0.006,0.060)});
-                self.pipe(g,[x,height+0.24,0.22-d],[x,y,0.22-d],0.066,ENAMEL);
-                self.pipe(g,[x,y,0.22-d],[x,y,z-0.34],0.066,ENAMEL);
-                self.b(g,[x,y-0.033,z-0.17],[width,0.05,0.34],STEEL);
-                for side in [-0.5,0.5] {
-                    self.b(g,[x+side*width,y+0.05,z-0.17],[0.024,0.15,0.34],STEEL);
-                }
-                self.pipe(g,[-x,low,-0.38],[-x,low,-0.96],0.087,FRAME);
-                self.b(g,[-x,low,-0.96],[0.36,0.30,0.08],RUBBER);
-                for j in -3..=3 {self.b(g,[-x+j as f32*0.046,low,-1.01],[0.016,0.30,0.025],STEEL);}
-            }
+            if !a.dry{self.pool(centre,water,d-1.,bottom,level,tint,r.range(0.043,0.093),r.range(0.09,0.27))}
             self.b(centre,[0.,bottom*0.5,0.],[width,bottom,d],SAND);
             for side in [-1.,1.]{
                 self.b(centre,[side*(half-0.125),height*0.5,0.],[0.25,height,d],TANK);
@@ -150,15 +124,15 @@ impl Build<'_> {
                 self.pipe(g,[x,height+0.24,1.21-d],[x,a.level.max(bottom+0.4)-0.23,1.21-d],0.074,ENAMEL);
                 self.b(g,[x,height+0.16,0.22-d],[0.23,0.18,0.2],STEEL);
             }
-            let n=(water/6.6).ceil() as i32;
+            let n=(water/5.).ceil() as i32;
             for i in 0..n{
                 let x=((i as f32+0.5)/n as f32-0.5)*water;
                 let y=height+1.81;
                 self.b(g,[x,y,-d*0.34],[1.18,0.19,0.7],FRAME);
                 self.b(g,[x,y-0.12,-d*0.34],[1.,0.06,0.54],if a.dry {AMBER}else{LIT});
                 for side in [-0.43,0.43]{self.rod(g,[x+side,y,-d*0.34],[x+side,w.roof,-d*0.34],0.02,STEEL)}
-                let mut l=Light::spot(g.at(x,y-0.23,-d*0.34),vec3(0.,-0.96,-0.28),39.,0.37,
-                    if a.dry {WHITE*22.}else{(tint*0.58+0.49)*if width<5.{31.}else{172.}});
+                let mut l=Light::spot(g.at(x,y-0.23,-d*0.34),Vec3::NEG_Y,51.,0.41,
+                    if a.dry {WHITE*22.}else{(tint+0.27)*if width<5.{29.}else{148.}});
                 l.reach=15.;
                 if !a.dry {l.seed=Light::CANOPY;}
                 self.o.lights.push(l);
@@ -212,7 +186,7 @@ impl Build<'_> {
     }
     fn reef(&mut self,f:F,a:Habitat,r:&mut Rng){
         let h=a.level-a.bottom;
-        let n=(a.span*0.97).ceil() as i32;
+        let n=(a.span*1.38).ceil() as i32;
         let strike=r.range(-0.6,0.6);
         for j in 0..n{
             let u=((j as f32+r.range(0.18,0.82))/n as f32-0.5)*(a.span-1.4);
@@ -225,7 +199,7 @@ impl Build<'_> {
             // downslope, leaving a fan of chips on the sand.
             let reach=(a.span*0.5-u.abs()-0.29).max(0.11)
                 .min(-z-0.69).min(a.depth+z-0.71);
-            let size=r.range(0.31,1.53).min(reach);
+            let size=r.range(0.26,1.17).min(reach);
             let bank=!near && z< -a.depth*0.56 && a.bed!=Bed::Shoal;
             let rise=size*if bank{r.range(0.63,1.69)}else{r.range(0.24,0.72)};
             let rise=if a.dry{rise}else{rise.min(h*0.46)};
@@ -235,7 +209,7 @@ impl Build<'_> {
             let centre=root+Vec3::Y*(rise*0.22);
             let radius=vec3(size*0.76,rise,size*r.range(0.49,0.91));
             self.o.add(Prim::ellipsoid(centre,q,radius).mat(material).blend(0.062));
-            let chips=if bank{4}else{2};
+            let chips=if bank{6}else{3};
             for k in 0..chips{
                 let a=r.range(-2.3,2.3);
                 let ratio=(k as f32+0.5)/chips as f32;
@@ -276,20 +250,19 @@ impl Build<'_> {
         let top=level+0.18;
         let start=self.o.marks.len();
         let tint=if w.old{vec3(0.14,0.61,0.51)}else{vec3(0.063,0.56,0.78)};
-        self.pool(f,2.*r,2.*r,bottom,level,tint,0.059,0.112);
+        let n=(8.*r) as usize;
+        self.pool(f,2.*r,2.*r,bottom,level,tint,0.059,0.21);
         // The diagonal piers bury the last stepped row of columns. The
         // four flat windows meet full cells at their inner faces.
-        let tank=self.o.waters.last().unwrap();
-        let (nx,nz)=(tank.mask[1] as usize,tank.mask[2] as usize);
-        for i in 0..nx {for j in 0..nz{
-            let x=(i as f32+0.5)*0.25+tank.lo.x-f.o.x;
-            let z=(j as f32+0.5)*0.25+tank.lo.z-f.o.z;
-            let at=j*nx+i;
+        for i in 0..n {for j in 0..n{
+            let x=(i as f32+0.5)*0.25-r;
+            let z=(j as f32+0.5)*0.25-r;
+            let at=i*n+j;
             if x.abs()+z.abs()>r*2f32.sqrt()+0.015{
                 self.o.marks[start+at]=0;
-                self.o.marks[start+nx*nz+at]=0;
+                self.o.marks[start+n*n+at]=0;
             }else{
-                self.o.marks[start+nx*nz+at]=current(vec2(z,-x)*0.112/r,0.);
+                self.o.marks[start+n*n+at]=current(vec2(z,-x)*0.21/r,0.);
             }
         }}
         self.pipe(f,[0.,0.,0.],[0.,bottom,0.],r*1.083+0.46,SAND);
@@ -359,7 +332,7 @@ impl Build<'_> {
         let wide=4.5;
         let key=mix(w.key^i as u32);
         let level=2.56;
-        self.pool(f.sub(0.,0.,-1.39,0.),wide,2.5,0.57,level,vec3(0.14,0.59,0.53),0.086,0.083);
+        self.pool(f.sub(0.,0.,-1.39,0.),wide,2.5,0.57,level,vec3(0.14,0.59,0.53),0.086,0.15);
         self.b(f,[0.,0.31,-1.31],[5.,0.62,2.98],m);
         self.b(f,[0.,1.62,-2.77],[5.,2.26,0.26],m);
         for side in [-1.,1.]{
@@ -368,7 +341,7 @@ impl Build<'_> {
         }
         self.b(f,[0.,2.78,-1.32],[5.,0.21,2.98],m);
         self.pane(f,[0.,1.62,-0.07],4.52,2.2,0.14,if w.old{0.71}else{0.16});
-        self.b(f,[0.,2.67,-1.41],[2.5,0.048,0.2],LIT);
+        self.strip(f,[0.,2.67,-1.41],2.5,COLD);
         let mut lamp=Light::spot(f.at(0.,2.637,-1.41),Vec3::NEG_Y,61.,0.29,COLD*23.);
         lamp.seed=Light::CANOPY;lamp.reach=5.;self.o.lights.push(lamp);
         for x in [-2.39,2.39]{
@@ -383,7 +356,7 @@ impl Build<'_> {
             self.growth(a+Vec3::Y*0.26,1.54,&mut rng,j%2==0,w.old);
         }
     }
-    pub(super) fn growth(&mut self,p:Vec3,head:f32,r:&mut Rng,tall:bool,old:bool){
+    fn growth(&mut self,p:Vec3,head:f32,r:&mut Rng,tall:bool,old:bool){
         let h=if tall{head*r.range(0.68,0.98)}else{head.min(1.2)*r.range(0.34,0.8)};
         let seed=r.u();
         // The same marked cell that carries a floating object past this root.
@@ -394,7 +367,7 @@ impl Build<'_> {
         let flow=self.o.marks[(at-1+nx*nz+ix+nx*iz) as usize];
         let component=|n:u32|((n<<20) as i32>>20) as f32*0.004;
         if tall{
-            for j in 0..4 {
+            for j in 0..7 {
                 let a=j as f32*2.399+r.range(-0.17,0.17);
                 let out=vec3(a.cos(),0.,a.sin())*r.range(0.09,0.26);
                 self.add(Prim::bezier(p+Vec3::Y*0.13,p+out*0.75+Vec3::Y*0.05,p+out-Vec3::Y*0.096,0.027,0.008,1.),WOOD);
