@@ -124,9 +124,66 @@ fn fall_size(u: f32) -> f32 {
     else { 0.40 / (1.0 - 4.2 * (u - 0.8)).sqrt() }
 }
 
+// Fracture the settled envelope only once the passage, deposits and
+// formations have been placed. Changing a spall cannot reroll a column.
+// Piles use the next two integer bands of round (the fraction is age).
+fn impact(ps: &mut [Prim]) {
+    for p in ps {
+        if p.op != Op::Add as u32 { continue; }
+        if p.kind == 1 && p.par.z < 0.0 && matches!(p.mat, RUBBLE | BLOCK) {
+            if p.round < 2.0 { p.round += 2.0; }
+        } else if p.kind == 7 && p.mat == BLOCK && p.par.y < 0.0 && p.par.z > 0.0 {
+            let mode = -p.par.y as u32 & 7;
+            // A fillet of fines at the foot closes the needle-thin shadow
+            // slits left by a hard intersection with the supporting surface.
+            p.blend = (0.12*p.size.min_element()).clamp(0.006,0.026);
+            // Leave the cooling prism its own polygon.
+            if mode != 4 {
+                p.par.x = (3 + (p.seed >> 8) % 3) as f32;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod fracture_tests {
     use super::*;
+
+    #[test]
+    fn impact_keeps_the_bed_and_loses_corners() {
+        let mut varied = 0;
+        let mut pairs = 0;
+        for seed in 0..256 {
+            let law = breaking(vec3(0.23*seed as f32, 3.0, 7.0), LIME, 0.2);
+            let parent = law.fragment(seed, Vec3::ZERO, Q, 0.83);
+            let mut solids = [parent, parent.mat(LIME).carve(), parent.mat(DRIP)];
+            let untouched = solids;
+            impact(&mut solids);
+            let p = &solids[0];
+            assert_eq!(bytemuck::cast_slice::<Prim,u8>(&solids[1..]),
+                       bytemuck::cast_slice::<Prim,u8>(&untouched[1..]));
+            assert_eq!((p.pos, p.rot, p.size, p.par.w), (parent.pos, parent.rot, parent.size, parent.par.w));
+            let sh = shape(p);
+            let oblique = sh.faces.iter().filter(|(n,_,_)| n.y.abs() > 0.02 && n.y.abs() < 0.9999).count();
+            varied += usize::from(oblique >= 2);
+            assert!(sh.faces.iter().any(|(n,_,_)| *n == Vec3::NEG_Y));
+            if seed & 24 == 8 && p.size.z > 0.21 {
+                // In a line along the lower bed, look for rock on both
+                // sides of an actual gap, independently of the seed.
+                let mut changes = 0;
+                let mut inside = false;
+                for j in -55..=55 {
+                    let q = vec3(0.0, -0.63*p.size.y, p.size.z*j as f32/50.0);
+                    let solid = crate::sdf::prim(p,q) < 0.0;
+                    if solid && !inside { changes += 1; }
+                    inside = solid;
+                }
+                pairs += usize::from(changes >= 2);
+            }
+        }
+        println!("{varied} with two or more oblique faces, {pairs} separated pairs");
+        assert!(varied > 210 && pairs > 10);
+    }
 
     #[test]
     fn under_the_scar() {
@@ -144,7 +201,8 @@ mod fracture_tests {
             assert!((law.bed - (bed.hi - bed.lo)).abs() < 0.001);
             assert!((law.bed - 2.0 * cut.size.y).abs() < 0.10 * law.bed);
             let turn = yawq(facing(J1) + 0.045);
-            let p = law.fragment(i, at, turn, 2.0);
+            let mut p = law.fragment(i, at, turn, 2.0);
+            impact(std::slice::from_mut(&mut p));
             let sh = shape(&p);
             let scar_shape = shape(&cut);
             for j in [J1, J2] {

@@ -44,6 +44,28 @@ pub fn cuts(p: &Prim) -> impl Iterator<Item = (Vec3, f32)> + '_ {
         let q = if p.par.z > 0.0 { hash3(p.seed, i) }
             else { vec3(h1(p.seed, i * 3), h1(p.seed, i * 3 + 1), h1(p.seed, i * 3 + 2)) };
         if p.par.y < 0.0 && p.par.z > 0.0 {
+            if p.par.x >= 3.0 {
+                // Work in joint coordinates. The back two traces survive.
+                // An oblique end, a flake peeling off the upper bed, then
+                // one to three side and corner spalls. Distances in metres.
+                let x = if p.seed & 2 == 0 { 1.0 } else { -1.0 };
+                let z = if p.seed & 4 == 0 { 1.0 } else { -1.0 };
+                let (u, h) = match i {
+                    0 => (vec3(x * (0.34 + q.x), 0.14 + 0.59*q.y, z), 0.37 + 0.58*q.z),
+                    1 => (vec3(-x*(0.18 + 0.73*q.x), 1.0, z*(q.y - 0.50)), 0.14 + 0.77*q.z),
+                    2 => (vec3(x, 0.25 + 0.75*q.x, -z*(0.28 + q.y)), 0.62 + 0.64*q.z),
+                    3 => (vec3(-x*(0.34 + q.x), 0.53*q.y, -z), 1.02 + 0.46*q.z),
+                    _ => (vec3(x*(q.x - 0.5), 1.0, -z*(0.55 + q.y)), 0.78 + 0.72*q.z),
+                };
+                // A massive sheet keeps a broad bearing in its middle.
+                let h = if p.size.z > 0.46 && p.size.x > 0.24 {
+                    f32::max(h, u.y + 0.48*(u.x.abs()+u.z.abs()))
+                } else { h };
+                let v = u / p.size;
+                let n = vec3(v.x + 0.25785004*v.z, v.y, 0.96618495*v.z);
+                let inv = n.length_recip();
+                return (n * inv, h * inv);
+            }
             // Tear across a corner, leaving the opposite joint traces.
             let sign = if p.seed & 2 == 0 { 1.0 } else { -1.0 };
             let n = vec3(sign * (0.20 + q.x), 0.84 * q.y - 0.42,
@@ -72,6 +94,39 @@ fn whole(p: &Prim, l: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> (f32, 
     for (n, h) in planes { let e = n.dot(l) - h; if e > a { b = a; a = e; } else if e > b { b = e; } } (a, b, c, a.max(c)) }
 fn broken(p: &Prim, l: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> f32 {
     let s = p.size; let k = p.par.z; let h = |i: u32| hash3(p.seed, i); let (a, b, c, whole) = whole(p, l, planes); if whole > if p.op == 1 { 0.30 } else { 0.07 } || whole < -3.0 * k { return whole - p.round; }
+    if p.par.y < 0.0 && p.par.x >= 3.0 && p.op == 0 {
+        let joint = (l.x.abs() - s.x).max((0.25785004*l.x + 0.96618495*l.z).abs() - s.z);
+        let fresh = ((a - joint) / k).clamp(0.0, 1.0);
+        let u = l / s;
+        let dice = h(92);
+        let g = gn(l * (0.42 / k) + dice * 53.0);
+        // A shell scooped out at the impact, with a torn lip. A bedding
+        // face carries much less relief. The old joint has lost its arris.
+        let shell = (1.0 - (u.y - dice.x).powi(2) - (u.z + 0.5 - dice.z).powi(2)).max(0.0);
+        let side = a + k * (0.06 + 0.09*g + fresh*(0.84*shell + 0.52*g.abs()));
+        let bed = c + k * (0.04 + 0.09*g);
+        let wear = p.round * (1.55 - 0.97*fresh) + k*(0.26 + 0.42*g.abs());
+        let mut dist = side.max(bed).max(0.5*(side + bed) + wear)
+            .max(0.5*(side + b) + wear + k * (0.15 + 0.45*g));
+        let code = -p.par.y as u32;
+        if code & 7 == 1 {
+            dist = dist.max((u.length_squared() - 1.37) * 0.37 * s.min_element() + k*0.36*g);
+        }
+        if code & 7 == 0 && k > 0.008 && dice.y < ((code >> 9) & 15) as f32 / 15.0 {
+            let leaf = 0.001 * (code >> 13) as f32;
+            let count = (2.0*s.y / leaf).round();
+            if count > 1.0 {
+                let seam = (1.0 + (dice.z*(count-1.0)).floor()) * (2.0*s.y/count) - s.y;
+                dist = dist.max(p.round + 0.14*k - (l.y - seam + 0.085*k*g).abs());
+            }
+        }
+        // A transverse fracture leaves a matching pair on the same bed.
+        if code & 7 == 0 && s.z > 0.21 && p.seed & 24 == 8 {
+            let fault = l.z + (dice.z - 0.5)*s.z + (dice.x - 0.5)*l.x + 0.18*l.y + 0.31*k*g;
+            dist = dist.max(p.round + (0.055*s.z).min(0.028) - fault.abs());
+        }
+        return dist - p.round;
+    }
     let o = h(91) * 60.0 + vec3(p.pos.x, p.pos.z, p.pos.y) * 0.37; let f = 0.16 / k; let flat = vec3(l.x, 0.0, l.z);
     let n1 = gn(flat * f * 1.5 + o); let n2 = gn(l * f * 3.1 + vec3(o.z, o.x, o.y)); let n3 = gn(l * f + vec3(o.y, o.z, o.x)); let n4 = n2.abs() * 1.1;
     let dice = h(92); let code = (-p.par.y) as u32;
@@ -179,13 +234,50 @@ pub fn pile(p: &Prim, w: Vec3, d: f32) -> f32 {
     heap_close(p, w, l)
 }
 fn heap_d(p: &Prim, w: Vec3, l: Vec3) -> f32 { let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let far = (y - 1.2 * (s.y - p.par.x) - 1.4 * k).max((len2(l.x / s.x, l.z / s.z) - 1.6) * s.x.min(s.z)) * 0.7 - 0.32 * p.round * (s.y - p.par.x); if far > 0.8 { return far; } heap_close(p, w, l) }
-fn heap_close(p: &Prim, w: Vec3, l: Vec3) -> f32 {
-    let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let v = lump(w); let mut h = pile_h(p, l.x, l.z); if p.round <= 0.0 { return ((y - h) * pile_flat(p) + k * v).max(-l.y - (s.y - p.par.x).min(0.6)); }
+// Broken tops protruding from the fine fraction. Four staggered
+// neighbours suffice: a clipped cap goes below the fines before the
+// next centre could reach it. Evaluate once per heap, not per stone.
+fn scree(p: &Prim, l: Vec3, v: f32) -> f32 {
+    let pitch = (0.235 * f32::from_bits(p.seed)).clamp(0.105, 0.30);
+    let x = (l.x + 0.37*l.z) / pitch + 1.08*v;
+    let z = (l.z - 0.21*l.x) / pitch - 0.75*v;
+    let grit = gn(vec3(x*1.65, z*1.65, 1.7));
+    let (i, j) = (x.floor(), z.floor());
+    let mut best = -0.054 + 0.052*grit;
+    for k in 0..4 {
+        let (a,b) = (i + (k & 1) as f32, j + (k >> 1) as f32);
+        let h = hash3(a as i32 as u32, b as i32 as u32);
+        let off = (h * vec3(17.0,23.0,37.0)).fract() - 0.5;
+        let dx = x - a + 0.62*off.x + 0.14*grit;
+        let dz = z - b + 0.62*off.y - 0.09*grit;
+        let axis = vec3(h.x-0.49999,0.0,h.z-0.49999).normalize();
+        let u = dx*axis.x + dz*axis.z;
+        let t = dz*axis.x - dx*axis.z;
+        let r = 0.21 + 0.345*h.y;
+        let rim = len2(dx,dz).max(1.37*(t+off.z*u).abs()).max(0.85*(u-0.4*t).abs());
+        let cap = r*(0.18 + 0.44*h.z) + 0.61*(off.x*u + off.y*t) + 0.026*grit;
+        let flank = (0.95*(r-rim)).min(0.37*r - 0.55*(u+0.72*t));
+        best = best.max(cap.min(flank));
+    }
+    (0.78*v - (best-0.019)*pitch*0.81*pile_flat(p) / (-p.par.z).max(0.05)).clamp(-1.4,1.4)
+}
+fn heap_close(raw: &Prim, w: Vec3, l: Vec3) -> f32 {
+    let mut p = *raw;
+    let settled = p.round >= 2.0;
+    if settled { p.round -= 2.0; }
+    let p = &p;
+    let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let v = lump(w); let mut h = pile_h(p, l.x, l.z);
+    let relief = if settled { scree(p, l, v) } else { v };
+    if p.round <= 0.0 { return ((y - h) * pile_flat(p) + k * relief).max(-l.y - (s.y - p.par.x).min(0.6)); }
     let hi = s.y - p.par.x; let (mx, my) = pile_silt(p, l.x, l.z, h, v); let rel = (h / hi).clamp(0.0, 1.0); let ss = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }; let m = s.x.min(s.z); let g = (1.0 - ((4.0 * l.x / m + 1.7 * v + p.pos.z).sin() + (4.6 * l.z / m - 1.3 * v + p.pos.x).sin()).abs() * 0.9).max(0.0); let scar = 1.0 - ss(0.0, 0.10, rel - 0.60 - 0.16 * v);
     h += mx * (my - 0.07 * hi * scar * ss(0.10, 0.60, rel) - 0.30 * my * g * g);
     let lvl = -0.05 - 0.6 * (len2(l.x / s.x, l.z / s.z) - 1.0).max(0.0) * m; let b = 0.32 * p.round * hi; let e = (b - (h - lvl).abs()).max(0.0); h = h.max(lvl) + e * e * 0.25 / b.max(0.01);
-    ((y - h) * pile_flat(p) + k * v * (1.0 - 0.80 * mx)).max(-l.y - (s.y - p.par.x).min(0.6)) }
-fn stack_d(p: &Prim, l: Vec3) -> f32 {
+    ((y - h) * pile_flat(p) + k * relief * (1.0 - 0.80 * mx)).max(-l.y - (s.y - p.par.x).min(0.6)) }
+fn stack_d(raw: &Prim, l: Vec3) -> f32 {
+    let mut p = *raw;
+    let settled = p.round >= 2.0;
+    if settled { p.round -= 2.0; }
+    let p = &p;
     let g = -p.par.z - 10.0; let y = l.y - p.par.x; let base = (y - pile_h(p, l.x, l.z)) * pile_flat(p); if base > 0.85 * g + 0.4 { return base - 0.85 * g; } if base < -0.8 * g { return 0.3 * g; }
     let (cx, cz) = ((l.x / g - 0.5).floor(), (l.z / g - 0.5).floor()); let mut best = (0.20 * g).max(base - 0.85 * g);
     let code = (-p.par.y) as u32;
@@ -194,12 +286,15 @@ fn stack_d(p: &Prim, l: Vec3) -> f32 {
     let leaf = (code >> 13) as f32 * 0.0005;
     let split = ((code >> 9) & 15) as f32 / 15.0;
     let wear = 0.012 + 0.105 * p.round.fract() + if mode == 1 { 0.14 } else { 0.0 };
-    for i in 0..4u32 { let (cx, cz) = (cx + (i & 1) as f32, cz + (i >> 1) as f32); let id = pcg3([cx as i32 as u32, cz as i32 as u32, p.seed]); let f = |v: u32| (v >> 8) as f32 / 16777216.0; let r = vec3(f(id[0]), f(id[1]), f(id[2])); if r.z > if mode == 2 { 0.42 } else if mode == 4 { 0.63 } else { 0.86 } { continue; }
+    for i in 0..4u32 { let (cx, cz) = (cx + (i & 1) as f32, cz + (i >> 1) as f32); let id = pcg3([cx as i32 as u32, cz as i32 as u32, p.seed]); let f = |v: u32| (v >> 8) as f32 / 16777216.0; let r = vec3(f(id[0]), f(id[1]), f(id[2])); if r.z > if settled && p.round >= 1.0 { 0.96 } else if mode == 2 { 0.42 } else if mode == 4 { 0.63 } else { 0.86 } { continue; }
         let (ax, az) = ((cx + 0.5 + 0.28 * (r.x - 0.5)) * g, (cz + 0.5 + 0.28 * (r.y - 0.5)) * g); // Even the largest stone cannot come closer than this in the horizontal plane.
-        if len2(l.x - ax, l.z - az) - 0.84 * g > best { continue; }
-        let hh = pile_h(p, ax, az); if hh < -0.12 * g { continue; } let r2 = hash3(id[0], id[1]); let r3 = hash3(id[2], id[0]); // Truncated power tail in each of two size bands. Soft rock
+        let horizontal = len2(l.x - ax, l.z - az);
+        if horizontal - 0.84 * g > best { continue; }
+        let r2 = hash3(id[0], id[1]); let r3 = hash3(id[2], id[0]); // Truncated power tail in each of two size bands. Soft rock
         // loses the middle of the distribution to cleavage dust.
-        let mut hz = g * 0.185 / (1.0 - 0.83 * r2.x).sqrt();
+        let mut hz = if settled {
+            g * (if p.round >= 1.0 { 0.26 } else { 0.18 }) / (1.0 - 0.85*r2.x).sqrt()
+        } else { g * 0.185 / (1.0 - 0.83 * r2.x).sqrt() };
         let splinter = mode == 1 && r2.z < 0.68;
         if mode == 1 { hz *= if splinter { 0.52 } else { 1.24 }; }
         hz = hz.min(0.43 * g);
@@ -210,10 +305,16 @@ fn stack_d(p: &Prim, l: Vec3) -> f32 {
             let target = cap * (1.0 - 0.74 * split);
             if target > leaf { (target / leaf).floor() * leaf } else { target }
         } else { cap.min(leaf) };
-        let foot = if p.round >= 1.0 { 0.13 * g } else { 0.0 }; h.y = hy + foot; let o = l - vec3(ax, p.par.x + hh + hy * (0.75 * r3.x - 0.35) - foot, az); if o.length() - h.length() * 1.16 > best { continue; }
+        let foot = if p.round >= 1.0 { 0.13 * g } else { 0.0 };
+        h.y = hy + foot;
+        if horizontal > 1.16 * h.length() + best { continue; }
+        let hh = pile_h(p, ax, az);
+        if hh < -0.12 * g { continue; }
+        let lift = if settled { hy * (0.92*r3.x - 0.17) } else { hy * (0.75*r3.x - 0.35) };
+        let o = l - vec3(ax, p.par.x + hh + lift - foot, az); if o.length() - h.length() * 1.16 > best { continue; }
         let yaw = -0.75 + (r3.y - 0.5) * if p.round >= 1.0 { 1.7 } else { 0.12 };
-        let ta = 0.04 + 0.32 * r3.z * r3.z; if p.round > 0.15 { let mut a = *p; a.round = p.round.fract(); a.seed = if p.round >= 1.0 { g / 0.42 } else { g }.to_bits(); let m = pile_silt(&a, ax, az, hh, 0.6); if 0.70 * m.0 * m.1 - 0.05 > hy * (0.75 * r3.x + 0.65) + 0.5 * h.x * ta + 0.10 * (p.size.y - p.par.x) * m.0 { continue; } } let td = r.x * 40.0; let q1 = Quat::from_xyzw((0.5 * ta).sin() * td.cos(), 0.0, (0.5 * ta).sin() * td.sin(), (0.5 * ta).cos()); let q = Quat::from_xyzw(0.0, (0.5 * yaw).sin(), 0.0, (0.5 * yaw).cos()).conjugate() * (Quat::from_vec4(p.rot) * (q1.conjugate() * o));
-        let mut b = *p; b.size = h; b.pos = vec3(r.x, r.y, r3.x) * 50.0; b.seed = id[0]; b.par = vec4(if mode == 4 { 5.0 } else { 1.0 } + (id[1] % 2) as f32, p.par.y, (0.15 * h.x).min(0.42 * h.y).clamp(0.004, 0.24), 0.0); b.round = h.min_element() * wear; best = best.min(broken(&b, q, cuts(&b))); }
+        let ta = 0.04 + (if settled { 0.58 } else { 0.32 }) * r3.z * r3.z; if p.round > 0.15 { let mut a = *p; a.round = p.round.fract(); a.seed = if p.round >= 1.0 { g / 0.42 } else { g }.to_bits(); let m = pile_silt(&a, ax, az, hh, 0.6); if 0.70 * m.0 * m.1 - 0.05 > hy * (0.75 * r3.x + 0.65) + 0.5 * h.x * ta + 0.10 * (p.size.y - p.par.x) * m.0 { continue; } } let td = r.x * 40.0; let q1 = Quat::from_xyzw((0.5 * ta).sin() * td.cos(), 0.0, (0.5 * ta).sin() * td.sin(), (0.5 * ta).cos()); let q = Quat::from_xyzw(0.0, (0.5 * yaw).sin(), 0.0, (0.5 * yaw).cos()).conjugate() * (Quat::from_vec4(p.rot) * (q1.conjugate() * o));
+        let mut b = *p; b.size = h; b.pos = vec3(r.x, r.y, r3.x) * 50.0; b.seed = id[0]; b.par = vec4(if mode == 4 { 5.0 } else if settled { 3.0 } else { 1.0 } + (id[1] % 2) as f32, p.par.y, (0.15 * h.x).min(0.42 * h.y).clamp(0.004, 0.24), 0.0); b.round = h.min_element() * wear; best = best.min(broken(&b, q, cuts(&b))); }
     best }
 fn rim(w: Vec3) -> [f32; 4] { let c = RIM.get(); if c.0 == w { return c.1; } let v = rim1(w); RIM.set((w, v)); v }
 fn rim1(w: Vec3) -> [f32; 4] { let a = gn(w * 0.95); let b = gn(w * vec3(2.9, 1.1, 2.9) + 7.0); let t = w.y / 0.23 + 1.6 * gn(vec3(w.x, 0.0, w.z) * 0.45 + 3.0); let j = t.floor() as i32; let o = 2.0 * a + 0.8 * b - 0.8; let v = |j: i32| (o + 0.75 * (h1(j as u32, 77) - 0.5)).clamp(-1.6, 0.5); [v(j), v(j - 1), v(j + 1), t - t.floor()] }
