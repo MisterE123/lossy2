@@ -33,7 +33,8 @@ var<private> tn: u32; // where this pixel's square keeps its list; 0: no list
 fn noted(i: u32) -> u32 { if (tn > 0u) { return tl[tn + i]; } return 0u; }
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0); }
 fn beam(q: f32) -> f32 { return exp(-q * q * 90.0) + 0.34 * exp(-pow((q - 0.21) * 13.0, 2.0)) + 0.26 * smoothstep(0.42, 0.25, q) + 0.030 * smoothstep(1.15, 0.4, q); }
-fn torchAt(p: vec3f) -> vec4f { let v = vw.tpos.xyz - p; let r = length(v); let l = v / r; let ax = normalize(vw.fwd.xyz * 8.0 - (vw.tpos.xyz - vw.eye.xyz)); let q = acos(clamp(dot(-l, ax), -1.0, 1.0)); return vec4f(l, vw.torch.w * beam(q) / (r * r + 0.02)); }
+var<private> beamLeft: f32 = 1.0;
+fn torchAt(p: vec3f) -> vec4f { let v = vw.tpos.xyz - p; let r = length(v); let l = v / r; let ax = normalize(vw.fwd.xyz * 8.0 - (vw.tpos.xyz - vw.eye.xyz)); let q = acos(clamp(dot(-l, ax), -1.0, 1.0)); return vec4f(l, beamLeft * vw.torch.w * beam(q) / (r * r + 0.02)); }
 // Is the torch blocked at p? (softer the farther the blocker.) What counts is how high something stands above the plane of the surface at p, so that a floor seen by a low light does not shade itself. g = 0: a point in the air.
 var<private> part: f32; // how much of the first look round was blocked (0..1): in between, the edge of a shadow runs here
 var<private> shE: f32 = -1.0; var<private> shK_: bool = false; /* the shadow is known already (shE), though the rest is asked for in short */
@@ -568,7 +569,7 @@ fn screenAlong(o: vec3f, d: vec3f, start: f32, ratio: f32, count: i32, refine: i
 }
 // A water facet reflects a cone. A depth from the existing picture gives
 // a sphere about the eye. Intersect that sphere with the reflected ray,
-// then project once more at that distance. No search through the field.
+// then project once more at that distance. Only a miss needs the field.
 fn seaProject(p: vec3f) -> vec2f {
   let k = vw.vp * vec4f(p, 1.0);
   return (k.xy / max(k.w, 0.02) * vec2f(0.5, -0.5) + 0.5) / vw.px.xy;
@@ -604,8 +605,11 @@ fn seaMirror(p: vec3f, r: vec3f, wt: f32, sigma: f32, under: bool) -> vec4f {
   }
   let mean = sum / max(count, 1e-4);
   let coverage = fade * count / 3.0;
-  // A partial miss sees farther into the mist along the same ray.
-  return vec4f(mean.rgb * coverage, mix(72.0, mean.w, sqrt(coverage)));
+  // A partial footprint has a real depth. Never push it farther away
+  // by averaging it with a background sample.
+  var path = mean.w;
+  //CAST if (!under && coverage < 0.035) { path = seaStop(p,r); }
+  return vec4f(mean.rgb * coverage,path);
 }
 fn strandAt(c: vec2i) -> vec4f {
   if (wu.eye.w < 0.5) { return vec4f(0); }
@@ -815,7 +819,50 @@ fn airy(d: vec3f, ta: f32, tb: f32, s: Px, c: vec2i, solid: bool) -> vec4f {
       if (tau > 0.0) { /* Lamps shine through no rock: how much of their light comes to what lies round this pixel says how much comes to the air before it. What the rock throws back lights the air as well */ let E = roundAt(c); if (B.x + B.y + B.z > 0.0) { let full = lum(lampAir(s.p, vec3f(0.0))); A += B * select(1.0, sat(lum(E) * 2.5 / max(full, 1e-5)), s.ok && full > 1e-4); } A += E / (4.0 * PI) * (1.0 - exp(-tau)); } } }
   var through = exp(-tau);
   // dust hanging in the beam
-  let fd = vw.fog.w; if (fd > 0.0) { let open = vw.haze.x + vw.haze.y + vw.haze.z > 0.0; if (solid && !open) { let k = exp(-fd * (tb - ta)); through *= k; A *= k; } let t1 = min(tb, 22.0); if (lamp && t1 > ta) { let N = 8; let o = stepsOf(d, vw.tpos.xyz - vw.eye.xyz, ta, t1, 0.5, f32(N)); var ti = ta; var qe = offAxis(vw.eye.xyz + d * ta); for (var i = 0; i < N; i++) { let te = stepAt(o, f32(i) + 1.0); let qa = qe; qe = offAxis(vw.eye.xyz + d * te); let l = torchIn(vw.eye.xyz + d * stepAt(o, f32(i) + 0.5), qa, qe, fall(d, vw.tpos.xyz - vw.eye.xyz, ti, te)); A += vw.torch.rgb * vw.fog.rgb * (min(l.w, 5.0) * seenIn(o, f32(i), d, j) * (te - ti) * 0.016 * fd); ti = te; } } }
+  let fd = vw.fog.w;
+  let sea = basinHere() && !sunk_;
+  if (fd > 0.0 || sea) {
+    let open = vw.haze.x + vw.haze.y + vw.haze.z > 0.0;
+    if (solid && !open) { let k = exp(-fd * (tb - ta)); through *= k; A *= k; }
+    let t1 = min(tb, 22.0);
+    if (lamp && t1 > ta) {
+      let N = 8;
+      let o = stepsOf(d, vw.tpos.xyz - vw.eye.xyz, ta, t1, 0.5, f32(N));
+      var ti = ta;
+      var qe = offAxis(vw.eye.xyz + d * ta);
+      var fog = 0.0;
+      var density = 0.0;
+      var next = 0.0;
+      var span = 7.0;
+      for (var i = 0; i < N; i++) {
+        let te = stepAt(o, f32(i) + 1.0);
+        let qa = qe;
+        qe = offAxis(vw.eye.xyz + d * te);
+        let p = vw.eye.xyz + d * stepAt(o, f32(i) + 0.5);
+        let l = torchIn(p, qa, qe, fall(d, vw.tpos.xyz - vw.eye.xyz, ti, te));
+        var dust = vw.fog.rgb * fd;
+        // The hand and eye are close. Count the loss out to each
+        // scattering point and back, never the air behind that point.
+        //CAST if (sea) {
+        //CAST   if (te > next) {
+        //CAST     let at = vw.eye.xyz + d*next;
+        //CAST     density = seaMist(at,seaOff(waters[0],at.xz)).x;
+        //CAST     next += span;
+        //CAST     span += 2.0;
+        //CAST   }
+        //CAST   let k = density * (te-ti);
+        //CAST   // Backscatter is weak looking into the beam by the hand.
+        //CAST   dust = (dust + vec3f(density)) * exp(-2.0*fog-k) * smoothstep(0.25,2.0,te);
+        //CAST   fog += k;
+        //CAST }
+        if (l.w > 0.00001) {
+          A += vw.torch.rgb * dust * (min(l.w, 5.0) * seenIn(o, f32(i), d, j) * (te - ti) * 0.016);
+        }
+        ti = te;
+      }
+      beamLeft = exp(-fog);
+    }
+  }
   return vec4f(A, through); }
 // What the water itself is like where a sight line begins or enters it: colour, how murky (a flood, milk of a glacier), how fast it takes the light away, how it goes; waves: what is stirred up in it is known
 struct Soup { sea: bool, tint: vec3f, murk: f32, dim: vec3f, milk: f32, waves: bool, v: vec2f }
@@ -849,7 +896,9 @@ fn watery(d: vec3f, ta: f32, tb: f32, o: Soup, sky: vec3f, sun: vec3f, lean: f32
     let all_ = m.x + m.y; let murk = o.murk + all_; let dim = o.dim + dims(siltTint(o.milk, m.y / max(all_, 1e-4)), all_); /* mud of a flood counts as mud */ let some = o.murk * white + all_; let col = some / max(murk, 1e-4) * cloudy(m.y / max(some, 1e-4), b, o.milk);
     let was = exp(-1.4 * om); let now_ = exp(-1.4 * (om + murk * dt)); if (!past) { G += col * sun * (was - now_) + body * (o.murk / max(murk, 1e-4)) * (exp(-om) - exp(-(om + murk * dt))); ok += dim * dt; }
     if (lamp) { let qa = qe; qe = offAxis(pe); let l = torchIn(p, qa, qe, fall(d, select(lw, lm, past), ti, te));
-      /* a lamp over the water sends its light in through the surface, the flatter the less; one in the water lights all round it */ let comes = mix(max(l.y, 0.0) * lean, 0.5, vw.dip.w); if (l.w > 1e-4) { var sees: f32; if (past) { sees = airlit(p); } else { sees = seenIn(q, s, d, j); } G += vw.torch.rgb * sees * select(1.0, turned, past) * (col * (l.w * comes * (was - now_)) + o.tint * exp(-od - 0.5 * dim * dt) * (min(l.w, 5.0) * 0.016 * (0.02 + 0.25 * o.murk) * dt)); } }
+      /* a lamp over the water sends its light in through the surface, the flatter the less; one in the water lights all round it */ let comes = mix(max(l.y, 0.0) * lean, 0.5, vw.dip.w);
+      // The same projected area admits the beam to clear water as to silt.
+      let entry = select(1.0, beamLeft * sat(comes), o.sea && !sunk_); if (l.w > 1e-4) { var sees: f32; if (past) { sees = airlit(p); } else { sees = seenIn(q, s, d, j); } G += vw.torch.rgb * sees * select(1.0, turned, past) * (col * (l.w * comes * (was - now_)) + entry * o.tint * exp(-od - 0.5 * dim * dt) * (min(l.w, 5.0) * 0.016 * (0.02 + 0.25 * o.murk) * dt)); } }
     om += murk * dt; od += dim * dt; ti = te; }
   let rest = max(end - far, 0.0); G += white * cloudy(0.0, 0.0, o.milk) * sun * (exp(-1.4 * om) - exp(-1.4 * (om + o.murk * rest))) + body * (exp(-om) - exp(-(om + o.murk * rest))); r.keep = exp(-ok) * transmission(o.dim, rest); r.glow = G; return r; }
 // what water does to the look of the rock that lies in it: seg: how much water is before it, y: how high the water stands there
@@ -901,6 +950,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   return mix(behind,litDrop,1.0-exp(-sum.x*(1.0+0.23*broken)));
 }
 @fragment fn fs(@builtin(position) fp: vec4f) -> @location(0) vec4f {
+  //CAST seaClock = vw.misc.w;
   EYE = vw.eye.xyz; let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
   var none = !s.ok; let T0 = vw.misc.w; 
   // Does it begin in the air or in water? That is told for every pixel by itself, so the line of the water runs over the picture while the eye goes through, and nothing changes for the whole picture at once
@@ -1136,10 +1186,14 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     iceHistory = -far;
   }
   if (!sunk_ && (!none || wi >= 0) && max(vw.haze.x, max(vw.haze.y, vw.haze.z)) > 0.0) { let k = exp(-vw.fog.w * select(wt, far, wi < 0)); L = L * k + scene_haze(d) * (1.0 - k); }
-  // what lies between the eye and all that: for the eye under water the water up to the surface or to the rock, else the air
+  // The primary depth already stops at the wall. The distance field
+  // can run out inside a long cave while its mouth is still in view.
+  //CAST if (seaHere() && !sunk_) {
+  //CAST   let path = select(far,110.0,none && wi < 0 && pi < 0 && !inFront);
+  //CAST   let a = seaAir(vw.eye.xyz,d,path);
+  //CAST   L = L * a.w + a.rgb;
+  //CAST }
   if (sunk_) { L = L * left + glow; } else { L = L * air.w + air.rgb; }
-  // the air over the open sea comes last: it shines, and dust and mist that lie in it take nothing from that
-  //CAST if (seaHere() && !sunk_) { let a = seaAir(vw.eye.xyz, d, select(far, 110.0, none && wi < 0)); L = L * a.w + a.rgb; }
   // for looking at (MEMO=2): green what was remembered, red what was traced, bluish where no surface was met
   if (vw.f0.w > 0.5) { let kept = textureLoad(om2, c, 0).x != pack2x16snorm(vw.turn.yz * 0.5); L = select(vec3f(0.5, 0.02, 0.02), vec3f(0.02, 0.5, 0.02), kept); if (M.r <= 0.0) { L += vec3f(0.0, 0.0, 0.5); } }
   // less than nothing: this is a mirror or a pane, and the look at it was taken where all looks of this picture were (taa.wgsl)
