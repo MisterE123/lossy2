@@ -321,6 +321,108 @@ fn loose(m: u32, y: f32, mud: f32) -> bool { return y < select(0.40, 0.17, m == 
 fn rolled(h: Hit) -> bool { return h.tag.y < -15.0 && h.mat >= 2u && h.mat <= 4u; }
 // how much of a pile lies under mud here (pileSilt in prim.wgsl), 0 to 1
 fn muddy(h: Hit) -> f32 { return select(0.0, -1.0 - h.dim.x, h.mat == 20u && h.dim.x < 0.0); }
+// The tag and the span in more.w come from Light::sky_span. They travel
+// with the actual shadow-casting lamps, independently of the winning solid.
+fn discSky(l: Light, p: vec3f, n: vec3f) -> vec2f {
+  let v = l.pos + vec3f(0.0, 1.4, 0.0) - p;
+  let r = l.radius / 0.6;
+  let d = max(length(v), 0.01);
+  let side = length(v.xz);
+  let down = max(v.y, 0.0);
+  let rim = (side - 0.65 * r) / (0.28 * down + 0.6 * r);
+  let throat = 1.0 - smoothstep(0.12, 1.28, rim);
+  let foot = 1.0 - smoothstep(l.reach - 4.0, l.reach, distance(l.pos, p));
+  let disc = r * r / (d * d + r * r) * sat((down + r * 0.28) / d);
+  let light = disc * throat * foot * smoothstep(0.0, 0.6, down) * sat(dot(n, v) / d + 0.12);
+  let drip = (side - r) / (0.22 + 0.025 * down);
+  return vec2f(light, 1.0 / (1.0 + drip * drip));
+}
+fn skylit(p: vec3f, n: vec3f) -> vec2f {
+  var best = vec2f(0.0);
+  for (var i = fld.more.w & 65535u; i < (fld.more.w >> 16u); i++) {
+    let l = lights[i];
+    if (l.seed == 0x534b5900u && l.kind == 1u) {
+      let q = discSky(l, p, n);
+      if (q.x > best.x) { best = q; }
+    }
+  }
+  return best;
+}
+// A fresh fall and rain from above expose the rock under older flowstone
+// and scallops. Use the catchment facing up before the normal is known.
+fn scene_exposure(p: vec3f) -> f32 {
+  let day = skylit(p, vec3f(0.0, 1.0, 0.0));
+  return smoothstep(0.001, 0.018, day.x) * (0.96 + 0.04 * day.y);
+}
+// Rain cuts the same grooves that hold the last moisture. Broad seep
+// paths end in finer threads, broken by the bed's own grain and relief.
+struct Patina { cut: f32, soil: f32, moss: f32, film: f32, rain: f32, stain: f32, grain: f32, tone: f32 }
+fn patina(p: vec3f, n: vec3f, mat: u32) -> Patina {
+  var a: Patina;
+  let sky = skylit(p, n);
+  if (sky.x < 0.0001) { return a; }
+  let sun = smoothstep(0.0001, 0.012, sky.x);
+  let slope = smoothstep(0.14, 0.89, n.y);
+  let stone = mat == 5u;
+  var v: array<f32, 5>;
+  let freq = array<vec3f, 5>(vec3f(1.7, 0.18, 1.7), vec3f(8.1, 0.57, 8.1), vec3f(2.9), vec3f(14.5), vec3f(77.0));
+  // Two long seep scales, then patches, hollows and soil grain.
+  for (var i = 0u; i < 5u; i++) { v[i] = gn(p * freq[i] + 7.0); }
+  let wet = sat(0.32 + 0.54 * sky.y + 0.65 * v[0]);
+  let run = sat(0.38 + v[1] + 0.34 * v[0]);
+  let pores = 0.64 * v[2] + 0.52 * v[3] + 0.43 * v[4];
+  let ledge = smoothstep(0.03, 0.94, slope + 0.43 * pores);
+  let wall = 1.0 - slope;
+  // A joint drains at a permeable parting. Its threads die away down
+  // the face. On loose debris it is the drip ring that washes fines out.
+  var feed = sky.y;
+  if (mat == 1u || mat == 10u) {
+    let below = max(0.0, LYB.hi - Q);
+    feed = (1.0 - smoothstep(0.06, 0.21 + 1.17 * LYB.h, below)) *
+        smoothstep(-0.18, 0.23, v[0] + 0.32 * (LYB.h - 0.5));
+  }
+  let channel = run * run * wet * sun * (0.08 + 0.92 * feed);
+  a.rain = wet * sun;
+  a.cut = channel * (wall + 1.42 * slope * sky.y);
+  a.stain = channel * (0.35 + 0.65 * wall);
+  a.film = smoothstep(0.0001, 0.004, sky.x) * wet * sat(0.04 + 0.91 * run * feed + pores);
+  // Millimetres of trapped humus and cushions. Grit protrudes through
+  // shallow deposits. Little earth stays on the caps of loose blocks.
+  let splash = smoothstep(0.54, 0.94, sky.y + 0.19 * pores);
+  let trap = max(0.0, 0.38 + 0.74 * ledge + 0.67 * pores - 0.37 * run);
+  let earth = sun * ledge * select(1.0, 0.23, stone) * (1.0 - 0.95 * splash);
+  a.soil = earth * trap * max(0.0, 4.7 + 9.6 * pores - 2.4 * run);
+  let light = smoothstep(0.002, 0.021, sky.x);
+  a.moss = light * wet * (0.31 + 0.69 * ledge) * (1.0 - splash) *
+      max(0.0, 15.0 * (wet - 0.52 + pores) + 1.6 * run * feed);
+  if (mat == 2u) { a.moss = 0.0; }
+  a.tone = sat(0.46 + v[2] + 0.52 * v[3]);
+  a.grain = sat(0.5 + v[4] + 0.42 * v[3]);
+  return a;
+}
+fn weather(m0: Mat, p: vec3f, n: vec3f, mat: u32) -> Mat {
+  var m = m0;
+  let a = patina(p, n, mat);
+  if (a.rain + a.soil == 0.0) { return m; }
+  let wash = a.rain * (1.0 - a.stain);
+  m.albedo = mix(m.albedo, vec3f(lum(m.albedo) * 1.48), 0.38 * wash);
+  let oxide = mix(vec3f(0.14, 0.055, 0.021), vec3f(0.014, 0.010, 0.008), a.tone);
+  m.albedo = mix(m.albedo, oxide, 0.74 * a.stain);
+  m.albedo = mix(m.albedo, mix(vec3f(0.009, 0.017, 0.016), vec3f(0.029, 0.048, 0.016), a.tone), 0.87 * a.film);
+  let soil = a.soil / (0.84 + a.soil);
+  m.albedo = mix(m.albedo, mix(vec3f(0.005, 0.003, 0.002), vec3f(0.108, 0.054, 0.021), a.grain * (0.19 + 0.84 * a.tone)), soil);
+  m = wetten(m, sat(0.33 * a.rain + 0.6 * a.cut) * (1.0 - m.wet));
+  m.rough = mix(m.rough, 0.86 - 0.21 * a.rain, soil);
+  m.wet *= 1.0 - 0.86 * soil;
+  let matting = smoothstep(0.0, 5.0, a.moss);
+  // Low wet lobes lie flat under the taller, drier cushion tips.
+  let thallus = vec3f(0.009, 0.026, 0.015) * (0.68 + 0.6 * a.tone);
+  let tuft = mix(vec3f(0.009, 0.021, 0.008), vec3f(0.046, 0.060, 0.012), a.tone);
+  let green = mix(thallus, tuft, smoothstep(0.6, 5.0, a.moss - 1.4 * a.rain));
+  m.albedo = mix(m.albedo, green * (0.48 + 0.9 * a.grain), 0.89 * matting);
+  m.rough = mix(m.rough, mix(0.39, 0.88, smoothstep(0.0, 6.0, a.moss)), matting);
+  return m;
+}
 fn scene_micro(p: vec3f, n: vec3f, raw: Hit) -> f32 {
   let h1 = exposed(p, n.y, raw);
   if (h1.mat == 27u && fld.cnt.w != 0u) {
@@ -334,19 +436,32 @@ fn scene_micro(p: vec3f, n: vec3f, raw: Hit) -> f32 {
     let top = smoothstep(0.12, 0.65, n.y);
     return 0.012 + mix(0.002 * gn(p * 41.0), planed(p, true).y, top);
   }
-  var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; /* one call only: written twice it doubles the longest function there is */ var k = vec2f(0.0); if (isTill(h1) && h.mat == 3u) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); k = planed(p, false); } d = micro0(p, n, h); d = mix(d, 0.024 + k.y, k.x); }
+  var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; /* one call only: written twice it doubles the longest function there is */ var k = vec2f(0.0); if (isTill(h1) && h.mat == 3u) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); k = planed(p, false); } d = micro0(p, n, h); d = mix(d, 0.024 + k.y, k.x);
+    // The normal is differenced three times inside the cover loop.
+    // Use the rock's existing noise samples here. The full catchment
+    // and fine organic grain are only needed on the resolved face.
+    if (fld.more.w != 0u && daylightSurface(h.mat)) {
+      let sky = skylit(p, n);
+      let sun = smoothstep(0.0004, 0.016, sky.x);
+      let pocket = sat(0.51 + B[3] + 0.42 * B[4]);
+      let fill = sun * smoothstep(0.14, 0.88, n.y) * (1.0 - sky.y);
+      if (h.mat == 20u) {
+        d = mix(d, 0.018 + 0.009 * B[5] + 0.004 * B[7], fill * 0.86);
+      }
+      d += 0.016 * fill * pocket - 0.009 * sun * sky.y * smoothstep(0.08, 0.49, B[4]);
+    }
+  }
   if (netOn_) { netK_ = mudBreak(netQ_, netD_.x, netD_.y, netD_.z, FOOT_); if (!netOnly_) { CRK = netK_.dark; d += 0.75 * netK_.t; } } return d; }
 fn micro0(p: vec3f, n: vec3f, h: Hit) -> f32 {
   if (h.mat == 31u) { return 0.0; }
   if (h.mat == 32u || h.mat == 33u) { /* rust stands in scales */ return 0.0003 * gn(p * 90.0) + 0.0002 * gn(p * 260.0) + 0.0009 * smoothstep(0.05, 0.35, gn(p * 5.0) + 0.5 * gn(p * 31.0)) * gn(p * 150.0); }
   if (h.mat == 30u) { let dk = deckOf(h); if (dk > 0u) { return deck(p, n, h, dk).x; } return conc(p, n, h).x; }
-  if (h.mat == 29u) { let on = smoothstep(0.98, 0.6, length(h.lp / h.dim)) * smoothstep(0.2, 0.7, n.y); return 0.006 * gn(p * 5.0) + 0.004 * gn(p * 13.0) + on * (0.008 * abs(gn(p * 17.0)) + 0.0035 * gn(p * 70.0)) + 0.012; }
   let rk = (isRock(h.mat) && !isSoot(h)) || loose(h.mat, n.y, muddy(h)) || h.mat == 21u; var d = 0.0; /* what crept over the edge of a path lies there in lobes and runs out into nothing */ if (h.tag.y > 8.5 && h.mat <= 4u) { d = 0.017 * gn(p * 3.6) + 0.011 * gn(p * 9.5) + 0.006 * gn(p * 24.0) + 0.003 * gn(p * 60.0); } var k = 1.0; var m = h.mat; if (rk) { m = 1u; } SD = 1.0; if ((m >= 2u && m <= 4u) || m == 19u) { let b = bed(p); if (m == 19u || h.tag.x < 0.5) { m = u32(b.x); SD = b.y; } } let sunk = muddy(h); if (sunk > 0.90 && m == 20u) { m = select(4u, 2u, bed(p).x < 2.5); SD = 0.3; }
   if (h.mat == 9u && h.tag.y < 0.5) { k = glaze(p, n, h); if (k > 0.5) { m = 8u; } } d = microOf(m, p, n, h); if (h.mat == 20u && m != 20u && m != 1u) { /* as high as the clay between the stones is, where this begins */ d += 0.036 * mix(0.45, 1.05, 1.0 - smoothstep(0.018, 0.055, FOOT_)) - 0.013; } if (h.mat == 9u && m == 8u) { d = clamp(d + 0.013 * smoothstep(0.5, 0.60, k), -0.03, 0.03); }
   if (h.mat == 19u && m != 3u) { let b = boot(h); d = mix(d, -0.016 + 0.3 * d + 0.0045 * step(0.45, fract(h.lp.z * 46.0 + abs(h.lp.x) * 16.0)) * step(0.012, abs(h.lp.z + 0.028)), b.x) + 0.005 * b.y; }
   if (h.mat == 23u) { let g = great(h, 0.004 * vec2f(B[4], B[5])); let bare = smoothstep(-0.22, 0.02, B[3] + 0.4 * B[13] + 0.3 * B[4] + 0.10); d = mix(d, d * 0.6 + g.x * bare, sat(abs(g.x) * 300.0) * bare); }
   if (h.mat == 21u) { d *= select(1.0, 0.45, h.dim.y > 1.02 && h.dim.y < 1.04); }
-  if (h.mat == 10u) { d = d * 0.6 + 0.02 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } if (h.mat <= 10u || h.mat >= 19u) { d += 0.012; } return d; // raised a little, so that hollows do not lie behind the broad shape the shadows know
+  if (h.mat == 10u) { d = d * 0.93 + 0.011 * (1.0 - 2.5 * abs(gn(p * vec3f(3.6, 0.22, 3.6)))); } if (h.mat <= 10u || h.mat >= 19u) { d += 0.012; } return d; // raised a little, so that hollows do not lie behind the broad shape the shadows know
 }
 fn lineSeg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let v = b - a; let t = clamp(dot(p - a, v) / dot(v, v), 0.0, 1.0); return length(p - a - v * t); }
 // ---- Ice is looked into, not at. Two numbers make all its colours: air (s: how strongly bubbles turn the light about, per metre) and dirt (c: what rock dust takes, per metre of green). Ice itself takes red fifty times as strongly as blue (Warren and Brandt 2008), so where air is missing the light goes far and comes back blue; where dust lies in it, green-grey, brown, black. docs/ICE.md 2.5
@@ -557,6 +672,9 @@ fn scoured(p: vec3f, up: f32) -> Mat {
   let a = vec3f(0.069, 0.078, 0.081) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(cut, 0.0));
   return wetten(mat0(a, 0.51), 0.50 + 0.32 * smoothstep(-0.2,0.25,gn(p*3.1)));
 }
+fn daylightSurface(m: u32) -> bool {
+  return (m >= 1u && m <= 10u) || m == 19u || m == 20u || m == 21u || (m >= 23u && m <= 27u);
+}
 // The wet rock shows through the last few centimetres of dirty ice.
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
   let exposedHit = exposed(p, ng.y, h0);
@@ -610,11 +728,13 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
   }
   let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, exposedHit); }
   //CAST if (seaHere()) { m = tide(m, p, n, isRock(h.mat) || h.mat == 20u || h.mat == 5u, h.mat == 4u); }
-  if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
+  if (damp > 0.0) { m = wetten(m, 0.8 * damp); }
+  if (fld.more.w != 0u && daylightSurface(h.mat)) { m = weather(m, p, ng, h.mat); }
+  return m;
 }
 fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
-  if (h.mat == 29u) { var g = rockOf(5u, p, n, ng, h, c); let k = smoothstep(0.98, 0.55, length(h.lp / h.dim) + 0.22 * gn(p * 0.9) + 0.12 * gn(p * 4.0)); let gr = 0.5 + 0.6 * gn(p * 11.0) + 0.5 * gn(p * 60.0); let soil = k * smoothstep(0.45, 0.8, n.y + 0.3 * gn(p * 1.7)); g.albedo = mix(g.albedo, vec3f(0.085, 0.062, 0.042) * (1.0 + 0.6 * gn(p * 23.0) + 0.5 * gn(p * 90.0)), soil * 0.85); let on = k * smoothstep(0.15, 0.65, n.y + 0.35 * gn(p * 2.3) + 0.2 * gn(p * 9.0)); g.albedo = mix(g.albedo, mix(vec3f(0.030, 0.050, 0.014), vec3f(0.105, 0.140, 0.036), sat(gr)), on * 0.92); g.rough = mix(g.rough, 0.95, on); return g; }
-  if (h.mat == 28u) { var g = mat0(vec3f(0.8), 1.0); g.glow = vec3f(7.0, 7.7, 8.2); return g; }
+  if (h.mat == 28u) { var g = mat0(vec3f(0.8), 1.0); let haze = sat(0.41 + 0.55 * gn(p * 0.38) + 0.22 * gn(p * 0.95));
+    g.glow = mix(vec3f(0.27, 0.48, 0.73), vec3f(0.76, 0.82, 0.87), haze); return g; }
   // the glass of a lamp: dusty and dead, or burning
   if (h.mat == 31u) { /* dust and dried splashes on it */ var g = mat0(srgb(vec3f(0.36, 0.34, 0.29)) * (0.8 + 0.4 * gn(p * 60.0) + 0.3 * gn(p * 19.0)), 0.42); let gel = u32(h.tag.y + 0.1) / 2u; if (gel > 0u) { g.albedo = array<vec3f, 4>(vec3f(0.20, 0.012, 0.010), vec3f(0.012, 0.10, 0.025), vec3f(0.010, 0.030, 0.17), vec3f(0.24, 0.10, 0.012))[min(gel, 4u) - 1u]; } if (h.tag.x > 0.5) { g.glow = vec3f(9.0, 5.8, 2.9); if (gel > 0u) { g.glow = g.albedo * 50.0; } } return g; }
   // zinc gone dull and white, with rust where it is worn through; and old enamel on sheet iron, chipped
@@ -696,8 +816,9 @@ fn strikew(q: Alive, i: u32, n: u32, t: f32) -> Soft {
     let P = 0.5 + 1.1 * r2.x; let turn = floor(t / P + r.z); let f = fract(t / P + r.z); let g = h33(vec3f(f32(i), id, 17.0 + turn)); let a = g.x * 6.2832; let R = W * 0.7 * sqrt(g.y) + (0.03 + 0.075 * min(force, 4.5)) * (0.25 + 0.75 * f) * (0.3 + 0.9 * g.z); s.p = q.pos + vec3f(cos(a) * R, 0.004, sin(a) * R); let b = (0.0022 + 0.0075 * r2.y * r2.y * min(0.5 + 0.35 * force, 1.6)); s.a = vec3f(b, 0.0, 0.0); s.b = vec3f(0.0, 0.0, b * (0.8 + 0.4 * r2.z)); s.body = q_clear() * (0.55 + 0.7 * r2.z); s.alpha = min(0.22 + 0.14 * force, 0.62) * smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.65, f); s.cover = 0.75; return s; }
   let P = 4.0 + 3.0 * r2.x; let f = fract(t / P + r.z); let big = smoothstep(2.2, 9.0, force) * smoothstep(5.4, 10.8, sp); s.p = foot + e0 * (0.15 + 0.9 * f * r2.y) + vec3f(0.0, 0.05 + 0.55 * f * r2.z, 0.0); s.a = vec3f(0.08 + 0.26 * f); s.body = q_clear() * 0.9; s.alpha = 0.045 * big * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.4, f); s.cover = 0.5; return s; }
 // day falling through a hole: motes and thin mist in a widening shaft, turning slowly. par: radius above, height, how much wider below
-fn shaft(q: Alive, i: u32, n: u32, t: f32) -> Soft { let id = f32(q.seed); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let f = fract(r.y + t * (0.004 + 0.004 * r2.x)); let R = q.par.x * (1.0 + (q.par.z - 1.0) * f); let a = r.x * 6.2832 + 0.02 * t * (r2.y - 0.5); let rr = R * sqrt(r.z); var s: Soft; s.p = q.pos + vec3f(cos(a) * rr + 0.05 * f * q.par.y, -f * q.par.y, sin(a) * rr + 0.05 * f * q.par.y); let edge = smoothstep(1.0, 0.55, rr / R) * smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.8, f);
-  if (i % 3u == 0u) { s.a = vec3f(0.004 + 0.004 * r2.z); s.glow = q.color * 0.9; s.alpha = 0.55 * edge * (0.5 + 0.5 * sin(t * 0.7 + r.x * 90.0)); s.cover = 0.1; } else { s.a = vec3f(1.1 + 1.5 * r2.z) * (0.7 + 0.8 * f); s.glow = q.color * (0.20 - 0.12 * f); s.alpha = 0.0065 * edge; s.cover = 0.05; } return s; }
+fn shaft(q: Alive, i: u32, n: u32, t: f32) -> Soft { let id = f32(q.seed & 65535u); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let f = fract(r.y + t * (0.004 + 0.004 * r2.x)); let R = q.par.x * (1.0 + (q.par.z - 1.0) * f); let a = r.x * 6.2832 + 0.02 * t * (r2.y - 0.5); let rr = R * sqrt(r.z); var s: Soft; s.p = q.pos + vec3f(cos(a) * rr + 0.05 * f * q.par.y, -f * q.par.y, sin(a) * rr + 0.05 * f * q.par.y); let sky = skylit(s.p, vec3f(0.0, 1.0, 0.0));
+  let edge = smoothstep(0.0, 0.14, sky.x) * (1.0 - smoothstep(0.52, 1.0, rr / R)) * smoothstep(0.0, 0.07, f) * (1.0 - smoothstep(0.75, 1.0, f));
+  if (i % 3u == 0u) { s.a = vec3f(0.004 + 0.004 * r2.z); s.glow = q.color * 0.9; s.alpha = 0.55 * edge * (0.5 + 0.5 * sin(t * 0.7 + r.x * 90.0)); s.cover = 0.1; } else { s.a = vec3f(1.1 + 1.5 * r2.z) * (0.7 + 0.8 * f); s.glow = q.color * (0.20 - 0.12 * f); s.alpha = 0.0032 * edge; s.cover = 0.05; } return s; }
 // what flies up when someone jumps into water: a crown of fingers that breaks into drops, then the spout from the middle where the hollow falls shut, and a breath of spray. par: when, how hard, a turn
 fn crown(q: Alive, i: u32, n: u32, t0: f32) -> Soft { let t = t0 - q.par.x; let F = q.par.y; let id = f32(q.seed); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let k = f32(i) / f32(n); var s: Soft; s.body = q.color * (0.35 + 1.9 * r2.y * r2.y); s.cover = 0.45; let big = sqrt(F);
   if (k < 0.74) { /* the crown: some twenty fingers, each a string of drops, the first are the fastest */ let m = floor(r.x * 21.0); let g = h33(vec3f(m, id, 7.0)); let a = (m + 0.5 + (g.x - 0.5) * 0.9 + (r2.x - 0.5) * 0.55) / 21.0 * 6.2832 + q.par.z; let f = r.y; let start = 0.02 + 0.13 * f; let tau = t - start; let up = big * (1.5 + 2.1 * g.y) * (1.0 - 0.62 * f) * (0.85 + 0.3 * r2.z); let away = big * (0.75 + 0.9 * g.z) * (0.75 + 0.5 * r.z); let R0 = 0.20 + 0.16 * F * sqrt(start * 6.0); let e = vec3f(cos(a), 0.0, sin(a)); s.p = q.pos + e * (R0 + away * tau) + vec3f(0.0, up * tau - 4.9 * tau * tau, 0.0); let v = e * away + vec3f(0.0, up - 9.8 * tau, 0.0); let thin = 0.0026 + 0.0120 * pow(r2.y, 3.0); s.a = normalize(cross(v, vec3f(e.z, 0.0, -e.x) + 0.01)) * thin; s.b = v * (0.007 + 0.010 * r2.x) + normalize(v) * thin; s.alpha = 0.62 * step(0.0, tau) * smoothstep(-0.02, 0.01, s.p.y - q.pos.y); }
@@ -712,11 +833,219 @@ fn dropw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   /* the burst. On sand there is hardly one; on hard ground it flies flat, out of water it rises */ let u = since - T; if (u < 0.0 || q.color.x > 3.5) { return s; } let w = h33(vec3f(f32(i), id, turn)); let wet = q.color.x > 1.5; let v0 = min(sqrt(H), 2.2); let up = v0 * select(0.35 + 0.35 * w.y, 0.55 + 0.45 * w.y, wet); let life = up / 4.905; if (u > life) { return s; } let a = (f32(i) + w.x) * 1.0472; let out = v0 * select(0.55, 0.22, wet) * (0.5 + w.z);
   s.p = q.pos + vec3f(cos(a) * out * u, -H + 0.004 + up * u - 4.905 * u * u, sin(a) * out * u); s.a = vec3f(R * (0.22 + 0.25 * w.z)); s.alpha = 0.55; return s; }
 fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { if (q.kind == 3u) { return dropw(q, i, n, t); } if (q.kind == 2u) { return crown(q, i, n, t); } if (q.kind == 1u) { return shaft(q, i, n, t); } if (q.kind == 5u) { return filmw(q, i, n, t); } if (q.kind == 4u) { return strikew(q, i, n, t); } if (q.kind != 0u) { var s: Soft; return s; } return fallw(q, i, n, t); }
-// ---- ferns, where day comes down a hole. A frond rises from the crown, bows over, and carries its leaflets in pairs
+// The older, outer fronds lose their colour and collapse first. The younger
+// ones unfurl toward the sky. Each segment and pair share one curved stem.
 var<private> LEAF: bool;
-fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
-  LEAF = true; let id = f32(q.seed % 4096u); let F = 8u; let f = i % F; let k = i / F; let r = h33(vec3f(f32(f), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let a = (f32(f) + 0.7 * r.x) / f32(F) * 6.2832; let L = q.par.x * (0.55 + 0.6 * r.y); let out = vec3f(cos(a), 0.0, sin(a)); let per = f32(n / F) * 0.5; let u = (floor(f32(k) * 0.5) + 0.6) / per; let sd = select(-1.0, 1.0, (k & 1u) == 0u);
-  let lean = 0.45 + 0.5 * r.z; let sway = 0.012 * sin(t * 0.9 + id + u * 2.0) * u; let pos = q.pos + out * L * (lean * u + 0.25 * u * u) + vec3f(0.0, L * (0.95 * u - 0.72 * u * u) + sway, 0.0); let tan_ = normalize(out * (lean + 0.5 * u) + vec3f(0.0, 0.95 - 1.44 * u, 0.0)); let side = normalize(cross(tan_, vec3f(0.0, 1.0, 0.0))); let len = 0.17 * L * pow(sin(3.1 * min(u * 0.80 + 0.17, 1.0)), 0.8) * (0.85 + 0.3 * r2.x);
-  var s: Leaf; s.b = (side * sd * 0.94 + tan_ * 0.30 - vec3f(0.0, 0.16, 0.0)) * len; s.a = tan_ * (0.40 * L / per); s.p = pos + s.b * 0.95; s.n = normalize(cross(s.a, s.b) * sd + vec3f(0.0, 0.2, 0.0)); s.alb = mix(q.color, vec3f(0.26, 0.17, 0.07), step(0.93, r.x) * 0.8) * (0.7 + 0.6 * r2.y); s.rough = 0.5; s.thru = 0.45; s.open = 0.0; return s; }
-fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { if (!LEAF) { return vec3f(0.0); } var L = vec3f(0.0); for (var i = 0u; i < min(fld.cnt.y, 6u); i++) { let q = lights[i]; let w = q.pos - p; let r = length(w); if (r > q.reach || q.kind > 1u) { continue; } var k = (0.35 + 0.65 * abs(dot(n, w / r))) / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { k *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / r, q.dir)); } L += q.color * k * 0.45; } return L; }
-const REACH_: f32 = 0.02; // how far the broad relief may set a surface back outside the box of its solid
+fn scene_leaf(q: Alive, i: u32, n: u32, time: f32) -> Leaf {
+  LEAF = true;
+  let up = vec3f(0.0, 1.0, 0.0);
+  let id = vec2f(f32(q.seed & 65535u), f32(q.seed >> 16u));
+  let rnd = h33(vec3f(id, f32(i) + 80.0));
+  var s: Leaf;
+  if (q.kind == 5u || q.kind == 6u) {
+    let dz = vec3f(sin(q.par.z), 0.0, cos(q.par.z));
+    let N = dz * sqrt(max(0.0, 1.0 - q.par.y * q.par.y)) + up * q.par.y;
+    let X = cross(up, dz);
+    let Z = cross(N, X);
+    let a = rnd.x * 6.2832;
+    let radial = X * cos(a) + Z * sin(a);
+    let scale = q.par.x;
+    let stub = q.kind == 5u && i < 22u;
+    let j = i - select(0u, 22u, q.kind == 5u && !stub);
+    let d = sqrt(rnd.y);
+    let mound = sqrt(1.0 - rnd.y);
+    let axis = normalize(N + radial * (0.26 + 0.54 * d));
+    s.n = axis;
+    s.rough = 0.88;
+    if (stub) {
+      // Old stipe bases shelter the bud. Spent roots radiate into the seam.
+      let root = i < 6u;
+      s.b = select(axis * (0.010 + 0.022 * rnd.z), radial * scale * 0.85 - N * 0.033, root);
+      s.a = cross(N, radial) * select(0.0068, 0.0024, root);
+      s.p = q.pos + radial * 0.014 * d + s.b + N * select(-0.013, 0.019, root);
+      s.shape = select(6u, 4u, root);
+      s.alb = vec3f(0.10, 0.040, 0.012) * (0.24 + rnd.y);
+    } else {
+      let height = (0.012 + 0.40 * scale) * mound * (0.79 + 0.37 * rnd.z);
+      let foot = q.pos + radial * scale * d * (0.91 + 0.23 * rnd.z);
+      s.b = axis * (0.006 + 0.5 * height);
+      s.a = X * (0.0023 + 0.0019 * rnd.z);
+      s.p = foot + s.b - N * 0.009;
+      s.alb = q.color * (0.57 + 0.73 * rnd.z);
+      s.shape = 5u;
+      if (j < 11u) {
+        s.p = q.pos + (radial * d * 0.64 + N * mound * 0.25) * scale;
+        s.a = cross(N, radial) * scale * 0.40;
+        s.b = (radial - N * 0.37) * scale * 0.54;
+        s.alb *= 0.28;
+        s.shape = 6u;
+      }
+    }
+    return s;
+  }
+  if (q.kind == 4u) {
+    let j = i % 3u;
+    let f = h33(vec3f(id, f32(j)));
+    let t = (f32(i / 3u) + 0.5) / 8.0;
+    let axis = vec3f(q.par.y, 0.0, q.par.z);
+    let side = cross(axis, up);
+    let d = axis * (0.15 + 0.33 * f.x) + side * (f.z - 0.5);
+    let l = q.par.x * (0.5 + 0.6 * f.y);
+    s.p = q.pos + l * (d * t * (1.5 - t) - up * t) + 0.018 * side * sin(10.0 * t + f.y);
+    s.b = (l * (d * (1.5 - 2.0 * t) - up) + 0.18 * side * cos(10.0 * t + f.y)) * 0.070;
+    s.a = side * (0.018 - 0.016 * t);
+    s.n = axis;
+    s.alb = q.color * (0.70 + 0.46 * rnd.x);
+    s.rough = 0.85;
+    s.shape = 4u;
+    return s;
+  }
+  if (q.kind == 1u) {
+    let N = vec3f(q.par.y, sqrt(max(0.01, 1.0 - dot(q.par.yz, q.par.yz))), q.par.z);
+    let x = normalize(cross(N, vec3f(0.0, 0.0, 1.0)));
+    let z = cross(x, N);
+    let wind = h33(vec3f(id, 9.0));
+    let a = wind.x * 6.2832;
+    let axis = x * cos(a) + z * sin(a);
+    let across = cross(axis, N);
+    let size = q.par.x;
+    if (i < 5u) {
+      let side = select(1.0, -1.0, i == 4u);
+      let dir = select(axis, normalize(axis + across * side * (0.43 + rnd.z)), i >= 3u);
+      let root = axis * select((f32(i) - 1.5) * 0.14, (f32(i) - 3.5) * 0.12, i >= 3u);
+      s.b = dir * size * select(0.078, 0.058, i >= 3u);
+      s.shape = 4u;
+      s.a = cross(N, dir) * (0.006 - f32(i) * 0.0009) * size;
+      s.p = q.pos + root * size + s.b;
+      let rot = 0.52 + 1.25 * smoothstep(0.56, 0.98, wind.z);
+      s.p = q.pos + (s.p - q.pos) * rot;
+      s.a *= rot * (0.80 + 0.38 * rnd.x);
+      s.b *= rot;
+      s.alb = q.color * (0.22 + 0.33 * wind.y);
+      s.n = N;
+    } else {
+      let angle = a + 5.0 * rnd.x;
+      let dir = x * cos(angle) + z * sin(angle);
+      let l = (0.023 + 0.048 * rnd.y * rnd.y) * size;
+      let loc = h33(vec3f(id, f32(i) + 46.0)) - 0.5;
+      s.p = q.pos + (axis * loc.x * 0.4 + across * loc.z * 0.24) * size + N * (0.026 * loc.y + 0.014 * rnd.z);
+      s.b = (dir + N * 0.59 * loc.y) * l;
+      s.shape = 6u;
+      s.a = (cross(N, dir) + N * 0.6 * loc.x) * l * (0.28 + 0.38 * rnd.z);
+      s.n = normalize(cross(s.b, s.a));
+      s.alb = mix(q.color * 0.21, vec3f(0.156, 0.059, 0.013), rnd.z * rnd.z);
+    }
+    s.rough = 0.69;
+    return s;
+  }
+  let F = u32(q.par.y);
+  let f = i % F;
+  let k = i / F;
+  let pairs = (n / F - 12u) / 2u;
+  let r = h33(vec3f(id, f32(f)));
+  let bend = h33(vec3f(id, f32(f) + 20.0));
+  let age = (f32(f) + r.z) / f32(F);
+  let wood = q.kind == 0u;
+  let isRound = q.kind == 3u;
+  let dead = !isRound && f32(f + 1u) >= 0.92 * f32(F) && (wood || r.z > 0.46);
+  let young = wood && f == 0u && bend.x > 0.47;
+  let a = f32(f) * 2.39996 + 6.2832 * h33(vec3f(id, 40.0)).x + 0.66 * r.x;
+  let wall = vec3f(sin(q.par.z), 0.0, cos(q.par.z));
+  let along = cross(wall, up);
+  var lift = up;
+  var out = vec3f(cos(a), 0.0, sin(a));
+  var arc = 1.37 + 1.17 * age + 0.57 * (bend.x - 0.5);
+  var start = 0.02 + 0.31 * age + 0.2 * (bend.z - 0.5);
+  var L = clamp(q.par.x * (0.75 + 0.47 * r.y), min(0.30, q.par.x), 0.70);
+  if (dead) { start = 1.04; arc = 1.01; L *= 0.84; }
+  if (young) { arc = 0.48; L *= 0.73; }
+  if (!wood) {
+    out = normalize(wall + along * sin(a) * 1.9);
+    start = 0.61 + age * 0.96;
+    arc = 1.42 + 0.76 * bend.x;
+    L = clamp(q.par.x * (0.66 + 0.51 * r.y), 0.20, 0.50);
+    if (dead) { start = 1.63; arc = 1.84; L *= 0.87; }
+    if (isRound) {
+      lift = wall;
+      out = normalize(along * sin(a) + up * (cos(a) - 0.30));
+      start = 0.90 + 0.40 * age;
+      arc = 0.68 + 0.29 * bend.x;
+      L = q.par.x * (0.70 + 0.32 * r.y);
+    }
+  }
+  let side = cross(out, lift);
+  let stem = k < 12u;
+  let sd = select(-1.0, 1.0, k % 2u == 1u);
+  let t0 = (floor((f32(k) - 12.0) * 0.5) + 0.40 + sd * (0.08 + 0.14 * r.x) + 0.14 * (rnd.z - 0.5)) / f32(pairs);
+  let t = clamp(t0, 0.0, 1.0);
+  let barePart = select(0.16, 0.24, wood);
+  let u = select(barePart + (1.0 - barePart) * (1.18 * t - 0.18 * t * t), (f32(k) + 0.5) / 12.0, stem);
+  let turn = start + u * arc;
+  let sweep = 0.27 * (bend.z - 0.5);
+  let pos = q.pos + L * ((lift * (sin(turn) - sin(start)) + out * (cos(start) - cos(turn))) / arc + side * sweep * u * u);
+  let tangent = lift * cos(turn) + out * sin(turn) + side * (2.0 * sweep * u);
+  let dir = normalize(tangent);
+  let face = normalize(cross(side, dir));
+  let twist = select((bend.y - 0.5) * (0.36 + 1.4 * u) + (r.x - 0.5) * u,
+      0.63 * dot(side, wall) + (bend.y - 0.5) * 0.58, q.kind == 2u);
+  let rank = normalize(cross(dir, face) + face * twist);
+  let normal = normalize(cross(rank, dir));
+  let tint = q.color * (0.66 + 0.51 * r.x + 0.29 * u);
+  if (stem) {
+    s.p = pos;
+    s.b = tangent * (L * 0.044);
+    s.a = rank * mix(select(0.0019, 0.00046, isRound), 0.00024, u);
+    s.alb = mix(vec3f(0.061, 0.026, 0.009), tint * 1.32, smoothstep(0.06, 0.35, u));
+    if (isRound) { s.alb = vec3f(0.009, 0.005, 0.003); }
+    if (young && k >= 9u) {
+      let angle = (f32(k) - 8.5) * 1.46;
+      let tip = start + 0.75 * arc;
+      let base = q.pos + L * ((lift * (sin(tip) - sin(start)) + out * (cos(start) - cos(tip))) / arc + side * sweep * 0.5625);
+      s.p = base + 0.045 * L * (lift * sin(angle) + out * (1.0 - cos(angle)));
+      s.b = (lift * cos(angle) + out * sin(angle)) * (0.037 * L);
+      s.a = rank * 0.005;
+    }
+    s.shape = 4u;
+  } else {
+    let lance = (1.04 + 0.09 * sin(5.6 * t + 0.42)) * (1.0 - pow(t, 2.1));
+    let outline = select(1.0 - 0.95 * pow(t, 1.55), lance, wood);
+    let spread = select(0.155 * L, clamp(0.18 * L, min(0.061, 0.21 * L), 0.094), wood);
+    var len = spread * max(0.048, outline) * (0.89 + 0.20 * rnd.x);
+    var width = (select(0.64, 0.77, wood) - 0.24 * t) * L * (1.0 - barePart) / f32(pairs) * (0.87 + 0.22 * rnd.y);
+    if (isRound) {
+      len = mix(0.0031, 0.006, r.x) * (1.0 - 0.51 * t * t);
+      width = min(len * 0.50, L * 0.40 / f32(pairs));
+    }
+    if (young) { len *= 0.24 * (1.0 - smoothstep(0.25, 0.68, t)); width *= 0.65; }
+    let tilt = 0.12 + 0.28 * t + 0.40 * t * t + (rnd.y - 0.5) * 0.17;
+    let cup = (rnd.z - 0.5) * 0.43 + 0.32 * (1.0 - u);
+    s.b = normalize(rank * sd + dir * tilt + normal * cup - up * (0.07 + 0.19 * rnd.x)) * (0.5 * len);
+    s.a = normalize(dir + normal * (rnd.z - 0.5) * 0.57) * width;
+    s.p = pos + s.b * 0.98;
+    s.alb = tint * (0.78 + 0.34 * rnd.y) * select(vec3f(1.13, 1.08, 0.84), vec3f(0.49, 0.60, 0.53), wood);
+    s.shape = select(q.kind, 1u, wood);
+  }
+  let fading = smoothstep(0.49, 0.89, age) * smoothstep(0.04, 0.84, u + 0.22 * rnd.x);
+  s.alb = mix(s.alb, vec3f(0.066, 0.047, 0.009), fading * 0.77);
+  if (young) { s.alb *= vec3f(1.77, 1.41, 0.98); }
+  if (dead) { s.alb = vec3f(0.076, 0.036, 0.013) * (0.38 + 0.67 * rnd.x); }
+  s.n = select(normalize(cross(s.b, s.a) * sd + 0.001 * normal), normal, stem);
+  s.rough = 0.48 + 0.27 * age;
+  s.thru = select(select(0.36, 0.59, q.kind == 2u), 0.09, dead || stem);
+  return s;
+}
+fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f {
+  // The spot carries the shadow of the centre of the opening. The sky
+  // around it is extended. Evaluate that part with the resolved normal,
+  // since a splat's mean irradiance loses the relief at grazing incidence.
+  if (fld.more.w == 0u) { return vec3f(0.0); }
+  if (!LEAF) {
+    let day = skylit(p, n);
+    return vec3f(5.1, 6.3, 7.6) * day.x * (1.0 + 2.6 * smoothstep(0.025, 0.24, day.x));
+  }
+  let back = n.y < 0.0;
+  let sky = skylit(p, select(n, -n, back));
+  return select(vec3f(4.2, 5.4, 7.0), vec3f(7.2, 7.3, 3.7), back) * sky.x;
+}
+// How far the broad relief may set a surface back outside the box of its solid
+const REACH_: f32 = 0.02;

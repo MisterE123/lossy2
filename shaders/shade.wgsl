@@ -221,14 +221,20 @@ fn shadeAt(c: vec2i) -> u32 { let z = textureDimensions(ga); return z.x * z.y + 
     todo[shadeAt(c)] = pack2x16unorm(vec2f(e.x, e.y / FARGAP)); }
   workgroupBarrier(); if (li == 0u) { let n = atomicLoad(&wn); if (n > 0u) { let at = atomicAdd(&argsW[3], n); wat = at; atomicMax(&argsW[0], (at + n + 63u) / 64u); } } workgroupBarrier(); if (k != 0xffffffffu) { todo[wat + k] = g.x | (g.y << 16u); } }
 @compute @workgroup_size(64) fn rims(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= argsR[3]) { return; } EYE = vw.eye.xyz; let u = todo[g.x]; let c = vec2i(vec2u(u & 0xffffu, u >> 16u)); let d = ray(vec2f(c) + 0.5); let s = found(fetch(c, d), d, c); let at = shadeAt(c); let e = unpack2x16unorm(todo[at]); shE = e.x; gap = e.y * FARGAP; todo[at] = pack2x16unorm(vec2f(edge(s.p, s.g), e.y)); }
+  if (g.x >= argsR[3]) { return; } EYE = vw.eye.xyz; let u = todo[g.x]; let c = vec2i(vec2u(u & 0xffffu, u >> 16u)); let d = ray(vec2f(c) + 0.5); let s = found(fetch(c, d), d, c); let at = shadeAt(c); let e = unpack2x16unorm(todo[at]); shE = e.x; gap = e.y * FARGAP; var shade = edge(s.p, s.g);
+  // The distance field contains no fronds. Keep the filtered torch
+  // silhouette when a separate leaf occludes rock behind it.
+  if (fld.more.w != 0u) {
+    shade = min(shade, mix(1.0, shE, 0.92 * smoothstep(0.05, 0.14, gap)));
+  }
+  todo[at] = pack2x16unorm(vec2f(shade, e.y)); }
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; let leaf = s.metal < -0.2; let thru = select(0.0, sat(s.bend * 0.5 + 0.5), leaf); let metal = max(s.metal, 0.0); if (leaf && dot(n, v) < 0.0) { n = -n; } if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI; let h0 = 0.009 + s.r * 0.003;
   if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { var sh = shE; if (!full && !shK_) { sh = lit(s.p, s.g, h0, j.xy, 5); } let near = (1.0 - sh) * exp(-gap * 2.6) * 0.48 * mix(s.ao, 1.0, 0.35); // a nook in a lit wall gets light from the wall round it
-    L += ggx(n, v, t.xyz, s.alb, s.rough, metal, 0.002) * vw.torch.rgb * t.w * sh + s.alb * s.alb / PI * near * vw.torch.rgb * t.w + s.alb / PI * thru * max(-dot(n, t.xyz), 0.0) * vw.torch.rgb * t.w; }
+    L += ggx(n, v, t.xyz, s.alb, s.rough, metal, 0.002) * vw.torch.rgb * t.w * sh + s.alb * s.alb / PI * near * vw.torch.rgb * t.w + s.alb / PI * thru * max(-dot(n, t.xyz), 0.0) * vw.torch.rgb * t.w * select(vec3f(1.0), vec3f(1.21, 1.06, 0.57) * sh, leaf && fld.more.w != 0u); }
     var B = vec3f(0.0); var S = vec3f(0.0); let R = reflect(d, n); for (var i = 0u; i < 96u; i++) { let q = bnc[i]; if (q.p.w <= 0.0) { continue; } let w = q.p.xyz - s.p; let r2 = dot(w, w); let l = w / sqrt(r2 + 1e-5); let g = max(dot(-l, q.n.xyz), 0.0) / (r2 + 0.16); B += q.c.rgb * (max(dot(n, l), 0.0) * 0.92 + 0.08) * g; if (full) { let a = s.rough * s.rough + 0.10; let k = max(dot(R, l), 0.0); S += q.c.rgb * g * exp((k - 1.0) / (a * a)) / (a * a) * 0.10; } }
     L += B * s.alb * (1.0 - metal) * s.ao / PI * 1.45; let F = mix(vec3f(0.04), s.alb, metal); L += S * (F + (1.0 - F) * pow(1.0 - max(dot(n, v), 0.0), 5.0)) * s.ao; }
-  if (full) { L += s.alb * scene_lit(s.p, n, vw.misc.w) * s.ao / PI; for (var i = 0u; i < u32(vw.misc.y); i++) { let q = lights[i]; let sun = q.kind == 3u; let w = select(q.pos - s.p, -q.dir * 60.0, sun); let r = length(w); if (sun) { let c = max(dot(n, w / r), 0.0); if (c > 0.0) { L += ggx(n, v, w / r, vec3f(0.0), max(s.rough, 0.06), 0.0, q.radius) * q.color * sat(lum(s.irr) / max(lum(q.color) * c, 1e-3) * 1.6 - 0.5); } continue; } if (r > q.reach) { continue; } let e = lum(s.irr); if (e < 1e-4) { break; } let l = w / r; let sp = ggx(n, v, l, vec3f(0.0), s.rough, 0.0, q.radius / r * 0.5); L += sp * q.color / (4.0 * PI * (r * r + 0.01)) * sat(e * 4.0 * PI * r * r / max(lum(q.color), 1e-3) * 1.5); } }
+  if (full) { L += select(1.0, 0.0, leaf && fld.more.w != 0u) * s.alb * scene_lit(s.p, n, vw.misc.w) * s.ao / PI; for (var i = 0u; i < u32(vw.misc.y); i++) { let q = lights[i]; let sun = q.kind == 3u; let w = select(q.pos - s.p, -q.dir * 60.0, sun); let r = length(w); if (sun) { let c = max(dot(n, w / r), 0.0); if (c > 0.0) { L += ggx(n, v, w / r, vec3f(0.0), max(s.rough, 0.06), 0.0, q.radius) * q.color * sat(lum(s.irr) / max(lum(q.color) * c, 1e-3) * 1.6 - 0.5); } continue; } if (r > q.reach) { continue; } let e = lum(s.irr); if (e < 1e-4) { break; } let l = w / r; let sp = ggx(n, v, l, vec3f(0.0), s.rough, 0.0, q.radius / r * 0.5); L += sp * q.color / (4.0 * PI * (r * r + 0.01)) * sat(e * 4.0 * PI * r * r / max(lum(q.color), 1e-3) * 1.5); } }
   return L;
 }
 // sand and stone close over the water are damp: it creeps up in them, farther here than there

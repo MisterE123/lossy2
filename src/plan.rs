@@ -109,7 +109,18 @@ impl Prim {
 /// kind 0 point (radius = size of the glowing thing), 1 spot (dir, cos of outer angle), 2 daylight shaft (parallel light through a hole: radius of the hole)
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
 pub struct Light { pub pos: Vec3, pub radius: f32, pub color: Vec3, pub kind: u32, pub dir: Vec3, pub cone: f32, pub reach: f32, pub flicker: f32, pub seed: u32, pub _p: u32 }
-impl Light { /// parallel light from the sky: direction it travels, how blurred its edge is (0.01 clear sun, 0.1 veiled), what falls on a surface square to it
+impl Light {
+    /// A spot under a sky disc. Its seed is otherwise unused (no flicker).
+    pub const SKY: u32 = 0x534b5900;
+    /// First and one past last sky spot, in the actual uploaded order. Most plans
+    /// have none. No material lookups through the lists of show-cave lamps then.
+    pub fn sky_span(lights: &[Light]) -> u32 {
+        let sky = |l: &Light| l.kind == 1 && l.seed == Self::SKY;
+        let Some(first) = lights.iter().position(sky) else { return 0 };
+        let end = lights.iter().rposition(sky).unwrap() + 1;
+        first as u32 | ((end as u32) << 16)
+    }
+    /// parallel light from the sky: direction it travels, how blurred its edge is (0.01 clear sun, 0.1 veiled), what falls on a surface square to it
     pub fn sun(dir: Vec3, blur: f32, color: Vec3) -> Self { Light { kind: 3, dir: dir.normalize(), ..Self::point(Vec3::ZERO, blur, color) } }
     /// colour in linear light, watts-ish: a 40 W bulb is about (6,3.6,1.8)
     pub fn point(pos: Vec3, radius: f32, color: Vec3) -> Self { Light { pos, radius, color, kind: 0, dir: Vec3::NEG_Y, cone: -1.0, reach: 25.0, flicker: 0.0, seed: 0, _p: 0 } }
