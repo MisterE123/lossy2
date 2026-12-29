@@ -4,6 +4,7 @@
 
 Names, daylight, clear ice, and a better coast.
 
+- **The finder knows the sea.** Sea caves stand among the kinds of cave, and "The sea" has open water, beaches and stacks.
 - The game opens with its name, then a dark screen, "Falling", and then the caves. Three seconds after one has really arrived somewhere, that place says its name.
 - Openings to the air: limestone in beds with streaks where water runs down, washed earth below them, and ferns that grow by rule from their own number.
 - Glaciers have windows of clear ice. One looks into it, with bubbles, cracks and stones held at their true depth.
