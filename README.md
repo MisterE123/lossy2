@@ -38,14 +38,14 @@ This is work in progress. Expect rough edges. What is known to be wrong stands i
 
 ### Levels that lead into each other
 
-Each level is endless and made by rule. Between them there are ways that go to the same two spots every time, and you can always come back. There are no loading screens: a way is something you *do*, and the next level loads meanwhile. You row out into the fog, climb down a well, ride a freight lift, or follow a fence through a dark mist until its posts turn into lampposts. Things from the other side lie around near each way, if you look.
+Each level is endless and made by rule. Between them there are ways that go to the same two spots every time, and you can always come back. There are no loading screens: a way is something you *do*, and the next level loads meanwhile. You row out into the fog, climb down a well, ride a freight lift, follow a fence through a dark mist until its posts turn into lampposts, or lose your footing in a tiled hall that tips a little more with every step. Things from the other side lie around near each way, if you look.
 
 | Level | Leads to |
 |---|---|
 | **Grottos** | The Brack, The Complex, Aquarius, Mines of the Sea, The Underworks, 100 Acres, Childhood: The Garden, The House, The Books, The Rooms |
 | **The Brack** | Grottos, Aquarius, Mines of the Sea, The Underworks |
-| **The Complex** | Grottos, Mines of the Sea, The Expanse, 100 Acres, School, The Books |
-| **Aquarius** | Grottos, The Brack, Mines of the Sea, Play, School |
+| **The Complex** | Grottos, Aquarius, Mines of the Sea, The Expanse, 100 Acres, School, The Books |
+| **Aquarius** | Grottos, The Brack, The Complex, Mines of the Sea, Play, School |
 | **Mines of the Sea** | Grottos, The Brack, The Complex, Aquarius |
 | **The Underworks** | Grottos, The Brack, The Expanse, Childhood: The Garden |
 | **The Expanse** | The Complex, The Underworks, Childhood: The Garden, Play, Home |
