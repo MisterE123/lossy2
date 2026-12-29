@@ -1002,10 +1002,10 @@ fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     let stain = vec3f(0.67,0.52,0.39) + 0.22*B[1];
     let dirt = smoothstep(0.46,1.0,ng.y + 0.18*B[3]);
     q.albedo *= mix(vec3f(1.0),stain,face.y);
-    q.albedo *= 0.81 + 0.16*face.z;
-    q.albedo = mix(q.albedo,srgb(vec3f(0.40,0.315,0.225))*(0.96 + 0.35*B[2]),dirt*(0.18 + 0.25*face.x));
-    q.rough = mix(q.rough,0.91,face.z*0.76);
-    q.wet *= 0.56 + 0.31*face.y;
+    q.albedo *= 0.40 + 0.16*face.z;
+    q.albedo = mix(q.albedo,srgb(vec3f(0.40,0.315,0.225))*(0.96 + 0.35*B[2]),dirt*(0.31 + 0.27*face.x));
+    q.rough = mix(q.rough,0.94,0.55 + face.z*0.30);
+    q.wet *= 0.31 + 0.24*face.y;
   }
   if (h.mat == 10u) { return wetten(q, 0.7); } if (h.mat == 21u) { return q; }
   if (h.mat == 15u || h.mat == 22u) { let g1 = gn(p * 90.0); let g2 = gn(p * 210.0); if (h.mat == 15u) { let u = h.lp.xy / h.dim.xy; let tri = max(-u.y * 0.9 - 0.45, abs(u.x) * 0.87 + u.y * 0.5 - 0.42); let d = min(abs(tri) - 0.055, length(u) - 0.10) + 0.03 * g2; let v = smoothstep(0.03, -0.02, d) * (0.65 + 0.35 * smoothstep(-0.2, 0.2, g1)); q.albedo = mix(q.albedo, srgb(vec3f(0.60, 0.16, 0.10)), v * 0.8); return q; }

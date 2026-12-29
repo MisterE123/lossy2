@@ -92,7 +92,7 @@ impl Field {
     fn roof_from(&self, p: Vec3, d0: f32) -> Option<Vec3> { self.cast_from(p, Vec3::Y, 40.0, d0) }
 }
 
-struct Feat { key: u32, what: What, body: Plan, heaps: Vec<Heap>, lo: Vec3, hi: Vec3 }
+struct Feat { key: u32, what: What, body: Plan, heaps: Vec<Heap>, events: Vec<Rockfall>, lo: Vec3, hi: Vec3 }
 impl Feat { /// what it is remembered by: its number alone could be that of another one somewhere else in the world
     fn id(&self) -> (u32, u32, u32) { (self.key, self.lo.x.to_bits(), self.hi.z.to_bits()) } }
 type Tile = Vec<Arc<Feat>>;
@@ -171,6 +171,7 @@ fn field(seed: u32, lo: Vec3, hi: Vec3) -> Field { let a = Aabb { lo, hi }; let 
 
 include!("caverns_dress.rs");
 include!("caverns_loose.rs");
+include!("caverns_fall_event.rs");
 include!("caverns_survey.rs");
 include!("caverns_new.rs");
 include!("caverns_brook.rs"); include!("caverns_dams.rs"); include!("caverns_fall.rs"); include!("caverns_water.rs"); include!("caverns_course.rs"); include!("caverns_drops.rs"); include!("caverns_show.rs"); include!("caverns_find.rs");
@@ -470,8 +471,13 @@ impl Scene for Caverns {
         let src = Caverns.source() + &crate::gpu::shader("field.wgsl") + "\n@group(1) @binding(0) var<storage, read_write> tp: array<vec4f>; @group(1) @binding(1) var<storage, read_write> to: array<vec4f>;\n@compute @workgroup_size(64) fn tm(@builtin(global_invocation_id) g: vec3u) { let p = tp[g.x].xyz; var h: Hit; h.mat = 1u; let m = scene_macro(p, h); let q = lay(p) + fault(p).x + 4.0 * gn(vec3f(p.x * 0.007, 0.0, p.z * 0.007) + 3.5) + 0.1 * gn(p * 0.17); to[g.x] = vec4f(m, q, f32(bedAt(q).rock), fault(p).y); }";
         let pl = g.compute(&src, "tm").unwrap(); let u = wgpu::BufferUsages::STORAGE; let (a, b) = (g.buf(&ps, u), g.zeros(n as u64 * 16, u)); let bg = g.bind(&pl.get_bind_group_layout(1), &[&a, &b]); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); c.set_pipeline(&pl); c.set_bind_group(1, &bg, &[]); c.dispatch_workgroups(n as u32 / 64, 1, 1); } g.queue.submit([e.finish()]);
         let o: Vec<Vec4> = bytemuck::cast_slice(&g.read(&b)).to_vec(); let (mut bad, mut worst) = (0, 0f32); let mut kinds = [0; 14]; for (p, o) in ps.iter().zip(&o) { let p = p.truncate(); let m = rock(p); let b = strata::strata(p); kinds[b.rock as usize] += 1; worst = worst.max((m - o.x).abs()); if (m - o.x).abs() > 0.004 { bad += 1; if bad < 6 { println!("{p} rust {m} {} {} shader {o}", strata::height(p), b.rock); } } } println!("{bad} of {n} differ, worst {worst}; rocks {kinds:?}"); assert!(bad < 4); }
-    /// a pile is the same body on the card and on the processor, from bare blocks to a mound of mud
-    #[test] fn piles_alike() { let (g, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None); let mut v: Vec<Prim> = vec![]; for (i, mud) in [0.0, 0.3, 0.6, 0.95].into_iter().enumerate() { pile(&mut v, vec3(17.0 + 31.0 * i as f32, 3.0, -40.0), 0.7 + i as f32, (7.0, 5.2), 2.1, 2.4, (0.0, 3.0), 1.6, mud, breaking(vec3(17.0 + 31.0 * i as f32, 8.0, -40.0), [LIME, GYPR, MARB, LAVA][i], mud)); }
+    // Keep exercising the old heap bound and both distance implementations.
+    fn old_heap(v: &mut Vec<Prim>, at: Vec3, yaw: f32, half: (f32, f32), high: f32, deep: f32, tag: (f32, f32), g: f32, mud: f32, law: Fracture) {
+    let (code, source) = law.tag();
+    let g = if g < 0.22 { g } else { law.spacing.y.clamp(0.67 * g, 1.15 * g) };
+    let p = Prim::ellipsoid(at - Vec3::Y * deep, yawq(yaw), vec3(half.0, deep + high, half.1)).mat(RUBBLE).layer(L_FILL).blend(0.35).tag(tag.0, tag.1).loose((high * 0.16).clamp(0.05, 0.24), deep); let mud = if mud < 0.06 { 0.0 } else { mud.min(0.99) }; let p = { let mut q = p; q.round = mud; q.seed(g.to_bits()).fit() }; v.push(p);
+    let id = at.x.to_bits() ^ at.z.to_bits().rotate_left(13); for (k, g) in [g, g * 0.42].into_iter().enumerate() { if g < 0.22 { break; } /* in the layer of the rubble: what is dug through the one is dug through the other, and nothing is left hanging */ v.push(p.mat(BLOCK).tag(code, source).blocks(g, id.wrapping_mul(2654435761).wrapping_add(k as u32 * 977))); if k > 0 { v.last_mut().unwrap().round += 1.0; } } }
+    #[test] fn piles_alike() { let (g, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None); let mut v: Vec<Prim> = vec![]; for (i, mud) in [0.0, 0.3, 0.6, 0.95].into_iter().enumerate() { old_heap(&mut v, vec3(17.0 + 31.0 * i as f32, 3.0, -40.0), 0.7 + i as f32, (7.0, 5.2), 2.1, 2.4, (0.0, 3.0), 1.6, mud, breaking(vec3(17.0 + 31.0 * i as f32, 8.0, -40.0), [LIME, GYPR, MARB, LAVA][i], mud)); }
         for i in 0..20 {
             let at = vec3(i as f32, 1.0, 0.0);
             v.push(breaking(at, [LIME,GYPR,MARB,LAVA][i % 4], 0.3)

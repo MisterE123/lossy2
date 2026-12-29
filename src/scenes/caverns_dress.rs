@@ -82,15 +82,21 @@ fn thaw(fl: &Field, prims: &mut Vec<Prim>) {
 fn in_ice(seed: u32, w: &What) -> bool { let dug = |k: Prov, p: Vec3| k == Prov::Ice && Lands::near(seed, p, 60.0).at(p).a.rock() == Prov::Ice; match w { What::E(e) => e.prov == Prov::Ice, What::N(n, _) => n.prov == Prov::Ice, What::P(e) => dug(e.prov, e.pts[e.pts.len() / 2].p), What::C(c) => dug(c.h.prov, c.h.p), What::S(_) => false } }
 fn dressed(seed: u32, f: &Arc<Feat>) -> Arc<Plan> {
     static C: Kept<(u32, (u32, u32, u32)), Arc<Plan>> = OnceLock::new(); once(&C, (seed, f.id()), 1500, || {
-    if let What::N(n, _) = &f.what { if n.room == Room::Pocket { return Arc::default(); } } if matches!(f.what, What::S(_)) { return Arc::default(); }
+    if let What::N(n, _) = &f.what { if n.room == Room::Pocket { return Arc::default(); } } if matches!(f.what, What::S(_)) && f.events.is_empty() { return Arc::default(); }
     let a = Aabb { lo: f.lo, hi: f.hi }.grow(3.0); let mut all = Plan::default(); let mut keep = vec![]; for q in feats(seed, &a) { all.prims.extend(laid(seed, &q).iter().cloned()); let w = wets(seed, &q); all.prims.extend(w.plan.prims.iter().filter(|p| a.hits(p.lo, p.hi)).map(|p| roomy(*p))); keep.extend(w.keep.iter().copied()); } /* nothing stands on a path that was laid */ let (slabs, lamps) = built(&all.prims); keep.extend(slabs.iter().map(|p| (p.pos, 1.45))); keep.extend(lamps.iter().map(|p| (*p, 0.8))); all.prims.retain(|p| !matches!(p.mat, PIPE | ENAM | LENS | WOOD | ROPE)); all.finish(&a);
     let me = wets(seed, f); let mut d = Dress::new(seed, f, 31, Field::over(all.prims, a.lo, a.hi)); d.keep = keep; d.skins = me.skins.clone();
+    let fallen = rockfall(seed, f, &d.f, &d.keep);
+    if matches!(f.what, What::S(_)) {
+        d.o.prims = fallen;
+        return Arc::new(d.o);
+    }
+    for p in &fallen { d.f.push(*p); }
     for h in &f.heaps { d.heap(*h); } for (c, s, n) in &me.banks { d.stones(*c, *s, *n); }
     match &f.what { What::E(e) => d.edge(e), What::N(n, ways) => d.node(n, ways), What::P(e) => d.piece(e), What::C(c) => d.chamber(c), What::S(_) => {} }
     for lamp in f.body.lights.iter().filter(|l| l.seed == Light::SKY) {
         d.green(lamp, f.key);
     }
-    d.sure(); let mut o = d.o; if !slabs.is_empty() { o.sets.retain(|s| !on_path(&slabs, s.pos, 0.12) && !s.until.iter().any(|p| p.op == Op::Add as u32 && in_way(&slabs, &lamps, p) && in_way_up(&slabs, &lamps, p, if s.pos.y > p.pos.y { (p.hi.y - p.lo.y) * 0.33 } else { 0.0 }))); o.prims.retain(|p| p.op != Op::Add as u32 || matches!(p.mat, CONC | PIPE | ENAM | LENS | WOOD | ROPE) || !on_path(&slabs, p.pos, if matches!(p.kind, 0 | 1 | 3 | 7) { p.size.x.min(p.size.z) * 0.8 } else { 0.12 }) && !in_way(&slabs, &lamps, p)); } if in_ice(seed, &f.what) { thaw(&d.f, &mut o.prims); } o.prims.extend(me.plan.prims.iter().cloned()); o.waters.extend(me.plan.waters.iter().cloned()); if seed & GAME != 0 { /* each small pool gets the outline of its own basin */ let v = std::mem::take(&mut o.waters); for w in &v { /* whether the water of the map fills this hollow already is asked where both come together (plan): then the dressing of a big room need not wait for all water in it to be worked out */ basin(&d.f, w, &mut o); } } o.sounds.extend(me.plan.sounds.iter().cloned());
+    d.sure(); let mut o = d.o; if !slabs.is_empty() { o.sets.retain(|s| !on_path(&slabs, s.pos, 0.12) && !s.until.iter().any(|p| p.op == Op::Add as u32 && in_way(&slabs, &lamps, p) && in_way_up(&slabs, &lamps, p, if s.pos.y > p.pos.y { (p.hi.y - p.lo.y) * 0.33 } else { 0.0 }))); o.prims.retain(|p| p.op != Op::Add as u32 || matches!(p.mat, CONC | PIPE | ENAM | LENS | WOOD | ROPE) || !on_path(&slabs, p.pos, if matches!(p.kind, 0 | 1 | 3 | 7) { p.size.x.min(p.size.z) * 0.8 } else { 0.12 }) && !in_way(&slabs, &lamps, p)); } if in_ice(seed, &f.what) { thaw(&d.f, &mut o.prims); } o.prims.extend(fallen); o.prims.extend(me.plan.prims.iter().cloned()); o.waters.extend(me.plan.waters.iter().cloned()); if seed & GAME != 0 { /* each small pool gets the outline of its own basin */ let v = std::mem::take(&mut o.waters); for w in &v { /* whether the water of the map fills this hollow already is asked where both come together (plan): then the dressing of a big room need not wait for all water in it to be worked out */ basin(&d.f, w, &mut o); } } o.sounds.extend(me.plan.sounds.iter().cloned());
     Arc::new(o) })
 }
 fn count(seen: &mut HashMap<[i32; 3], u32>, p: &Prim) { let (a, b) = (((p.lo - 1.5) * 0.5).floor(), ((p.hi + 1.5) * 0.5).floor()); for x in a.x as i32..=b.x as i32 { for y in a.y as i32..=b.y as i32 { for z in a.z as i32..=b.z as i32 { *seen.entry([x, y, z]).or_default() += 1; } } } }
