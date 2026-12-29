@@ -6,33 +6,24 @@ use crate::{play::{CRAWL, STAND}, stay::{Care, Goal, Stand}};
 use std::{collections::VecDeque, fs::File, io::{self, Write}, path::{Path, PathBuf}, sync::{mpsc, Arc, Condvar, Mutex}, time::Duration};
 use glam::*;
 #[derive(Clone, Debug, PartialEq)] pub struct Point { /// set by the game itself
-    pub mode: crate::mode::Mode, pub word: String, pub auto: bool, pub id: String, pub seed: u32, pub stand: Stand, pub torch: bool, /// seconds since 1970
+    pub auto: bool, pub id: String, pub seed: u32, pub stand: Stand, pub torch: bool, /// seconds since 1970
     pub when: u64, /// worth trying when the air has run out. One set by hand may well hang in a shaft or lie under water: it stays in the list, but nobody is woken there. Old files do not say: then it is tried
     pub safe: bool }
 /// how many of its own the game keeps. Those set by hand are his: they all stay
 const AUTO: usize = 6;
 /// a number that is another one if anything in the line is (FNV)
-pub(crate) fn sum(l: &str) -> u32 { l.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) }
+fn sum(l: &str) -> u32 { l.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193)) }
 impl Point {
-    fn words(&self) -> String { let s = &self.stand; let q = s.turn; format!("1 {} {} {} {:.3} {:.3} {:.3} {:.4} {:.4} {} {}{} turn={:.6},{:.6},{:.6},{:.6} safe={}", if self.auto { "auto" } else { "own" }, self.id, self.seed, s.feet.x, s.feet.y, s.feet.z, s.yaw, s.pitch, self.torch as u8, self.when, s.high.map_or(String::new(), |h| format!(" high={h:.3}")), q.x, q.y, q.z, q.w, self.safe as u8)
-        + if self.mode.free() { " creative=1" } else { "" }
-        + &if self.word.is_empty() { String::new() } else { format!(" word={}", self.word.bytes().map(|b| format!("{b:02x}")).collect::<String>()) } }
+    fn words(&self) -> String { let s = &self.stand; let q = s.turn; format!("1 {} {} {} {:.3} {:.3} {:.3} {:.4} {:.4} {} {}{} turn={:.6},{:.6},{:.6},{:.6} safe={}", if self.auto { "auto" } else { "own" }, self.id, self.seed, s.feet.x, s.feet.y, s.feet.z, s.yaw, s.pitch, self.torch as u8, self.when, s.high.map_or(String::new(), |h| format!(" high={h:.3}")), q.x, q.y, q.z, q.w, self.safe as u8) }
     fn line(&self) -> String { let w = self.words(); format!("{w} sum={:08x}", sum(&w)) }
     /// the first eleven words are what there was at first; what came later, or will, stands behind them as name=value, and a version that does not know a name passes over it. `sum` speaks for all that stands before it: a line in which a digit has gone wrong is no checkpoint. Old lines have none
     fn read(l: &str) -> Option<Point> { let l = l.trim(); if let Some((w, s)) = l.split_once(" sum=") { if s.split_whitespace().next() != Some(&format!("{:08x}", sum(w))) { return None; } }
         let v: Vec<&str> = l.split_whitespace().collect(); if v.len() < 11 || v[0] != "1" { return None; } let num = |t: &str| t.parse::<f32>().ok().filter(|x| x.is_finite()); let f = |i: usize| num(v[i]); let more = |k: &str| v[11..].iter().find_map(|w| w.split_once('=').filter(|w| w.0 == k).map(|w| w.1));
         let turn = more("turn").and_then(|t| { let q: Vec<f32> = t.split(',').filter_map(num).collect(); let q = Quat::from_array(q.try_into().ok()?); (q.length() > 0.9 && q.length() < 1.1).then(|| /* as it was written, if it can be: else its last digit would change, and it would be another one */ if (q.length() - 1.0).abs() < 1e-4 { q } else { q.normalize() }) }).unwrap_or(Quat::IDENTITY); let stand = Stand { feet: vec3(f(4)?, f(5)?, f(6)?), turn, yaw: f(7)?, pitch: f(8)?, high: more("high").and_then(num).map(|h| h.clamp(CRAWL, STAND)) };
-        let word = more("word").and_then(|w| {
-            if !w.is_ascii() || w.len()%2 != 0 { return None; }
-            let bytes = (0..w.len()).step_by(2).map(|i| u8::from_str_radix(&w[i..i+2],16).ok()).collect::<Option<Vec<_>>>()?;
-            String::from_utf8(bytes).ok()
-        }).unwrap_or_default();
-        let mode = if more("creative")==Some("1") { crate::mode::Mode::Creative } else { Default::default() };
-        Some(Point { mode, word, auto: v[1] == "auto", id: v[2].into(), seed: v[3].parse().ok()?, stand, torch: v[9] == "1", when: v[10].parse().ok()?, safe: more("safe") != Some("0") }) }
+        Some(Point { auto: v[1] == "auto", id: v[2].into(), seed: v[3].parse().ok()?, stand, torch: v[9] == "1", when: v[10].parse().ok()?, safe: more("safe") != Some("0") }) }
     /// The same one, though it has been written down and read again, which rounds it? Then it says the same, word for word: two that were set in one second, with the torch on and off, are two. Only the first versions left out all that comes after the eleventh word
     fn same(&self, o: &Point) -> bool { if self.when != o.when || self.seed != o.seed || self.auto != o.auto || self.id != o.id { return false; } let (a, b) = (self.words(), o.words()); let first = |w: &str| w.split(' ').take(11).map(String::from).collect::<Vec<_>>(); a == b || (self.stand.high.is_none() || o.stand.high.is_none()) && first(&a) == first(&b) }
-    pub fn ago(&self, now: u64) -> String { let s = now.saturating_sub(self.when); if s < 90 { "just now".into() } else if s < 5400 { format!("{} min ago", (s + 30) / 60) } else if s < 129600 { format!("{} h ago", (s + 1800) / 3600) } else { format!("{} days ago", (s + 43200) / 86400) } }
-    pub fn said(&self, now: u64, name: &str) -> String { let ago=self.ago(now); format!("{}   {name}, {ago}", if self.auto { "by itself" } else { "yours" }) }
+    pub fn said(&self, now: u64, name: &str) -> String { let s = now.saturating_sub(self.when); let ago = if s < 90 { "just now".into() } else if s < 5400 { format!("{} min ago", (s + 30) / 60) } else if s < 129600 { format!("{} h ago", (s + 1800) / 3600) } else { format!("{} days ago", (s + 43200) / 86400) }; format!("{}   {name}, {ago}", if self.auto { "by itself" } else { "yours" }) }
     pub fn goal(&self, care: Care) -> Goal { Goal { stand: Some(self.stand), care, name: if care == Care::Safe { "Back at a safe checkpoint" } else { "Back at the checkpoint" }.into(), torch: Some(self.torch) } }
 }
 pub fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
@@ -121,11 +112,6 @@ impl Saves {
     pub fn waits(&self) -> bool { self.keeper.is_some() && !self.read }
     pub fn owed(&self) -> Owed { self.keeper.as_ref().map(|k| k.owed.clone()).unwrap_or_default() }
     /// newest first
-    pub fn worlds(&self) -> Vec<Point> {
-        let mut seen = std::collections::HashSet::new();
-        let mut v = self.all(); v.sort_by_key(|p| std::cmp::Reverse(p.when));
-        v.retain(|p| seen.insert((p.id.clone(),p.seed))); v
-    }
     pub fn all(&self) -> Vec<Point> { self.v.iter().rev().cloned().collect() }
     /// where one may be put who cannot stay: the start, then the checkpoints of this world from the oldest to the newest. The best is the last (stay.rs takes from the end). `not`: the one that was just tried
     pub fn ways(&self, id: &str, seed: u32, not: Option<&Point>) -> Vec<Goal> { std::iter::once(Goal::start()).chain(self.v.iter().filter(|p| p.id == id && p.seed == seed && p.safe && !not.is_some_and(|n| n.same(p))).map(|p| p.goal(Care::Safe))).collect() }
@@ -139,7 +125,7 @@ impl Due {
     pub fn calm(&mut self) { self.safe = 0.0; }
 }
 #[cfg(test)] mod tests { use super::*; use std::time::Instant;
-    fn at(x: f32, auto: bool, when: u64) -> Point { Point { mode:Default::default(), word:String::new(), auto, id: "caves".into(), seed: 7, stand: Stand { feet: vec3(x, -2.5, 3.25), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: Some(0.75) }, torch: true, when, safe: true } }
+    fn at(x: f32, auto: bool, when: u64) -> Point { Point { auto, id: "caves".into(), seed: 7, stand: Stand { feet: vec3(x, -2.5, 3.25), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: Some(0.75) }, torch: true, when, safe: true } }
     /// a folder of its own under the computer's temporary ones: never beside the game
     fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("lossy2-saves-{n}-{}", std::process::id())); let _ = std::fs::remove_dir_all(&d); std::fs::create_dir_all(&d).unwrap(); d }
     fn open(f: &Path) -> Saves { let mut s = Saves::at(f.into()); assert_eq!(told(&mut s), Word::Read(0)); s }
@@ -152,18 +138,6 @@ impl Due {
         /* as the first version wrote it */ let old = Point::read("1 own caves 7 12.500 -3.000 4.000 1.5000 -0.2500 1 1800000000").unwrap(); assert!(old.stand == Stand { feet: vec3(12.5, -3.0, 4.0), turn: Quat::IDENTITY, yaw: 1.5, pitch: -0.25, high: None } && old.safe && !old.auto); /* and what the first version reads of ours: eleven words in the old order */ assert!(at(12.5, false, 5).line().starts_with("1 own caves 7 12.500 -2.500 3.250 1.5000 -0.2500 1 5 "));
         /* one digit gone wrong, or the end missing: that is no checkpoint, though it still looks like one */ let l = at(12.5, false, 5).line(); assert!(Point::read(&l).is_some() && Point::read(&l.replace("12.500", "72.500")).is_none()); for n in 0..l.len() { if let Some(p) = Point::read(&l[..n]) { assert!(!l[..n].contains(" sum="), "{n} {p:?}"); } } }
     #[test] fn whose_they_are() { let mut s = Saves::default(); for i in 0..90 { s.add(at(i as f32, false, i)); } for i in 0..20 { s.add(at(i as f32 * 5.0, true, 100 + i)); } assert_eq!(s.all().len(), AUTO + 90, "his own are not pushed out"); /* one stands about, or wakes at the same place again and again */ for i in 0..20 { s.add(at(95.0 + (i % 3) as f32 * 0.5, true, 200 + i)); } let v: Vec<f32> = s.all().iter().filter(|p| p.auto).map(|p| p.stand.feet.x).collect(); assert!(v.len() == AUTO && v[1] == 90.0, "{v:?}"); }
-    #[test] fn worlds_from_disk() {
-        let dir=PathBuf::from("target").join(format!("world-list-{}",std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap(); let f=dir.join("points.txt");
-        let p=Point { mode:crate::mode::Mode::Creative, word:"water 水".into(), ..at(5.0,false,50) };
-        let v=[at(1.0,false,1),Point { id:"lot".into(), ..at(2.0,false,20) }, p.clone(),Point { seed:4, ..at(3.0,true,30) }];
-        let mut t=v.iter().map(Point::line).collect::<Vec<_>>(); t.push(end(v.len()));
-        std::fs::write(&f,t.join("\n")+"\n").unwrap();
-        let worlds=open(&f).worlds();
-        assert_eq!(worlds[0],p);
-        assert_eq!(worlds.iter().map(|p| (p.id.as_str(),p.seed)).collect::<Vec<_>>(),[("caves",7),("caves",4),("lot",7)]);
-        let _=std::fs::remove_file(f); let _=std::fs::remove_file(dir.join("points.lock")); let _=std::fs::remove_dir(dir);
-    }
     #[test] fn ways_back() { let mut s = Saves::default(); s.add(at(1.0, false, 1)); s.add(at(20.0, true, 2)); s.add(Point { safe: false, ..at(30.0, false, 3) }); s.add(Point { seed: 8, ..at(40.0, false, 4) }); let x = |v: Vec<Goal>| v.iter().map(|g| g.stand.map(|s| s.feet.x)).collect::<Vec<_>>(); assert_eq!(x(s.ways("caves", 7, None)), [None, Some(1.0), Some(20.0)]); assert_eq!(x(s.ways("caves", 7, Some(&at(20.0, true, 2)))), [None, Some(1.0)]); assert_eq!(x(s.ways("lot", 7, None)), [None]); }
     #[test] fn sets_them_in_time() { let mut s = Due::default(); let dt = 1.0 / 60.0; let mut n = vec![]; for i in 0..60 * 300 { let p = vec3(i as f32 * dt * 1.4, 0.0, 0.0); if s.step(p, i % 1800 > 300, dt) { s.set(p); n.push(i as f32 * dt); } } assert!(n.len() == 5 && n[0] < 9.0, "{n:?}"); let mut s = Due::default(); for _ in 0..6000 { assert!(!s.step(Vec3::ZERO, false, dt)); } }
     #[test] fn reaches_the_disk() { let d = folder("disk"); let f = d.join("points.txt"); let mut s = open(&f); for i in 0..30 { s.add(at(i as f32, false, i)); } s.owed().wait(); let mut n = 0; while let Some(w) = s.heard() { assert_eq!(w, SET); n += 1; } assert!(n > 0 && s.sent.is_empty() && !s.waits()); let v = s.v.clone(); drop(s); assert_eq!(open(&f).v, v); assert!((0..3).all(|i| !spare(&f, i).exists()));

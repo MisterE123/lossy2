@@ -48,8 +48,7 @@ const J1: Vec3 = vec3(-0.6816388, 0.0, 0.7316889); const J2: Vec3 = vec3(-0.8827
 #[derive(Clone, Debug)] struct Edge { a: Node, b: Node, key: u32, way: Way, st: Vec<St>, sq: f32, day: bool, smp: Vec<(Vec3, f32, f32)>, prov: Prov, /// how many sinks feed it
     flow: f32 }
 #[derive(Clone)] enum What { N(Node, Vec<Vec3>), E(Edge), /// the new map: a stretch of a way, a room
-    P(Piece), C(Chamber), /// a piece of the open sea (caverns_basin.rs)
-    S(Bay) }
+    P(Piece), C(Chamber) }
 
 /// what a way became, from the country, its storey, its water and the rock it met
 fn way_of(k: Prov, net: u8, flow: f32, rock: u32, u: f32) -> Way { use Way::*; let thin = matches!(rock, 1 | 3 | 4 | 11);
