@@ -24,12 +24,12 @@ pub(super) struct Page {
     pub head: i32,
     pub next: i32,
     pub dispatch: i32,
-    pub spare: i32,
+    pub sealed: i32,
 }
 
 const EMPTY: Page = Page {
     origin: [0; 2], water: -1, generation: 0, links: [-1; 8],
-    head: -1, next: -1, dispatch: -1, spare: 0,
+    head: -1, next: -1, dispatch: -1, sealed: 0,
 };
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ pub(super) struct Pages {
     serial: i32,
     pub count: u32,
     pub running: bool,
-    last: Option<(IVec2, Vec<[u32; 6]>, usize, i32, Vec<bool>)>,
+    last: Option<(IVec2, Vec<[u32; 6]>, usize, i32, Vec<bool>, Vec<(usize,usize)>)>,
 }
 
 // Plan indices can change as a room enters the field. A rise in flood
@@ -95,25 +95,61 @@ impl Pages {
             while ids[..i].contains(&key) { key[5] += 1; }
             ids[i] = key;
         }
-        let stamp = (org, ids, plan.marks.as_ptr() as usize, eye.y.floor() as i32, plan.waters.iter().map(Water::gone).collect());
+        let runs: Vec<_>=plan.circuits.iter().filter(|r| r.near(eye)).collect();
+        let stamp = (org, ids, plan.marks.as_ptr() as usize, eye.y.floor() as i32, plan.waters.iter().map(Water::gone).collect(),runs.iter().map(|r|(r.from,r.to)).collect());
         if self.last.as_ref() == Some(&stamp) { return None; }
         let mut wanted = Vec::new();
+        // A small closed tank keeps its whole bed even with the eye at
+        // one end. A longer reach only reserves the two working ports.
+        let mut closed = vec![false;plan.waters.len()];
         for (i,w) in plan.waters.iter().enumerate() {
             if w.gone() || (w.flow>1.0 && w.mask[0]==0) {continue;}
             let bottom = w.level - (w.mask[3]&4095) as f32*0.01;
-            if bottom>eye.y+14.0 || w.level<eye.y-14.0 { continue; }
-            for bucket in 0..CAP {
-                let tile = org/SIDE + ivec2(bucket as i32%WIDTH, bucket as i32/WIDTH);
+            let pumped=runs.iter().any(|r| r.from==i || r.to==i);
+            if !pumped && (bottom>eye.y+14.0 || w.level<eye.y-14.0) { continue; }
+            let base=org/SIDE;
+            let mut tiles=Vec::new();
+            if pumped {
+                let low=(w.lo.xz()/SPAN).floor().as_ivec2();
+                let high=(w.hi.xz()/SPAN).ceil().as_ivec2();
+                closed[i]=i64::from(high.x-low.x)*i64::from(high.y-low.y)<=CAP as i64;
+                if closed[i] {
+                    for z in low.y..high.y { for x in low.x..high.x {tiles.push(ivec2(x,z));} }
+                } else {
+                    for r in &runs {
+                        for (port,p,radius) in [(r.from,r.pump.intake,r.pump.reach),(r.to,r.end,r.pump.width)] {
+                            if port!=i {continue;}
+                            let centre=(p.xz()/SPAN).floor().as_ivec2();
+                            let n=(radius/SPAN).ceil().clamp(1.,WIDTH as f32) as i32;
+                            for z in -n..=n {for x in -n..=n {tiles.push(centre+ivec2(x,z));}}
+                        }
+                    }
+                }
+            }
+            if !closed[i] {
+                tiles.extend((0..WIDTH*WIDTH).map(|b|base+ivec2(b%WIDTH,b/WIDTH)));
+            }
+            if pumped { tiles.sort_unstable_by_key(|p|(p.y,p.x)); tiles.dedup(); }
+            for tile in tiles {
+                let hash=(tile-base)&IVec2::splat(WIDTH-1);
+                let bucket=(hash.x+WIDTH*hash.y) as usize;
                 let lo = tile.as_vec2()*SPAN;
                 let Some(moving) = activity(w,&plan.marks,lo) else {continue};
                 let p = lo+0.5*SPAN;
                 let delta = vec3(p.x, w.top(&plan.marks,p.x,p.y), p.y) - eye;
-                let score = demand(delta,forward,moving);
+                let mut score = demand(delta,forward,moving);
+                if pumped {
+                    if closed[i] {score+=2.;}
+                    if runs.iter().any(|r|
+                        (r.from==i && p.distance(r.pump.intake.xz())<r.pump.reach+SPAN) ||
+                        (r.to==i && p.distance(r.end.xz())<r.pump.width+SPAN)) {score+=4.;}
+                }
                 wanted.push((score,bucket,tile,i,moving));
             }
         }
         if wanted.len()>CAP {
             wanted.sort_by(|a,b| b.0.total_cmp(&a.0));
+            for &(_,_,_,i,_) in &wanted[CAP..] {closed[i]=false;}
             wanted.truncate(CAP);
         }
         self.running = wanted.iter().any(|p| p.4);
@@ -136,6 +172,7 @@ impl Pages {
             });
             pages[s].origin = (tile*SIDE).to_array();
             pages[s].water = i as i32;
+            pages[s].sealed = closed[i] as i32;
             pages[s].generation = generation;
             pages[s].next = pages[bucket].head;
             pages[bucket].head = s as i32;

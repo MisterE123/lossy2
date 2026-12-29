@@ -18,6 +18,7 @@ pub trait Scene: Send + Sync {
     fn exterior(&self,_seed:u32,_eye:Vec3)->bool{false}
     fn surface_plan(&self,_seed:u32,_at:glam::DVec2)->crate::far::Plan{Default::default()}
     fn field_span(&self,_seed:u32,_eye:Vec3)->Vec3{self.span()}
+    fn pump_gauges(&self) -> bool { false }
     fn revision(&self) -> u64 { 0 }
     fn id(&self) -> &'static str; fn title(&self) -> &'static str; fn env(&self) -> Env { Env::default() }
     /// eye position and yaw (0 looks toward -z, positive turns left) of the first view
@@ -76,7 +77,10 @@ pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec!
 }
 /// benches, not places: left out of the menu and of leafing through
 pub const BENCHES: [&str; 5] = ["proof", "sample", "forms", "bench", "bunker"];
-pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
+mod pumpbench;
+pub fn get(id: &str) -> Option<Box<dyn Scene>> {
+    if id=="pumpbench" {return Some(Box::new(pumpbench::Basin));}
+    all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself
 pub fn with_defaults(mut t: String) -> String {

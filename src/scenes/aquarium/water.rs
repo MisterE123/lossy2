@@ -35,12 +35,12 @@ impl Build<'_> {
         let nx=((hi.x-lo.x)*4.).round() as usize;
         let nz=((hi.z-lo.z)*4.).round() as usize;
         let mut cells=vec![wet_cell(0.,top-floor,true,murk,true);nx*nz];
-        for z in 0..nz {for x in 0..nx{
+        if speed>0. {for z in 0..nz {for x in 0..nx{
             let u=(x as f32+0.5)*PI/nx as f32;
             let v=(z as f32+0.5)*PI/nz as f32;
             let e=vec2(u.sin()*v.cos()*nx as f32,-u.cos()*v.sin()*nz as f32);
             cells.push(current(e*(speed/nx.max(nz) as f32),0.))
-        }}
+        }}}
         self.o.mark(Water{lo,hi,level:top,murk,tint,flow:speed,mask:[0;4]},nx,nz,&cells);
     }
     pub(super) fn drip(&mut self,tip:Vec3,floor:f32,period:f32,seed:u32){
@@ -67,7 +67,29 @@ impl Build<'_> {
             let tint=match a.bed{Bed::Kelp=>vec3(0.066,0.58,0.75),Bed::Limestone=>vec3(0.42,0.68,0.66),
                 Bed::Roots=>vec3(0.27,0.57,0.43),Bed::Shoal=>vec3(0.14,0.69,0.76),Bed::Outcrop=>vec3(0.08,0.39,0.69)};
             let centre=g.sub(0.,0.,-d*0.5,0.);
-            if !a.dry{self.pool(centre,water,d-1.,bottom,level,tint,r.range(0.043,0.093),r.range(0.09,0.27))}
+            if !a.dry {
+                let murk=r.range(0.043,0.093);
+                let duty=r.range(0.09,0.27);
+                self.pool(centre,water,d-1.,bottom,level,tint,murk,0.);
+                // Return along one side from the rear service chase.
+                let x=-water*0.24;
+                let y=level+0.19;
+                let z=1.56-d;
+                let low=bottom+0.42*(level-bottom);
+                let width=(0.07*water).clamp(0.18,0.42);
+                let intake=g.at(-x,low,-1.12);
+                self.o.pumps.push(Pump{intake,reach:0.24,mouth:g.at(x,y,z),
+                    dir:g.q*vec3(0.08,0.,1.),width,flow:(duty*water*0.022).clamp(0.006,0.060)});
+                self.pipe(g,[x,height+0.24,0.22-d],[x,y,0.22-d],0.066,ENAMEL);
+                self.pipe(g,[x,y,0.22-d],[x,y,z-0.34],0.066,ENAMEL);
+                self.b(g,[x,y-0.033,z-0.17],[width,0.05,0.34],STEEL);
+                for side in [-0.5,0.5] {
+                    self.b(g,[x+side*width,y+0.05,z-0.17],[0.024,0.15,0.34],STEEL);
+                }
+                self.pipe(g,[-x,low,-0.38],[-x,low,-0.96],0.087,FRAME);
+                self.b(g,[-x,low,-0.96],[0.36,0.30,0.08],RUBBER);
+                for j in -3..=3 {self.b(g,[-x+j as f32*0.046,low,-1.01],[0.016,0.30,0.025],STEEL);}
+            }
             self.b(centre,[0.,bottom*0.5,0.],[width,bottom,d],SAND);
             for side in [-1.,1.]{
                 self.b(centre,[side*(half-0.125),height*0.5,0.],[0.25,height,d],TANK);

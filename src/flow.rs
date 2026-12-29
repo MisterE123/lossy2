@@ -231,3 +231,55 @@ pub fn flood(seed: u32, t: f32) -> Flood {
 }
 #[cfg(test)] #[path = "flow_test.rs"] mod flow_test;
 #[cfg(test)] pub(crate) use flow_test::check_rapid_volume;
+
+// The circulation bench uses the ordinary solver and parcel dispatches.
+// Only this offline picture reads back the inventory and two gauges.
+impl Flow {
+    pub fn measure_circuit(&mut self,g:&Gpu,field:&wgpu::BindGroup,plan:&crate::plan::Plan,eye:Vec3,size:(u32,u32)) -> String {
+        let Some(run)=plan.circuits.first() else {return String::new()};
+        self.strands.as_mut().unwrap().prepare(g,plan,eye,size);
+        let advance=|f:&mut Self,n:u32,time:f32| {
+            f.go(g,None,field,plan,true,eye,(eye,0.,Vec3::NEG_Z),None,0.,time,n);
+        };
+        advance(self,0,0.);
+        let bed=g.read(&self.bed);
+        let n=(N*N) as usize;
+        let directory:&[pages::Page]=bytemuck::cast_slice(&bed[n*16..]);
+        let mut cells=Vec::new();
+        let mut gauges=[0;2];
+        for (slot,page) in directory.iter().enumerate().filter(|(_,p)|p.water>=0) {
+            for j in 0..256 {
+                let c=IVec2::from_array(page.origin)+ivec2(j%16,j/16);
+                let k=256*slot+j as usize;
+                cells.push(k);
+                for (i,d) in [1.,6.].into_iter().enumerate() {
+                    if c==((run.end.xz()+Vec2::Y*d)/D).floor().as_ivec2() {gauges[i]=k;}
+                }
+            }
+        }
+        let litres=|raw:&[u8]| {
+            let a:&[[f32;4]]=bytemuck::cast_slice(raw);
+            cells.iter().map(|&k|a[k+n][2] as f64).sum::<f64>()*f64::from(D).powi(2)*1000.
+        };
+        let initial=litres(&g.read(&self.a));
+        let mut low=[f32::MAX;2];
+        let mut high=[f32::MIN;2];
+        let mut speed=[0.;2];
+        advance(self,54*120,54.);
+        let mut water=0.;
+        for tick in 1..=240 {
+            advance(self,3,54.+tick as f32/40.);
+            let raw=g.read(&self.a);
+            let a:&[[f32;4]]=bytemuck::cast_slice(&raw);
+            for (i,&k) in gauges.iter().enumerate() {
+                low[i]=low[i].min(a[k][0]);
+                high[i]=high[i].max(a[k][0]);
+                speed[i]+=a[k][1].hypot(a[k][2])/240.;
+            }
+            if tick==240 {water=litres(&raw);}
+        }
+        let (flight,out,back)=self.strands.as_ref().unwrap().inventory(g);
+        format!("pump 60s L {initial:.4} -> {water:.4} flight {flight:.5} drawn {out:.5} returned {back:.5} at 1/6m mm/s {:.3} {:.3} pp mm {:.4} {:.4} delta L {:.5}, ",
+            1000.*speed[0],1000.*speed[1],1000.*(high[0]-low[0]),1000.*(high[1]-low[1]),water+flight-initial)
+    }
+}

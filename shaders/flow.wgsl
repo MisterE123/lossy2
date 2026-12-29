@@ -133,7 +133,7 @@ fn potOf(b: vec4f, a: vec4f) -> Pot { if (b.w < 0.5) { return Pot(0.0, 0.0, 0.0,
 fn flowA(c: vec2i) -> Pot { return potOf(wvBed(c), wsa[wvAt(c)]); }
 fn flowB(c: vec2i) -> Pot { return potOf(wvBed(c), wsb[wvAt(c)]); }
 // how the water of a cell goes at its far faces, for the cells whose ground is not asked for
-fn goB(c:vec2i) -> vec2f {let k=wvAt(c); if (k==SILT || !wvIn(c)) {return vec2f(0);} return wsb[k].yz;}
+fn goB(c:vec2i) -> vec2f {let k=wvAt(c); if (k==SILT || (wu.org.w!=2 && !wvIn(c))) {return vec2f(0);} return wsb[k].yz;}
 // the ground holds it back (Manning, n = 0.04: stones and rough rock): dv/dt = -g n n v v / h^(4/3), solved for the end of the step, so that the thinnest film is braked and never thrown back
 fn flowDrag(v: f32, h: f32) -> f32 { return 2.0 / (1.0 + sqrt(1.0 + 4.0 * wu.at.y * 9.8 * 0.0016 * v / pow(h, 1.333))); }
 // ---- what is stirred up
@@ -265,7 +265,8 @@ fn waterLoad(t: vec2f, depth: f32, reach: f32) -> vec2f {
   let width=clamp(WD+0.35*reach,WD,0.45);
   let moving=width*tanh(depth/width);
   let rate=clamp(sqrt(2.0*t.y/max(moving,0.001))/width,10.0,35.0);
-  let pressure_=min(t.x*rate,min(2.4,sqrt(2.0*9.8*t.y)));
+  let cap=min(2.4,sqrt(2.0*9.8*t.y));
+  let pressure_=clamp(t.x*rate,-cap,cap);
   return vec2f(pressure_*moving/depth,rate);
 }
 fn loadHead(c: vec2i, a: Pot) -> f32 {
@@ -290,30 +291,61 @@ fn pageActivity(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_i
   let a=wsa[k];
   let m=wsa[k+SILT];
   let drift=wsa[k+DRIFT];
-  let pressureState=wsa[k+PRESS];
-  let slope=wetFall(waters[pageWord(i32(slot),0u).z])>0.0;
-  let mobile=b.w>0.5 && (m.z>FILM || any(abs(a.yz)>vec2f(0.00001)));
-  if (mobile && (slope || any(abs(a.xyz)>vec3f(0.0000001,0.00001,0.00001)) ||
-      any(drift.xy!=vec2f(0)) || waterStillChanging(a,m,pressureState,k))) {
-    atomicOr(&movingWater,1u);
+  let sheet=pageWord(i32(slot),0u).z;
+  let sealed=pageWord(i32(slot),3u).w!=0;
+  // A height change of 15 microns across a cell deflects the
+  // reflected ray by less than a third of a pixel at 900p. Keep
+  // full precision across the boundary of a closed circuit.
+  let tol=select(vec3f(0.000015,0.00015,0.00015),vec3f(0),sealed);
+  let moving=any(abs(a.yz)>tol.yz);
+  let mobile=b.w>0.5 && (m.z>FILM || moving);
+  if (mobile && (moving || abs(a.x)>tol.x || any(drift.xy!=vec2f(0)) ||
+      waterStillChanging(a,m,wsa[k+PRESS],k) ||
+      (wetFall(waters[sheet])>0. && pageGrade(i32(slot),lane,b)))) {
+    // Two pressure stencils per tick, four ticks until resampling.
+    // A moving cell can reach only its own half-page's three neighbours.
+    // Bits 0..8 are the 3 by 3 set of destinations, centre at bit 4.
+    let quadrant=((lane>>3u)&1u)+3u*(lane>>7u);
+    atomicOr(&movingWater,27u<<quadrant);
   }
   workgroupBarrier();
   if (lane==0u) {
     wsb[PAGE_ACTIVE+slot]=vec4f(f32(atomicLoad(&movingWater)));
   }
 }
-fn waterStillChanging(a: vec4f,m:vec4f,state:vec4f,k:u32) -> bool {
-  return a.w!=0.0 || any(m.xy>vec2f(0.000001)) || any(abs(state)>vec4f(1e-8))
-    || any(wsa[k+MIX].zw!=vec2f(0));
+// A watercourse may include both a steep stream and a flat lake.
+// Only a head difference here, across a wet face, can start a flow.
+fn pageGrade(slot:i32,lane:u32,b:vec4f) -> bool {
+  useWaterPage(slot);
+  let c=waterCorner+vec2i(i32(lane&15u),i32(lane>>4u));
+  for (var i=0;i<4;i++) {
+    let d=select(vec2i(1,0),vec2i(0,1),i>1)*select(-1,1,(i&1)!=0);
+    let n=wvBed(c+d);
+    if (n.w>0.5 && abs(n.y-b.y)>0.000015 && max(n.y,b.y)>max(n.x,b.x)+FILM) {return true;}
+  }
+  return false;
 }
-fn pageMoving(slot:i32) -> bool {
-  return slot>=0 && wsb[PAGE_ACTIVE+u32(slot)].x>0.0;
+fn waterStillChanging(a: vec4f,m:vec4f,state:vec4f,k:u32) -> bool {
+  return a.w!=0.0 || any(m.xy>vec2f(0.000001)) ||
+    any(abs(state)>vec4f(0.000015,0.000015,1e-8,1e-8)) ||
+    any(bands(wsa[k+MIX].zw)>vec4f(1e-10));
+}
+fn pageMoving(slot:i32,bit:u32) -> bool {
+  return slot>=0 && (u32(wsb[PAGE_ACTIVE+u32(slot)].x)&(1u<<bit))!=0u;
 }
 fn waterAsleep() -> bool {
-  if (wu.org.w!=2 || wu.bvel.w>0.5 || wu.rain.x>1.0 || wu.splash.w>0.0) {return false;}
-  if (pageMoving(waterSlot)) {return false;}
+  if (wu.org.w!=2) {return false;}
+  for (var j=1u;j<u32(wu.rain.x);j++) {
+    let p=(vec2f(waterCorner)+8.)*WD;
+    if (distance(p,wu.drops[j-1u].xz)<2.0) {return false;}
+  }
+  if (wu.bvel.w>0.5 || wu.splash.w>0.0 || wu.pads[0].w>0.) {
+    let p=(vec2f(waterCorner)+8.)*WD;
+    if (distance(p,wu.body.xz)<3.2 || (wu.splash.w>0. && distance(p,wu.splash.xy)<2.0)) {return false;}
+  }
+  if (pageMoving(waterSlot,4u)) {return false;}
   for (var i=0;i<4;i++) {
-    if (pageMoving(waterPrev[i]) || pageMoving(waterNext[i])) {return false;}
+    if (pageMoving(waterPrev[i],8u-u32(i)) || pageMoving(waterNext[i],3u-u32(i))) {return false;}
   }
   return true;
 }
@@ -431,7 +463,10 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
     let both = min(deep, hb); if (both > FILM) { dm += SPREAD * dt / (WD * WD) * both * (there.xy / hb - m.xy / deep); } }
   // This pull does not flatten the water that a bend piles up on its outer side: that hangs on the speed (v v / R across the stream), which carries far more than the pull takes. Measured with `tale` (flow.rs): 0.9 to 1.0 of what the bent streamlines ask for, and no more with the pull at 0.1
   // springs and seeps keep a stream at its height; a pool only comes slowly to rest. What has run up on land goes back or seeps away: there the rest is nothing
-  let carriedDepth = max(m.z+dh,0.0); let back = max(mix(0.012,1.4,smoothstep(0.0004,0.004,fall)),1.4*smoothstep(0.010,0.040,me.s-me.r)); let edge = vec2f(min(c - wu.org.xy, wu.org.xy + WN - 1 - c)); let rim = 1.0 - smoothstep(2.0, 14.0, min(edge.x, edge.y)); let rest = max(me.r + me.dry - me.b, 0.0); let on = wsa[k + DRIFT]; let lid = on.z > 0.5; /* under rock it is full and has no surface that could rise or fall: what the current takes away is made good at once, or where such a passage begins the current would empty it */ m.z = select(rest + (max(m.z + dh, 0.0) - rest) * exp(-dt * (back + rim * 10.0)), m.z, lid); o.y = mix(o.y, on.x, rim * 0.05 * step(fall, 0.0004)); o.z = mix(o.z, on.y, rim * 0.05 * step(fall, 0.0004));
+  // In a closed circuit only flux and the volume in flight can
+  // change the tank inventory. There is no reservoir at the eye rim.
+  let sealed=wu.org.w==2 && pageWord(waterSlot,3u).w!=0;
+  let carriedDepth = max(m.z+dh,0.0); let back = select(max(mix(0.012,1.4,smoothstep(0.0004,0.004,fall)),1.4*smoothstep(0.010,0.040,me.s-me.r)),0.0,sealed); let edge = vec2f(min(c - wu.org.xy, wu.org.xy + WN - 1 - c)); let rim = select(1.0 - smoothstep(2.0, 14.0, min(edge.x, edge.y)),0.0,sealed); let rest = max(me.r + me.dry - me.b, 0.0); let on = wsa[k + DRIFT]; let lid = on.z > 0.5; /* under rock it is full and has no surface that could rise or fall: what the current takes away is made good at once, or where such a passage begins the current would empty it */ m.z = select(rest + (max(m.z + dh, 0.0) - rest) * exp(-dt * (back + rim * 10.0)), m.z, lid); o.y = mix(o.y, on.x, rim * 0.05 * step(fall, 0.0004)); o.z = mix(o.z, on.y, rim * 0.05 * step(fall, 0.0004));
   /* and at the rim of the square it hands on what it carries to the water beyond. Water that seeps away into land leaves its silt lying on it: else it would pile up in the film along every shore */ m = vec4f(max(m.xy + dm, vec2f(0.0)) * min(exp(-dt*rim*10.0),select(m.z/max(carriedDepth,1e-9),1.0,lid)), m.zw);
   // the legs of a body that goes down in it take up room, a third of the ring it stands in; when it comes up again they leave it
   if (!lid && deep > FILM && wu.body.y + 1.8 > me.s) { let pad = padAt((vec2f(c) + 0.5) * WD, me.s); m.z = max(m.z - pad.w * pad.y * dt * 0.35, 0.0); }
@@ -451,7 +486,7 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
   // only the column balance is active, with a half-depth mixing length.
   var turbulent = max(balance.y,0.0)+loss;
   cloud.y += 0.5*m.z*loss;
-  var impulse = max(balance.x,0.0);
+  var impulse = balance.x;
   cloud = max(cloud,vec2f(0));
   gas = max(gas,vec2f(0));
   if ((mixing || turbulent>0.0) && !lid && m.z>FILM) {
@@ -459,7 +494,7 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
     // return work on the inward stroke to the forcing reservoir.
     let depth = max(me.s-me.b,0.02);
     let force=waterLoad(t,depth,stored.y/max(t.y,1e-9));
-    let work=force.x*max(-dh,0.0);
+    let work=max(-force.x*dh,0.0);
     let range_ = select(0.5*m.z,min(8.0,cloud.y/max(turbulent,1e-10)),mixing);
     let reach = min(m.z,range_);
     let spend = min(turbulent,work);
@@ -472,7 +507,7 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
     // A rough subcritical current spends its loss on small waves and
     // heat. Ventilation needs an overturning front or a normal load.
     let froude2=dot(o.yz,o.yz)/(9.8*depth);
-    let breaking=max(smoothstep(0.75,2.0,froude2),sat(1000.0*impulse+loss/max(decay,1e-8)));
+    let breaking=max(smoothstep(0.75,2.0,froude2),sat(1000.0*max(0.,impulse)+loss/max(decay,1e-8)));
     let air=0.085*breaking*decay/(9.81*reach+0.30);
     gas.x += air;
     cloud.x += air*reach;
