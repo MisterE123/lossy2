@@ -164,7 +164,7 @@ impl Water {
     /// how far a flood still has to rise to its highest stand
     fn left(&self) -> f32 { self.hi.y - 0.02 - self.level - (self.mask[3] >> 16 & 0x1fff) as f32 * 0.001 }
     /// how high the surface stands at rest over a place, smooth from cell to cell: what `wetUp` in field.wgsl says, for the picture and all that feels the water must mean the same surface
-    fn top(&self, marks: &[u32], x: f32, z: f32) -> f32 { if !self.celled() || self.mask[3] & 0xffff == 0 { return self.level; } let (nx, nz) = (self.mask[1] as i32, self.mask[2] as i32); let p = (vec2(x, z) - vec2(self.lo.x, self.lo.z)) / WET - 0.5; let c = p.floor(); let f = p - c; let up = |i: i32, j: i32| { let k = (c.x as i32 + i).clamp(0, nx - 1) + nx * (c.y as i32 + j).clamp(0, nz - 1); self.up(marks, k as usize) }; let row = |j: i32| up(0, j) + (up(1, j) - up(0, j)) * f.x; self.level + row(0) + (row(1) - row(0)) * f.y }
+    pub fn top(&self, marks: &[u32], x: f32, z: f32) -> f32 { if !self.celled() || self.mask[3] & 0xffff == 0 { return self.level; } let (nx, nz) = (self.mask[1] as i32, self.mask[2] as i32); let p = (vec2(x, z) - vec2(self.lo.x, self.lo.z)) / WET - 0.5; let c = p.floor(); let f = p - c; let up = |i: i32, j: i32| { let k = (c.x as i32 + i).clamp(0, nx - 1) + nx * (c.y as i32 + j).clamp(0, nz - 1); self.up(marks, k as usize) }; let row = |j: i32| up(0, j) + (up(1, j) - up(0, j)) * f.x; self.level + row(0) + (row(1) - row(0)) * f.y }
     /// the water over or under a place: height of its surface at rest, height of its bottom (at least so deep), and whether one can see that surface there. `marks`: those of its plan
     pub fn over(&self, marks: &[u32], x: f32, z: f32) -> Option<(f32, f32, bool)> { self.column(marks, x, z).map(|c| (c.0, c.1.x, c.2)) }
     /// the same, with the bottom from the least to the most that its rounded depth allows (`wetFloor` in flow.wgsl)
@@ -248,7 +248,15 @@ pub const SIGHTS: usize = 2000;
     pub falls: Vec<crate::fall::Fall>, pub flowing: usize,
     /// the waters as they stand without a flood, once there has been one (surge)
     pub calm: Vec<Water>,
-    pub mist: Option<crate::mist::Mist> }
+    pub mist: Option<crate::mist::Mist>,
+    /// Optional world-space rock map, appended after the water and mist in idx.
+    pub geology: Vec<u32> }
+impl Plan {
+    pub fn geology_offset(&self, indices: usize) -> u32 {
+        if self.geology.is_empty() { return 0; }
+        (indices + self.marks.len() + self.mist.as_ref().map_or(0, |m| m.cells.len())) as u32
+    }
+}
 /// one grown body in its place, and the plain solids that stand there until it is made
 #[derive(Clone)] pub struct Set { pub r: crate::casts::Recipe, pub pos: Vec3, pub rot: Quat, pub scale: f32, pub mat: u32, pub until: Vec<Prim> }
 impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.pos) { return; } match crate::casts::get(self.r.key) { Some(b) => { let p = Prim::cast(self.r.key, self.pos, self.rot, self.scale, b.lo, b.hi).mat(self.mat).layer(6); /* after all digging: what is dug later would cut it */ if a.hits(p.lo, p.hi) { o.bodies.push(self.r.clone()); o.prims.push(p); } } None => o.prims.extend(self.until.iter().filter(|p| a.hits(p.lo, p.hi)).cloned()) } } }
