@@ -58,7 +58,10 @@ impl Desert {
     pub fn land(self,p:DVec2,d:f64)->Land {
         let n=|id,scale:f64| field(self.0^id,p/scale);
         let band=|w:f64| smooth(0.52,0.12,d/w);
-        let basement=n(71,4600.)*148.+n(42,1750.)*59.+n(47,820.)*11.;
+        let fold=n(71,4600.)*148.+n(42,1750.)*59.+n(47,820.)*11.;
+        let tilted=dvec2(p.x*0.78+p.y*0.62,p.y*0.78-p.x*0.62);
+        let spur=|i,scale|1.-field(self.0^i,tilted/dvec2(scale,scale*0.42)).abs();
+        let basement=fold+smooth(22.,110.,fold)*(spur(210,1300.)*88.+spur(211,460.)*35.*band(460.)+spur(212,130.)*10.*band(130.));
         let uplift=smooth(-12.,65.,basement);
         let hard=0.5+0.5*n(82,610.);
         let bedding=basement+uplift*(102.+hard*46.);
@@ -83,7 +86,8 @@ impl Desert {
         let cut=canyon(wall).max(canyon(side)*smooth(940.,50.,across.abs())*0.84)*uplift;
         let cliff=(1.-smooth(1.,10.+d,wall.abs().min(side.abs())))*uplift;
         let incision=cut*(96.+hard*62.);
-        let raw=bedding-incision-1.35*wash;
+        let bank=(1.-smooth(2.+n(87,47.),6.+d,channel))*(1.-uplift);
+        let raw=bedding-incision-(2.1+0.7*n(88,257.))*wash-2.6*bank;
         // Resistance changes across strata. Angular fragments accumulate below.
         let layer=raw+2.3*n(61,360.);
         let ledge=if cliff>0. && d<5. {
@@ -159,6 +163,11 @@ impl Desert {
 }
 impl Surface for Desert {
     fn floor(&self,p:DVec2)->f64 {self.land(p,PITCH).h}
+    fn weather(&self,seconds:f64)->(f32,f32) {
+        let sun=if self.0%3==0 {0.26} else {(0.22+seconds*std::f64::consts::TAU/86400.).sin() as f32*1.25};
+        let wind=if self.0%4==0 {0.} else {0.69+0.24*(seconds*0.24).sin() as f32};
+        (sun,wind)
+    }
     fn material(&self)->&'static str {"desert.wgsl"}
     fn sites(&self)->Vec<(&'static str,DVec2)> {survey(*self)}
     fn sample(&self,p:DVec2,d:f64)->Sample {
@@ -174,6 +183,7 @@ impl Surface for Desert {
     }
     fn plan(&self)->Plan {
         let mut plan=Plan::default();
+        plan.works.push(self.entrance());
         let base=self.camp();
         plan.road=Some((base+dvec2(0.,-1560.),base+dvec2(0.,1420.),3.1));
         for (i,x) in [-10.,11.,-12.].into_iter().enumerate(){
@@ -259,6 +269,55 @@ pub fn survey(d:Desert)->Vec<(&'static str,DVec2)> {
     sites.sort_by_key(|s|s.0);
     sites.push(("works",d.camp()+dvec2(0.,42.)));
     sites
+}
+impl Desert {
+    pub fn entrance(self)->crate::threshold::Work {
+        let mut lip=DVec2::ZERO;
+        for i in 0..50000 {
+            let q=random_at(self.0^6191,i);
+            if [4.,0.,-12.,-29.].iter().all(|&z|self.land(q+dvec2(0.,z),0.25).salt>0.99) {lip=q; break;}
+        }
+        let y=self.floor(lip);
+        crate::threshold::Work::ramp(DVec3::new(lip.x,y,lip.y),1.54,8.4,3.54,20.)
+    }
+    pub fn footing(self,p:Vec3,plan:&Plan)->crate::sound::Ground {
+        use crate::sound::Ground as G;
+        if plan.works.iter().any(|w|w.near(p.as_dvec3(),0.16)){return G::Concrete;}
+        let l=self.land(dvec2(p.x as f64,p.z as f64),PITCH);
+        if l.salt>0.6 {G::Gravel} else if l.sand>0.04 {G::Sand} else {G::Rock}
+    }
+    pub fn slip(self,p:Vec3)->Vec3 {
+        let at=dvec2(p.x as f64,p.z as f64);
+        let g=self.ground(at);
+        if g.sand<0.11 || (g.height-p.y as f64).abs()>0.32 {return Vec3::ZERO;}
+        let downhill=vec3(g.normal.x as f32,0.,g.normal.z as f32);
+        downhill.normalize_or_zero()*smooth(0.44,0.65,downhill.length() as f64) as f32*3.25
+    }
+}
+
+pub struct Level;
+impl super::Scene for Level {
+    fn id(&self)->&'static str {"desert"}
+    fn title(&self)->&'static str {"The Salt Road"}
+    fn shader(&self)->&'static str {"threshold.wgsl"}
+    fn env(&self)->super::Env {super::Env{solid:false,fog_density:0.000105,..Default::default()}}
+    fn spawn(&self,seed:u32)->(Vec3,f32) {
+        let d=Desert(seed);
+        let q=d.entrance().lip+DVec3::Z*5.;
+        (vec3(q.x as f32,d.floor(dvec2(q.x,q.z)) as f32+1.65,q.z as f32),0.)
+    }
+    fn plan(&self,seed:u32,_a:&crate::plan::Aabb,out:&mut crate::plan::Plan){
+        let w=Desert(seed).entrance();
+        if w.near(((_a.lo+_a.hi)*0.5).as_dvec3(),80.) {w.publish(out);}
+    }
+    fn views(&self,seed:u32)->Vec<(String,Vec3,f32,f32)> {
+        let d=Desert(seed);
+        let mut v=vec![("Salt ramp".into(),self.spawn(seed).0,0.,-0.33)];
+        let below=d.entrance().foot(10.)+DVec3::Y*1.65;
+        v.push(("Below the salt".into(),below.as_vec3(),std::f32::consts::PI,0.25));
+        v.extend(survey(d).into_iter().map(|(name,p)|(name.into(),vec3(p.x as f32,d.floor(p) as f32+1.65,p.y as f32),0.,-0.22)));
+        v
+    }
 }
 
 #[test] fn terrain_and_planner_agree() {

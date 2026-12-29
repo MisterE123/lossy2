@@ -3,7 +3,57 @@
 use super::{at,ds,tex,comp,tx,dl,sb,un,rend,bt,bb};
 use crate::{far::*,far_stream::Stream,gpu::{Gpu,shader}};
 use glam::{Vec3,Mat4,Vec4};
-use std::time::Instant;
+use std::{sync::Arc,time::Instant};
+use crate::scenes::desert::Desert;
+
+/// Owned by the same Engine that owns the player field, clocks and game saves.
+pub struct Outside {
+    pub land:Desert, pub plan:Plan, pub card:Option<Card<Desert>>,
+    format:T, last:Option<(Vec3,f64)>,
+    loading:Option<std::sync::mpsc::Receiver<Card<Desert>>>,
+}
+impl Outside {
+    pub fn new(land:Desert,format:T)->Self {
+        Self{land,plan:land.plan(),format,card:None,last:None,loading:None}
+    }
+    pub fn support(&self,ground:&mut crate::ground::Ground,need:&crate::ground::Need) {
+        self.plan.support(&self.land,ground,need);
+    }
+    pub fn draw(&mut self,g:Arc<Gpu>,cam:&super::Cam,size:(u32,u32),out:&TextureView,clock:f64,brightness:f32)->bool {
+        if self.card.as_ref().is_none_or(|c|(c.w,c.h)!=size) {
+            // Never compile outdoor pipelines on a playing frame. Leave the
+            // menu veil up until both the pipeline and the first chart arrive.
+            if self.loading.is_none() {
+                let (send,recv)=std::sync::mpsc::sync_channel(1);
+                let (land,format,device)=(self.land,self.format,g.clone());
+                std::thread::spawn(move||{let _=send.send(Card::for_format(device,land,size.0,size.1,format));});
+                self.loading=Some(recv);
+            }
+            match self.loading.as_ref().unwrap().try_recv() {
+                Ok(card)=>{
+                    self.loading=None;
+                    if (card.w,card.h)!=size {return false;}
+                    self.card=Some(card);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected)=>panic!("outdoor pipeline creation failed"),
+                Err(std::sync::mpsc::TryRecvError::Empty)=>{
+                    let mut enc=g.dev.create_command_encoder(&Default::default());
+                    drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor{color_attachments:&[at(out)],..Default::default()}));
+                    g.queue.submit([enc.finish()]);
+                    return false;
+                }
+            }
+        }
+        let c=self.card.as_mut().unwrap();
+        let fast=self.last.replace((cam.eye,clock)).is_some_and(|(p,t)|p.distance(cam.eye)>18.*(clock-t).max(0.001) as f32);
+        let (sun,wind)=self.land.weather(clock);
+        c.brightness=brightness;
+        let v=View{eye:WorldPos::new(cam.eye.as_dvec3()),yaw:cam.yaw,pitch:cam.pitch,fov:cam.fov,
+            turn:cam.turn,cut:Cut::Join,sun,wind,time:clock,torch:cam.torch,fast};
+        c.draw(&v,out,size,false);
+        c.stream.anchor.is_some()
+    }
+}
 use wgpu::{BufferUsages as B,TextureFormat as T,TextureUsages as U, ShaderStages as S, BindingType as Binding,RenderPipeline,BindGroup,TextureView};
 
 const MAP:u32=1536;
@@ -89,10 +139,11 @@ fn shader_is_valid() {
 pub enum Cut { Mesh, Join, Lamps=3 }
 pub struct View {
     pub eye:WorldPos, pub yaw:f32, pub pitch:f32, pub fov:f32, pub sun:f32, pub cut:Cut,
-    pub fast:bool, pub torch:f32,
+    pub fast:bool, pub torch:f32, pub time:f64, pub wind:f32, pub turn:glam::Quat,
 }
 pub struct Card<P> {
-    land:P, stream:Stream, plan:Plan, pub g:Gpu, w:u32,h:u32,
+    land:P, stream:Stream, plan:Plan, pub g:Arc<Gpu>, w:u32,h:u32, brightness:f32,
+    cuts:wgpu::Buffer, feet:wgpu::Buffer,
     samples:wgpu::Buffer, frame:wgpu::Buffer, bodies:wgpu::Buffer, draw_view:wgpu::Buffer,
     index:Vec<(wgpu::Buffer,u32)>, bed:RenderPipeline, shell:RenderPipeline,
     shadow:[RenderPipeline;2], make:wgpu::ComputePipeline, soft:RenderPipeline,
@@ -103,9 +154,9 @@ pub struct Card<P> {
 }
 impl<P:Surface> Card<P> {
     pub fn new(g:Gpu, surface:P, w:u32,h:u32)->Self {
-        Self::for_format(g,surface,w,h,T::Rgba8Unorm)
+        Self::for_format(Arc::new(g),surface,w,h,T::Rgba8Unorm)
     }
-    pub fn for_format(g:Gpu,land:P,w:u32,h:u32,format:T)->Self {
+    pub fn for_format(g:Arc<Gpu>,land:P,w:u32,h:u32,format:T)->Self {
         let output=g.dev.create_texture(&wgpu::TextureDescriptor{
             label:None,size:wgpu::Extent3d{width:w,height:h,depth_or_array_layers:1}, mip_level_count:1,
             sample_count:1,dimension:wgpu::TextureDimension::D2,format,usage:U::RENDER_ATTACHMENT|U::COPY_SRC,
@@ -127,7 +178,9 @@ impl<P:Surface> Card<P> {
         });
         let frame=g.zeros(48*16,B::UNIFORM);
         let samples=g.zeros((AREA*LEVELS*size_of::<Sample>()) as u64,B::STORAGE);
-        let bodies=g.zeros(MAX_BODIES as u64*48,B::STORAGE);
+        let bodies=g.zeros(MAX_BODIES as u64*64,B::STORAGE);
+        let cuts=g.zeros(64*32,B::STORAGE);
+        let feet=g.zeros((crate::prints::SHOWN as u64*4+2)*16,B::STORAGE);
         let splats=g.zeros((MAX_SKINS*SKIN+3*PATCH) as u64*32,B::STORAGE);
         let draw_view=g.zeros(512,B::UNIFORM);
         let index=[None,Some((0,0)),Some((1,0)),Some((0,1)),Some((1,1))].into_iter().map(|o|{
@@ -135,13 +188,13 @@ impl<P:Surface> Card<P> {
         }).collect();
         let all=S::VERTEX|S::FRAGMENT|S::COMPUTE;
         let f=S::FRAGMENT;
-        let base=dl(&g,&[(all,un()),(all,sb(true)),(all,sb(true))]);
+        let base=dl(&g,&[(all,un()),(all,sb(true)),(all,sb(true)),(all,sb(true)),(all,sb(true))]);
         let write=dl(&g,&[(S::COMPUTE,sb(false))]);
         let read=dl(&g,&[(S::VERTEX|f,un()),(S::VERTEX|f,sb(true))]);
         let dep=|view_dimension|Binding::Texture{sample_type:wgpu::TextureSampleType::Depth,view_dimension,multisampled:false};
         let light=dl(&g,&[(f,tx()),(f,tx()),(f,tx()),(f,tx()),(f,dep(wgpu::TextureViewDimension::D2)),
             (f,dep(wgpu::TextureViewDimension::D2Array)),(f,Binding::Sampler(wgpu::SamplerBindingType::Comparison))]);
-        let scene=g.bind(&base,&[&frame,&samples,&bodies]);
+        let scene=g.bind(&base,&[&frame,&samples,&bodies,&cuts,&feet]);
         let gather=g.bind(&write,&[&splats]);
         let draw=g.bind(&read,&[&draw_view,&splats]);
         let lighting=bind(&g,&light,vec![bt(&targets[0]),bt(&targets[1]),bt(&targets[2]),bt(&targets[3]),
@@ -161,8 +214,11 @@ impl<P:Surface> Card<P> {
             g.zeros(48,B::QUERY_RESOLVE)));
         let plan=land.plan();
         let stream=Stream::new(land.clone());
-        Self{g,land,plan,stream,w,h,samples,frame,bodies,draw_view,index,bed,shell,shadow,make,soft,lamps,shade,film,
+        Self{g,land,plan,cuts,feet,brightness:1.,stream,w,h,samples,frame,bodies,draw_view,index,bed,shell,shadow,make,soft,lamps,shade,film,
              scene,gather,draw,lighting,targets,depth,sun,output,times,tick:0}
+    }
+    pub fn tracks(&self,v:&[Vec4]){
+        if v.len()>=2 {self.g.queue.write_buffer(&self.feet,0,bytemuck::cast_slice(v));}
     }
     pub fn render(&mut self,v:&View)->(usize,f64,f64) {
         let output=self.output.create_view(&Default::default());
@@ -172,7 +228,7 @@ impl<P:Surface> Card<P> {
         let t=Instant::now();
         let g=&self.g;
         let mut data=[[0f32;4];48];
-        let c=super::Cam{eye:Vec3::ZERO,turn:glam::Quat::IDENTITY,yaw:v.yaw,pitch:v.pitch,fov:v.fov,arm:1.,torch:v.torch};
+        let c=super::Cam{eye:Vec3::ZERO,turn:v.turn,yaw:v.yaw,pitch:v.pitch,fov:v.fov,arm:1.,torch:v.torch};
         let (f,r,u)=c.axes();
         let k=1./(0.5*v.fov.to_radians()).tan();
         let (w,h)=(size.0 as f32,size.1 as f32);
@@ -181,6 +237,7 @@ impl<P:Surface> Card<P> {
         data[2]=f.extend(k*h*0.5).to_array();
         let sun=Vec3::new(-0.81*v.sun.cos(),v.sun.sin(),-0.586*v.sun.cos()).normalize();
         data[3]=sun.extend(0.).to_array();
+        data[45]=[super::folded(v.time),v.wind,0.,0.];
         let srgb=matches!(self.output.format(),T::Rgba8UnormSrgb|T::Bgra8UnormSrgb);
         let lamps=v.cut==Cut::Lamps;
         data[4]=[v.cut as u32 as f32,srgb as u8 as f32,w,h];
@@ -194,7 +251,13 @@ impl<P:Surface> Card<P> {
         else {
             let clearance=(eye.y-self.land.floor(at_eye)).max(1.);
             let wanted=((clearance/3.).log2().floor().clamp(0.,10.) as usize).max(if v.fast {4}else{0});
-            n=self.stream.update(v.eye,wanted,|i,row|g.queue.write_buffer(&self.samples,(i*AREA*size_of::<Sample>()) as u64,bytemuck::cast_slice(row)));
+            n=self.stream.update(v.eye,wanted,bench,|i,row|g.queue.write_buffer(&self.samples,(i*AREA*size_of::<Sample>()) as u64,bytemuck::cast_slice(row)));
+            if self.stream.anchor.is_none() {
+                let mut enc=g.dev.create_command_encoder(&Default::default());
+                drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor{color_attachments:&[at(output)],..Default::default()}));
+                g.queue.submit([enc.finish()]);
+                return (0,0.,0.);
+            }
             first=self.stream.cut(v.eye);
             let anchor=self.stream.anchor.unwrap();
             for i in first..LEVELS {
@@ -219,6 +282,25 @@ impl<P:Surface> Card<P> {
                 data[41+i]=[shift(right),shift(up),extent,step];
             }
             let mut far=vec![];
+            let mut holes=vec![];
+            for w in &self.plan.works {
+                if !w.near(eye,3000.) {continue;}
+                let lip=(w.lip-eye).as_vec3();
+                if w.near(eye,40.) && objects.len()+w.parts.len()>MAX_SKINS as usize {continue;}
+                if holes.len()<64 && w.near(eye,150.) {
+                    holes.push([lip.extend(w.half_width),Vec4::new(w.run,w.drop,w.length,0.)]);
+                }
+                for prim in &w.parts {
+                    let c=lip+prim.pos;
+                    let metal=prim.kind==crate::plan::Kind::Capsule as u32;
+                    let color=match prim.mat {3=>Vec3::new(0.21,0.074,0.027),2=>Vec3::new(0.225,0.203,0.188),_=>Vec3::new(0.365,0.323,0.286)};
+                    let body=[c.extend(0.),prim.size.extend(if metal{5.}else{4.}),color.extend(prim.mat as f32),prim.rot];
+                    if w.near(eye,40.) {objects.push(body);} else {far.push(body);}
+                }
+            }
+            data[45][2]=holes.len() as f32;
+            data[45][3]=objects.len() as f32;
+            if !holes.is_empty(){g.queue.write_buffer(&self.cuts,0,bytemuck::cast_slice(&holes));}
             for b in self.plan.bodies.iter().chain(self.stream.bodies.iter()){
                 let mut p=(b.centre-eye).as_vec3();
                 p.y-=(p.x*p.x+p.z*p.z)/12742000.;
@@ -233,7 +315,7 @@ impl<P:Surface> Card<P> {
                     // Minimum projected support for the last pixel of a roof or vent.
                     half=half.max(Vec3::splat(0.48*range/data[2][3]));
                 }
-                let obj=[p.extend(b.yaw),half.extend(b.kind as f32),b.pigment.extend(0.)];
+                let obj=[p.extend(b.yaw),half.extend(b.kind as f32),b.pigment.extend(0.),Vec4::W];
                 if range<6.+half.length() && objects.len()<MAX_SKINS as usize {objects.push(obj);}
                 else {far.push(obj);}
             }
@@ -249,7 +331,7 @@ impl<P:Surface> Card<P> {
         vw[..4].copy_from_slice(&vp.to_cols_array_2d().map(Vec4::from_array));
         vw[8].z=1./data[2][3];
         g.queue.write_buffer(&self.draw_view,0,bytemuck::cast_slice(&vw));
-        let film=[self.tick as f32*0.016,0.016,0.,(srgb as u32+if lamps{0}else{2}) as f32,1.32,0.,0.,0.];
+        let film=[data[45][0],0.016,0.,(srgb as u32+if lamps || sun.y< -0.09 {0}else{2}) as f32,1.32*self.brightness,0.,0.,0.];
         g.queue.write_buffer(&self.film.settings,0,bytemuck::cast_slice(&film));
         self.tick=self.tick.wrapping_add(1);
         let cpu=t.elapsed().as_secs_f64()*1000.;

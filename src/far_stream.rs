@@ -56,10 +56,10 @@ impl Stream {
         });
         Self{next,wake,done,anchor:None,first:0,bodies:vec![]}
     }
-    pub fn update(&mut self,eye:WorldPos,first:usize,mut upload:impl FnMut(usize,&[Sample]))->usize {
+    pub fn update(&mut self,eye:WorldPos,first:usize,initial_wait:bool,mut upload:impl FnMut(usize,&[Sample]))->usize {
         *self.next.lock().unwrap()=Some((eye,first));
         let _=self.wake.try_send(());
-        let ready=if self.anchor.is_none(){Some(self.done.recv().expect("initial terrain"))}
+        let ready=if initial_wait && self.anchor.is_none(){Some(self.done.recv().expect("initial terrain"))}
                   else{self.done.try_recv().ok()};
         let Some(p)=ready else{return 0};
         for (i,row) in p.rows {upload(i,&row);}
