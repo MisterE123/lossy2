@@ -160,7 +160,11 @@ impl Menu {
         let y = h as f32 * 0.44; let place = PLACES.iter().find(|p| p.0 == self.place);
         if self.falls {
             if !self.lifted || self.since < NAMED { mid(&mut s, &f, "Falling", y, 44.0 * u, INK, 1.0); }
-            else if let Some(p) = place { soft(&mut s, &f, p.1, y, 52.0 * u, INK, 1.0); soft(&mut s, &i, p.2, y + 48.0 * u, 24.0 * u, INK, 0.9); soft(&mut s, &f, "Esc: all places and keys     T: spots in this place     F: torch", h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); }
+            else if let Some(p) = place {
+                // the title stands on whatever rock is there: a shadow without an edge behind it
+                let half = (width(&f, p.1, 52.0 * u).max(width(&i, p.2, 24.0 * u)) * 0.5 + 150.0 * u).min(w as f32 * 0.5); let (mx, my, deep) = (w as f32 * 0.5, y + 12.0 * u, 150.0 * u);
+                let mut t = my - deep; while t < my + deep { let v = 1.0 - ((t + 1.0 - my) / deep).powi(2); let v = v.max(0.0).powi(2); s.wash(mx - half, t, mx + half, t + 2.0, [0.0; 3], |x| { let q = 1.0 - (x * 2.0 - 1.0).powi(2); 0.62 * v * q * q }); t += 2.0; }
+                soft(&mut s, &f, p.1, y, 52.0 * u, INK, 1.0); soft(&mut s, &i, p.2, y + 48.0 * u, 24.0 * u, INK, 0.9); soft(&mut s, &f, "Esc: all places and keys     T: spots in this place     F: torch", h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); }
         } else if self.since < 7.0 { if let Some(p) = place {
             mid(&mut s, &f, p.1, y, 44.0 * u, INK, 1.0); mid(&mut s, &i, self.title.as_deref().unwrap_or(p.2), y + 44.0 * u, 21.0 * u, DIM, 1.0);
             mid(&mut s, &f, "[ and ]: previous and next spot     T: all spots here     Esc: all places and keys", h as f32 - 60.0 * u, 17.0 * u, INK, 0.75);
