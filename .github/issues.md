@@ -361,3 +361,6 @@ The distance of a loose pile jumped from outside to inside at its edge, so the s
 
 ## done: The Rig: its shaders do not compile
 Both names were changed.
+
+## done: White water on steep streams looks fake
+Steep streams run as strands of moving water that take in air (BE).
