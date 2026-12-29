@@ -179,21 +179,7 @@ impl Water {
     /// the water over or under a place: height of its surface at rest, height of its bottom (at least so deep), and whether one can see that surface there. `marks`: those of its plan
     pub fn over(&self, marks: &[u32], x: f32, z: f32) -> Option<(f32, f32, bool)> { self.column(marks, x, z).map(|c| (c.0, c.1.x, c.2)) }
     /// the same, with the bottom from the least to the most that its rounded depth allows (`wetFloor` in flow.wgsl)
-    fn column(&self, marks: &[u32], x: f32, z: f32) -> Option<(f32, Vec2, bool)> { /* a sheet has its near edge and not its far one: exactly on the line between two there is one of them, not none */ if x < self.lo.x || x >= self.hi.x || z < self.lo.z || z >= self.hi.z { return None; } if self.gone() { return None; } if self.mask[0] == 0 { return Some((self.level, Vec2::splat(self.lo.y), true)); } if self.round() { return (self.off(marks, x, z) < RIM).then_some((self.level, Vec2::splat(self.lo.y), true)); } let (i, j) = (((x - self.lo.x) / WET) as u32, ((z - self.lo.z) / WET) as u32); if i >= self.mask[1] || j >= self.mask[2] { return None; } let c = *marks.get((self.mask[0] - 1 + i + self.mask[1] * j) as usize)?; if c >> 25 & 1 == 0 || self.mask[3] & HIGH != 0 && (c >> 26) as f32 * 0.025 > (self.mask[3] >> 16 & 0x1fff) as f32 * 0.001 { return None; } let l = self.level + ((c & 0xffff) as f32 - 32768.0) * 0.001;
-        if self.mask[3] & 0xffff != 0 && c >> 16 & if self.mask[3] & HIGH != 0 { 15 } else { 255 } == 0 {
-            let k = self.mask[0] - 1 + i + self.mask[1] * (j + 2 * self.mask[2]);
-            let gas = *marks.get(k as usize)?;
-            let depth = (gas >> 18 & 127) as f32 * 0.01;
-            if depth > 0.0 {
-                let left = if self.mask[3] & HIGH != 0 { self.left() } else { 0.0 };
-                let full = l + left + ((gas << 14) as i32 >> 26) as f32 * 0.05;
-                let top = full - left * (gas >> 25) as f32 / 64.0;
-                let bed = full - depth;
-                if top <= bed { return None; }
-                return Some((top, vec2(bed, bed + 0.01), c >> 24 & 1 == 1));
-            }
-        }
-        /* a sheet of the flood has its depth from its highest stand (wetFloor in flow.wgsl) */ let (bed, step) = if self.mask[3] & HIGH != 0 { (l + self.left() - (c >> 16 & 15) as f32 * 0.5, 0.5) } else { (l - (c >> 16 & 255) as f32 * 0.1, 0.1) }; Some((self.top(marks, x, z), vec2(bed, bed + step).max(Vec2::splat(self.lo.y)), c >> 24 & 1 == 1)) }
+    fn column(&self, marks: &[u32], x: f32, z: f32) -> Option<(f32, Vec2, bool)> { /* a sheet has its near edge and not its far one: exactly on the line between two there is one of them, not none */ if x < self.lo.x || x >= self.hi.x || z < self.lo.z || z >= self.hi.z { return None; } if self.gone() { return None; } if self.mask[0] == 0 { return Some((self.level, Vec2::splat(self.lo.y), true)); } if self.round() { return (self.off(marks, x, z) < RIM).then_some((self.level, Vec2::splat(self.lo.y), true)); } let (i, j) = (((x - self.lo.x) / WET) as u32, ((z - self.lo.z) / WET) as u32); if i >= self.mask[1] || j >= self.mask[2] { return None; } let c = *marks.get((self.mask[0] - 1 + i + self.mask[1] * j) as usize)?; if c >> 25 & 1 == 0 || self.mask[3] & HIGH != 0 && (c >> 26) as f32 * 0.025 > (self.mask[3] >> 16 & 0x1fff) as f32 * 0.001 { return None; } let l = self.level + ((c & 0xffff) as f32 - 32768.0) * 0.001; /* a sheet of the flood has its depth from its highest stand (wetFloor in flow.wgsl) */ let (bed, step) = if self.mask[3] & HIGH != 0 { (l + self.left() - (c >> 16 & 15) as f32 * 0.5, 0.5) } else { (l - (c >> 16 & 255) as f32 * 0.1, 0.1) }; Some((self.top(marks, x, z), vec2(bed, bed + step).max(Vec2::splat(self.lo.y)), c >> 24 & 1 == 1)) }
 }
 /// a living or streaming thing made of `count` soft splats that scene_alive() places anew every frame, or (in `tufts`) of leaves placed by scene_leaf(). size = how far its splats may reach from pos (used to leave out what is not in view). For tufts par.w = distance to which all leaves are drawn
 #[repr(C)] #[derive(Clone, Copy, Pod, Zeroable, Debug)]
@@ -274,7 +260,7 @@ impl Set { pub fn lay(&self, a: &Aabb, o: &mut Plan) { if !a.grow(2.5).has(self.
 impl Plan {
     pub fn add(&mut self, p: Prim) -> &mut Self { self.prims.push(p); self }
     /// a water with an outline of its own, row by row along x; behind it, as large again, its current (`current`): nothing if none is given
-    pub fn mark(&mut self, mut w: Water, nx: usize, nz: usize, cells: &[u32]) { w.mask = [self.marks.len() as u32 + 1, nx as u32, nz as u32, w.mask[3]]; self.marks.extend(cells); self.marks.resize(w.mask[0] as usize - 1 + nx * nz * if w.mask[3] & 0xffff != 0 { 3 } else { 2 }, 0); self.waters.push(w); }
+    pub fn mark(&mut self, mut w: Water, nx: usize, nz: usize, cells: &[u32]) { w.mask = [self.marks.len() as u32 + 1, nx as u32, nz as u32, w.mask[3]]; self.marks.extend(cells); self.marks.resize(w.mask[0] as usize - 1 + nx * nz * 2, 0); self.waters.push(w); }
     /// the open sea round `c`; `shore`: how far it is from there to the cliffs in one direction. It is always the first of all waters: there the card looks for it (shaders/sea.wgsl)
     pub fn sea(&mut self, mut w: Water, c: Vec3, shore: impl Fn(Vec3) -> f32) { w.mask = [self.marks.len() as u32 + 1, ROUND as u32, 0, 0]; self.marks.extend([c.x.to_bits(), c.z.to_bits()]); let mut far = 0.0f32; for k in 0..ROUND { let a = k as f32 / ROUND as f32 * std::f32::consts::TAU; let r = shore(vec3(a.cos(), 0.0, a.sin())); far = far.max(r); self.marks.push(r.to_bits()); } let e = vec3(far + RIM, 0.0, far + RIM); w.lo = vec3(c.x, w.lo.y, c.z) - e; w.hi = vec3(c.x, w.hi.y, c.z) + e; /* and next come those of its caves: who looks for the sea (seaOver in sea.wgsl) need not go through all pools */ let (a, b): (Vec<Water>, Vec<Water>) = self.waters.drain(..).partition(|w| w.flow > 1.0); self.waters.push(w); self.waters.extend(a); self.waters.extend(b); }
     /// that sea, if it lies near
@@ -327,16 +313,6 @@ impl Plan {
     /// without what moves of the falls
     fn still(&mut self) { self.alive.truncate(self.alive.len() - self.flowing); self.flowing = 0; }
     /// All that falls ends at the water as it stands now: worked out anew from the whole way of each fall, whatever was there before
-    pub fn impacts(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
-        self.alive[self.alive.len() - self.flowing..].iter().filter_map(|q| {
-            if q.kind != 4 { return None; }
-            // Litres/s times normal kinetic energy per kg gives watts.
-            // Negative denotes a strike on rock, which only throws spray.
-            let power = 0.5 * q.par.w * (q.par.y * q.par.y - 0.36).max(0.0);
-            let depth = 0.085 * power / (power + 32.0);
-            Some((q.pos, if q.color.x > 0.5 { depth } else { -depth }))
-        })
-    }
     pub fn meet(&mut self) { self.still(); let mut new = vec![]; for f in &self.falls { let (l, h) = f.bounds(); let near: Vec<&Water> = self.waters.iter().filter(|w| !w.gone() && w.lo.x <= h.x && w.hi.x >= l.x && w.lo.z <= h.z && w.hi.z >= l.z && w.lo.y <= h.y).collect(); new.extend(f.shown(&|p| near.iter().filter_map(|w| { let (l, b, open) = w.over(&self.marks, p.x, p.z)?; (open && p.y < l && p.y > b - 0.05).then_some(l) }).min_by(|a, b| a.total_cmp(b)))); } self.flowing = new.len(); self.alive.append(&mut new); }
     /// The flood stands so high now (Water::surge), and all that falls ends at it. Always from the waters as they are without one: so it is the same however the flood came there
     pub fn surge(&mut self, rise: f32, cloud: f32) { if self.calm.len() != self.waters.len() { self.calm = self.waters.clone(); } for (w, c) in self.waters.iter_mut().zip(&self.calm) { *w = *c; w.surge(rise, cloud); } self.meet(); }

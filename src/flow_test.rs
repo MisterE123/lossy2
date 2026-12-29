@@ -198,24 +198,6 @@ fn fastest(l: &[f32]) -> f32 { (0..l.len().saturating_sub(12)).map(|k| (l[k + 12
 fn bowl() -> Sea { Sea::new(60, 60, |i, j| { let q = ((i - 30) as f32).hypot((j - 30) as f32) * D; (-0.4 + q * q * 0.12 + 0.08 * rough(i, j), 0.0) }) }
 #[test] fn still_water_stays_still() { let mut s = bowl(); let v = s.water(); for _ in 0..2400 { s.step(); } let f = s.a.iter().map(|c| c.u.hypot(c.v)).fold(0.0, f32::max); println!("still: {f} m/s, water {:+.7} %", (s.water() / v - 1.0) * 100.0); assert!(f < 1e-4 && (s.water() / v - 1.0).abs() < 1e-6); }
 fn brook(slope: f32) -> Sea { Sea::new(200, 24, |i, j| { let z = ((j as f32 - 11.5) * D).abs(); let y = -i as f32 * D * slope; (y + 0.02 * rough(i, j) + (z - 0.4).max(0.0) * 0.5, y + 0.13) }) }
-/// Release a measured patch of a rapid in a closed box. Disable the
-/// map exchange. Gas displaces the visible interface only.
-pub(crate) fn check_rapid_volume(cells: &[(f32, f32, f32, f32)]) {
-    let mut s = Sea::new(27, 27, |i, j| {
-        let (bed, top, _, _) = cells[(i / 3 + 9 * (j / 3)) as usize];
-        (bed, top)
-    });
-    s.back = Some(0.0);
-    for (i, c) in s.a.iter_mut().enumerate() {
-        let (_, _, u, v) = cells[i % 27 / 3 + 9 * (i / 81)];
-        c.u = u;
-        c.v = v;
-    }
-    let initial = s.water();
-    assert!(initial > 0.0);
-    for _ in 0..16 { s.step(); }
-    assert!(((s.water() + s.cut) / initial - 1.0).abs() < 1e-5);
-}
 /// litres a second through a cut
 fn through(s: &Sea, i: i32) -> f32 { (0..s.nz).map(|j| { let (c, d) = (s.pot(&s.a, i, j), s.pot(&s.a, i + 1, j)); (if c.u > 0.0 { c.s } else { d.s } - c.b.max(d.b)).max(0.0) * c.u * D * 1000.0 }).sum() }
 #[test] fn steady_brook_stays_steady_and_clear() { for slope in [0.01, 0.03] { let mut s = brook(slope); for c in &mut s.a { c.kind = 1; } for _ in 0..3600 { s.step(); } let a = [60, 140].map(|i| through(&s, i)); let v = s.water(); for c in &mut s.a { c.m = [0.0; 2]; } for _ in 0..1200 { s.step(); } let b = [60, 140].map(|i| through(&s, i)); println!("brook falling {slope}: {a:?} l/s, ten seconds later {b:?}; murk from its own ground {:.4} per m, at most {:.3} of the light lost straight down", s.stuff(0) / s.water(), s.a.iter().map(|c| c.m[0]).fold(0.0, f32::max)); assert!((0..2).all(|k| (a[k] / b[k] - 1.0).abs() < 0.005) && (s.water() / v - 1.0).abs() < 1e-3); assert!(s.stuff(0) / s.water() < 0.05, "a brook stirs up its own bed"); } }
@@ -323,7 +305,7 @@ impl Cave {
         let en: Vec<_> = bufs.iter().map(|b| wgpu::BindGroupLayoutEntry { binding: b.0, visibility: wgpu::ShaderStages::COMPUTE, ty: wgpu::BindingType::Buffer { ty: if b.0 == 0 { wgpu::BufferBindingType::Uniform } else { wgpu::BufferBindingType::Storage { read_only: true } }, has_dynamic_offset: false, min_binding_size: None }, count: None }).collect(); let l = g.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &en }); let field = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &l, entries: &bufs.iter().map(|b| wgpu::BindGroupEntry { binding: b.0, resource: b.1.as_entire_binding() }).collect::<Vec<_>>() });
         let m = g.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(src.into()) }); let f = super::Flow::new(&g, &m, &l, true); let wb = bufs.into_iter().last().unwrap().1; Some(Cave { g, f, field, w, wb, time: 10.0, feet: Vec3::ZERO }) }
     /// one picture: the walker goes at `v` if they go
-    fn go(&mut self, dt: f32, v: Option<glam::Vec3>, more: u32) { use glam::*; self.time += dt; if let Some(v) = v { self.feet += v * dt; } self.f.legs = super::Legs { feet: self.feet, vel: v.unwrap_or(Vec3::ZERO), wet: v.is_some() }; /* as Engine::begin does */ self.f.hear(); self.g.queue.write_buffer(&self.wb, 0, bytemuck::cast_slice(&self.w)); self.f.go(&self.g, None, &self.field, &crate::plan::Plan::default(), true, self.feet + Vec3::Y * 1.6, (Vec3::ZERO, 0.0, Vec3::X), None, dt, self.time, more); let _ = self.g.dev.poll(wgpu::PollType::wait_indefinitely()); }
+    fn go(&mut self, dt: f32, v: Option<glam::Vec3>, more: u32) { use glam::*; self.time += dt; if let Some(v) = v { self.feet += v * dt; } self.f.legs = super::Legs { feet: self.feet, vel: v.unwrap_or(Vec3::ZERO), wet: v.is_some() }; /* as Engine::begin does */ self.f.hear(); self.g.queue.write_buffer(&self.wb, 0, bytemuck::cast_slice(&self.w)); self.f.go(&self.g, None, &self.field, true, self.feet + Vec3::Y * 1.6, (Vec3::ZERO, 0.0, Vec3::X), None, dt, self.time, more); let _ = self.g.dev.poll(wgpu::PollType::wait_indefinitely()); }
     /// what lies in each cell of the square: x and z of its middle, its bed (ground, rest, key, kind), its water, its silt and depth
     fn look(&self) -> Vec<([f32; 2], [f32; 4], [f32; 4], [f32; 4])> { let (a, b) = (self.g.read(&self.f.a), self.g.read(&self.f.bed)); let (a, b): (&[[f32; 4]], &[[f32; 4]]) = (bytemuck::cast_slice(&a), bytemuck::cast_slice(&b)); let o = self.f.lay.unwrap(); (0..N).flat_map(|j| (0..N).map(move |i| (i, j))).map(|(i, j)| { let (x, z) = (o.x + i, o.y + j); let k = ((x & (N - 1)) + N * (z & (N - 1))) as usize; ([(x as f32 + 0.5) * D, (z as f32 + 0.5) * D], b[k], a[k], a[k + (N * N) as usize]) }).collect() }
 }

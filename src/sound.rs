@@ -127,8 +127,7 @@ impl Hearing {
         0 => { for e in &mut self.es { e.kept = false; } found.clear();
         // what the wind plays on, what bears the load, what hangs loose, what turns: known by their shape
         let (mut thin, mut stout, mut slack, mut drums) = (vec![], vec![], vec![], vec![]); if id == "rig" { for p in &w.plan.prims { match p.kind { 2 if p.size.x < 0.035 && p.size.y > 0.7 => thin.push(p.pos), 2 if p.size.x > 0.28 && p.size.y > 1.5 => stout.push(p.pos), 9 if p.round < 0.03 => slack.push((p.pos + p.size) * 0.5), 3 if p.par.x == 0.0 && p.size.x > 0.3 && p.size.x < 1.3 && p.size.y > 0.5 => drums.push(p.pos), _ => {} } } }
-        for s in &w.plan.sounds { if matches!(id, "caves" | "caverns") && matches!(s.kind, "fall" | "waterfall") { continue; }
-            if s.kind == "drip" && !w.plan.drips.is_empty() { continue; } let v = match s.kind { "bulb hum" => (Does::Goes(Live::Hum(m)), 1.0, 16.0), "hum" => (Does::Goes(Live::Tube(m)), 1.6, 16.0), "drip" | "tap_drip" => (Does::Drips, if s.kind == "tap_drip" { 0.6 } else { 1.0 }, 30.0), "waterfall" | "fall" => (Does::Goes(Live::Fall(3.0)), 1.0, 90.0), "stream" => (Does::Goes(Live::Stream), 1.3, 50.0), "rain" => (Does::Goes(Live::Rain), 1.0, 18.0), "hiss" => (Does::Goes(Live::Gas), 1.0, 4.0), "clock" => (Does::Now(Happens::Tick), 1.0, 14.0), "glass" => (Does::Now(Happens::Ping), 0.7, 12.0), "creak" => (Does::Now(Happens::Creak), 0.5, 22.0), "tick" => (Does::Now(Happens::Tick), 1.0, 14.0), "bubbles" => (Does::Goes(Live::Bubbles), 0.8, 20.0), "pump hum" => (Does::Goes(Live::Pump), 1.0, 45.0), "street_far" => (Does::Goes(Live::Street), 1.0, 26.0), "iron_tick" => (Does::Now(Happens::Iron), 0.8, 34.0), "deep water" => (Does::Goes(Live::Deep), 1.0, 40.0), "wind" => (if id == "bunker" { Does::Goes(Live::Vent) } else { Does::Goes(Live::Leaves) }, 1.0, 34.0), "wind in steel" => (Does::Goes(Live::Wind), 1.2, 60.0), "leaves" => (Does::Goes(Live::Leaves), 1.3, 40.0), "insects" => (if (s.seed / 3) % 2 == 1 { Does::Goes(Live::Cicada) } else { Does::Goes(Live::Cricket) }, 0.5, 60.0), _ => continue }; found.push((s.pos, v.0, v.1, v.2, if s.kind == "drip" { 7 } else { s.seed }));
+        for s in &w.plan.sounds { if s.kind == "drip" && !w.plan.drips.is_empty() { continue; } let v = match s.kind { "bulb hum" => (Does::Goes(Live::Hum(m)), 1.0, 16.0), "hum" => (Does::Goes(Live::Tube(m)), 1.6, 16.0), "drip" | "tap_drip" => (Does::Drips, if s.kind == "tap_drip" { 0.6 } else { 1.0 }, 30.0), "waterfall" | "fall" => (Does::Goes(Live::Fall(3.0)), 1.0, 90.0), "stream" => (Does::Goes(Live::Stream), 1.3, 50.0), "rain" => (Does::Goes(Live::Rain), 1.0, 18.0), "hiss" => (Does::Goes(Live::Gas), 1.0, 4.0), "clock" => (Does::Now(Happens::Tick), 1.0, 14.0), "glass" => (Does::Now(Happens::Ping), 0.7, 12.0), "creak" => (Does::Now(Happens::Creak), 0.5, 22.0), "tick" => (Does::Now(Happens::Tick), 1.0, 14.0), "bubbles" => (Does::Goes(Live::Bubbles), 0.8, 20.0), "pump hum" => (Does::Goes(Live::Pump), 1.0, 45.0), "street_far" => (Does::Goes(Live::Street), 1.0, 26.0), "iron_tick" => (Does::Now(Happens::Iron), 0.8, 34.0), "deep water" => (Does::Goes(Live::Deep), 1.0, 40.0), "wind" => (if id == "bunker" { Does::Goes(Live::Vent) } else { Does::Goes(Live::Leaves) }, 1.0, 34.0), "wind in steel" => (Does::Goes(Live::Wind), 1.2, 60.0), "leaves" => (Does::Goes(Live::Leaves), 1.3, 40.0), "insects" => (if (s.seed / 3) % 2 == 1 { Does::Goes(Live::Cicada) } else { Does::Goes(Live::Cricket) }, 0.5, 60.0), _ => continue }; found.push((s.pos, v.0, v.1, v.2, if s.kind == "drip" { 7 } else { s.seed }));
             match (s.kind, id) { ("heavy sea", _) => {} ("wind in steel", _) => { let k = s.seed; let q = |i: u32| (hash(&[k, i]) % 1000) as f32 / 1000.0; let near = |v: &Vec<Vec3>, i: u32, least: f32| -> Option<Vec3> { let p = s.pos + vec3(q(i) * 36.0 - 18.0, 1.0 + 4.0 * q(i + 20), q(i + 40) * 36.0 - 18.0); v.iter().filter(|c| c.distance(p) < least).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p))).copied() };
                 for i in 0..5 { if let Some(p) = near(&thin, i, 9.0) { found.push((p, Does::Goes(Live::Rail([52.0, 88.0, 131.0, 240.0, 410.0][i as usize] * (0.85 + 0.3 * q(i + 60)))), 1.0, 30.0, k ^ i)); } } for i in 0..2 { if let Some(p) = near(&stout, 7 + i, 30.0) { found.push((p, Does::Now(Happens::Groan), 1.0, 60.0, k ^ i)); } } if let Some(p) = near(&slack, 9, 14.0) { found.push((p, Does::Now(Happens::Chain), 0.7, 40.0, k)); } if k % 2 == 0 { if let Some(p) = near(&drums, 10, 14.0) { found.push((p, Does::Goes(Live::Generator), 0.8, 70.0, k)); } } } _ => {} } }
         for l in &w.plan.lights { if l.kind > 1 || l.color.max_element() <= 0.01 { continue; } let k = hash(&[l.pos.x.to_bits(), l.pos.z.to_bits()]); match id { "rig" => found.push((l.pos, if l.color.x > l.color.z * 1.6 { Does::Goes(Live::Hum(m)) } else { Does::Goes(Live::Tube(m)) }, if k % 5 == 0 { 2.2 } else { 0.8 }, 9.0, k)), "aquarium" => { if k % 3 == 0 { found.push((l.pos, Does::Goes(Live::Tube(m)), 0.8, 12.0, k)); } if k % 3 == 1 { found.push((l.pos, Does::Goes(Live::Filter), 0.7, 26.0, k)); } }, "pools" => { if k % 2 == 0 { found.push((l.pos, Does::Goes(Live::Tube(m)), 0.7, 12.0, k)); } if k % 4 == 1 { found.push((l.pos, Does::Goes(Live::Vent), 0.5, 40.0, k)); } }, _ => {} } if id == "aquarium" && k % 7 == 1 { found.push((l.pos, Does::Now(Happens::Ping), 1.0, 12.0, k)); } }
@@ -138,12 +137,6 @@ impl Hearing {
         if matches!(id, "pools" | "aquarium" | "bunker") { let mut have: Vec<Vec3> = vec![]; for p in &w.plan.prims { let duct = id == "bunker" && p.kind == 3 && p.par.x == 0.0 && p.size.x > 0.10 && p.size.x < 0.45 && p.size.y > 0.8; let lamp = w.scene.hums(p.mat); if !duct && !lamp && !(id != "bunker" && p.op == 0 && p.size.max_element() < 1.2 && w.scene.ground(p.mat, p.pos) == Ground::Grating) { continue; } let k = hash(&[p.pos.x.to_bits(), p.pos.z.to_bits()]); let apart = if lamp { 2.5 } else { 9.0 }; if k % 3 == 0 && lamp || have.iter().any(|h| h.distance_squared(p.pos) < apart * apart) { continue; } have.push(p.pos); found.push(if lamp { (p.pos, Does::Goes(Live::Tube(m)), if k % 7 == 1 { 1.5 } else { 0.5 }, 14.0, k) } else { (p.pos, Does::Goes(Live::Vent), 0.9, 42.0, k) }); } }
         if id == "aquarium" { for s in w.plan.sounds.iter().filter(|s| s.kind == "bubbles") { found.push((s.pos + Vec3::Y * 1.4, Does::Goes(Live::Filter), 0.8, 34.0, s.seed ^ 9)); } }
         for q in &w.plan.alive { match (id, q.kind) { ("caverns" | "caves", 0) | ("sewers", 0) => for e in found.iter_mut().filter(|e| matches!(e.1, Does::Goes(Live::Fall(_))) && (e.0 - q.pos).length() < q.size.y * 2.0 + 3.0) { e.1 = Does::Goes(Live::Fall(q.size.y)); }, ("aquarium", 14) => found.push((q.pos, Does::Drips, 0.8, 20.0, q.seed)), ("beach", 1) => for e in found.iter_mut().filter(|e| matches!(e.1, Does::Goes(Live::Fall(_))) && (e.0 - q.pos).length() < 12.0) { e.1 = Does::Goes(Live::Fall(q.par.x)); }, _ => {} } }
-        for (p, gas) in w.plan.impacts() {
-            if gas.abs() > 0.001 {
-                found.push((p, Does::Goes(Live::Fall(1.0 + 42.0 * gas.abs())),
-                    (gas.abs() * 15.0).sqrt(), 48.0, 0xbabb));
-            }
-        }
         if id == "aquarium" { for p in w.plan.panes.iter() { let k = hash(&[p.c.x.to_bits(), p.c.z.to_bits()]); if p.x.length() * p.y.length() > 0.4 && k % 2 == 0 { found.push((p.c + Vec3::Y * p.y.length() * 0.8, Does::Goes(Live::Filter), 0.55 + 0.25 * p.x.length().min(4.0) / 4.0, 16.0, k)); } } }
         }
         2 => {
@@ -154,28 +147,6 @@ impl Hearing {
         }
         3 => {
         let mut waters: Vec<&Water> = w.plan.waters.iter().filter(|q| q.flow <= 1.0 && !q.gone() && q.hi.x - q.lo.x < 200.0).collect(); waters.sort_by_key(|q| hash(&[q.lo.x.to_bits(), q.lo.z.to_bits()])); let every = match id { "sewers" => 1, "caverns" | "caves" => 2, _ => 3 }; let mut taken: Vec<Vec3> = vec![];
-        // One voice at the strongest boil of each running sheet.
-        for q in &waters {
-            if !q.celled() || q.mask[3] & 0xffff == 0 { continue; }
-            let nx = q.mask[1] as usize;
-            let n = nx * q.mask[2] as usize;
-            let start = q.mask[0] as usize - 1 + 2 * n;
-            let mut best = 0.001;
-            let mut at = Vec3::ZERO;
-            for (i, &v) in w.plan.marks[start..start + n].iter().enumerate() {
-                if v & 4095 == 0 { continue; }
-                let gas = ((v & 63) as f32).powi(2) + ((v >> 6 & 63) as f32).powi(2);
-                let depth = gas * (0.085 / 3969.0);
-                if depth <= best { continue; }
-                let x = q.lo.x + (i % nx) as f32 * 0.25 + 0.125;
-                let z = q.lo.z + (i / nx) as f32 * 0.25 + 0.125;
-                if let Some((y, _, _)) = q.over(&w.plan.marks, x, z) {
-                    best = depth;
-                    at = vec3(x, y + 0.08, z);
-                }
-            }
-            if best > 0.001 { found.push((at, Does::Goes(Live::Stream), (best * 14.0).sqrt(), 24.0, 0xbabc)); }
-        }
         for q in waters.iter() { let k = hash(&[q.lo.x.to_bits(), q.lo.z.to_bits(), 3]); if k % every != 0 { continue; } let c = vec3((q.lo.x + q.hi.x) * 0.5, q.level + 0.05, (q.lo.z + q.hi.z) * 0.5); let gap = if id == "sewers" { 9.0 } else { 5.0 }; if taken.iter().any(|t| t.distance_squared(c) < gap * gap) || w.at(c + Vec3::Y * 0.2).unwrap_or(-1.0) < 0.05 { continue; } let v = match id { "sewers" => (Does::Goes(Live::Stream), 0.55 + 0.45 * (k % 97) as f32 / 97.0, 24.0), "pools" | "aquarium" => (Does::Now(Happens::Slap), 0.6, 18.0), "beach" => continue, _ => continue }; taken.push(c); found.push((c, v.0, v.1, v.2, k)); }
         }
         4 => {
