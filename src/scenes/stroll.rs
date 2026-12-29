@@ -462,3 +462,6 @@ mod tests {
         assert!(patch.at(b.feet - Vec3::Y * 0.15) < 0.03);
     }
 }
+
+#[cfg(test)]
+#[path="routes.rs"] mod routes;

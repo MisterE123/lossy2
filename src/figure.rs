@@ -5,7 +5,7 @@
 //!
 //! What is granted, not simulated: balance. The turning moment that keeps the trunk upright on its feet is limited and only there while the rock carries the body, but it is not billed to the soles. A player who falls over by himself would be true and no fun.
 #![allow(dead_code, unused_imports)] // the game does not use it yet: docs/PLAYER.md, step 2
-mod climb; mod build; mod drive; mod gait; pub mod kind; mod pose; pub mod rock; mod sense; mod solve; mod swim; mod tight;
+mod guide; pub use guide::Guide; mod climb; mod build; mod drive; mod gait; pub mod kind; mod pose; pub mod rock; mod sense; mod solve; mod swim; mod tight;
 #[cfg(test)] mod draw; #[cfg(test)] pub(crate) mod tests;
 pub use build::{ankle, ball, elbow, hand, heel, knee, wrist, CHEST, HEAD, PELVIS, WAIST};
 pub use kind::{BodyType, Sizes, DEFAULT};
@@ -85,7 +85,7 @@ pub struct Figure {
     support: f32, air: f32, speed: Vec3,
     /// where in the stroke; how much of the body lies in water; how flat one swims
     stroke: f32, sunk: f32, flat: f32,
-    left: f32, ticks: u64 }
+    leading: bool, left: f32, ticks: u64 }
 /// all places at one moment, to draw between two steps
 #[derive(Clone, Copy)] struct Snap { cores: [(Vec3, Quat); 4], nodes: [Vec3; 14] }
 
@@ -93,7 +93,7 @@ impl Figure {
     /// standing (or, under a roof, as low as `high` says: height of the eyes) with the ground at `feet`
     pub fn new(kind: BodyType, load: &Load, feet: Vec3, yaw: f32, high: f32) -> Figure {
         let sizes = kind.sizes(load); let body = build::flesh(&sizes); let snap = Snap { cores: [(Vec3::ZERO, Quat::IDENTITY); 4], nodes: [Vec3::ZERO; 14] };
-        let mut f = Figure { feet, vel: Vec3::ZERO, high, stride: 0.0, fall: false, climb: false, swim: false, level: None, dip: 0.0, turn: Quat::IDENTITY, strong: 1.0, sheer: false, arms: Default::default(), report: Report { freedom: 1.0, gets: 1.0, ..Default::default() }, tight: Tight::new(&body), sizes, body, was: snap, limbs: gait::limbs(), wish: drive::Wish::default(), feel: sense::Sense::default(), stance: Stance::Upright, since: 9.0, yaw, side: 0.0, path: Vec3::ZERO, breath: 0.5, tone: 1.0, limp: 0.0, jump: None, asked_up: false, support: 1.0, air: 0.0, speed: Vec3::ZERO, stroke: 0.0, sunk: 0.0, flat: 0.0, left: 0.0, ticks: 0 };
+        let mut f = Figure { feet, vel: Vec3::ZERO, high, stride: 0.0, fall: false, climb: false, swim: false, level: None, dip: 0.0, turn: Quat::IDENTITY, strong: 1.0, sheer: false, arms: Default::default(), report: Report { freedom: 1.0, gets: 1.0, ..Default::default() }, tight: Tight::new(&body), sizes, body, was: snap, limbs: gait::limbs(), wish: drive::Wish::default(), feel: sense::Sense::default(), stance: Stance::Upright, since: 9.0, yaw, side: 0.0, path: Vec3::ZERO, breath: 0.5, tone: 1.0, limp: 0.0, jump: None, asked_up: false, support: 1.0, air: 0.0, speed: Vec3::ZERO, stroke: 0.0, sunk: 0.0, flat: 0.0, leading: false, left: 0.0, ticks: 0 };
         f.settle(feet, yaw, high); f }
     /// gear changed: the same body in the same place with other sizes. Speeds stay
     pub fn wear(&mut self, load: &Load) { let old = Figure::new(self.sizes.kind, load, self.feet, self.yaw, self.high); let mut new = old.body; for k in 0..4 { let c = &self.body.cores[k]; let n = &mut new.cores[k]; n.x = c.x; n.q = c.q; n.v = c.v; n.w = c.w; } for k in 0..14 { new.nodes[k].x = self.body.nodes[k].x; new.nodes[k].v = self.body.nodes[k].v; } self.sizes = old.sizes; self.tight.fit(&new); self.body = new; }
