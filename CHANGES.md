@@ -1,5 +1,11 @@
 # What is new
 
+## BQ
+- Your body no longer hangs on railings, stairs and door frames: it feels what is built exactly, and arms and legs give
+  way instead of holding you. In 1,440 simulated walks all arrived; before, 122 did not.
+- The view is steadier, and you walk at 2.0 m/s and run at 4.5 m/s.
+- Known: on stairs at a low frame rate the view still jumps; some stone pillars in The Complex stand on a point.
+
 ## BP
 - The Complex is far larger: districts about 300 m wide with up to eleven levels, joined by freight tunnels over
   kilometres. Hallways and rails lead somewhere: to halls, stations, shafts and stairs up to the desert.

@@ -333,8 +333,11 @@ fn installed_sources() {
                 for q in &plan.sounds {
                     assert!(q.pos.is_finite() && q.gain>0. && q.gain<=1.);
                     if matches!(q.kind,"choke"|"duct"|"motor"|"winding") {
-                        assert!(p.work.is_some_and(|v|v.state.power) ||
-                            s.fittings.iter().any(|i|i.kind=="Traction feeder"));
+                        // a pump recess is fed from the traction line of the tunnel it opens on
+                        let feeder=|v:&super::super::complex_map::Space|v.fittings.iter().any(|i|i.kind=="Traction feeder");
+                        let fed=p.arrivals(s).iter().any(|arm|p.spaces.iter().any(|v|v.key==arm.neighbour && feeder(v)));
+                        assert!(p.work.is_some_and(|v|v.state.power) || feeder(s) || fed,
+                            "{} sounds without power in {} ({:?})",q.kind,s.usage,s.shape);
                     }
                     if q.kind=="choke" {assert!(plan.lights.iter().any(|l|l.pos.distance(q.pos)<0.1))}
                     if q.kind=="motor" {assert!(plan.prims.iter().any(|v|v.mat==BARREL))}
