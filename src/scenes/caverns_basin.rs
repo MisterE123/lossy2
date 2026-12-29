@@ -24,7 +24,13 @@ impl Sea {
     fn deep(&self, p: Vec3, off: f32) -> f32 { let u = (-off / 30.0).clamp(0.0, 1.0); FOOT + (MIDST - FOOT) * u * u * (3.0 - 2.0 * u) + 0.5 * gn(vec3(p.x / 17.0, 2.0, p.z / 17.0)) }
     /// upright cylinders that together leave open all water farther than a few metres from the cliffs: always the one next that wins most
     fn discs(&self) -> Vec<(Vec3, f32)> { const NEAR: f32 = 4.0; let co = self.coast(); let far = |p: Vec3| co.iter().map(|q| (q.0.x - p.x).powi(2) + (q.0.z - p.z).powi(2)).fold(f32::MAX, f32::min).sqrt(); let m = (self.r * 1.6 / 4.0) as i32; let mut cells: Vec<Vec3> = vec![]; let mut may: Vec<(Vec3, f32)> = vec![]; for z in -m..=m { for x in -m..=m { let p = self.c + vec3(x as f32, 0.0, z as f32) * 4.0; if self.off(p) > -NEAR { continue; } let f = far(p); if f < NEAR + 2.0 { continue; } cells.push(p); if (x + z) % 2 == 0 { may.push((p, (f - NEAR).min(118.0))); } } }
-        let mut out = vec![]; while !cells.is_empty() && out.len() < 40 { let Some((n, best)) = may.iter().map(|(p, r)| (cells.iter().filter(|c| flat(**c - *p).length_squared() < r * r).count(), (*p, *r))).max_by(|a, b| a.0.cmp(&b.0).then(a.1.1.total_cmp(&b.1.1))) else { break }; if n < 2 { break; } cells.retain(|c| flat(*c - best.0).length_squared() >= best.1 * best.1); out.push(best); } out }
+        let mut out = vec![]; while !cells.is_empty() && out.len() < 40 { let Some((n, best)) = may.iter().map(|(p, r)| (cells.iter().filter(|c| flat(**c - *p).length_squared() < r * r).count(), (*p, *r))).max_by(|a, b| a.0.cmp(&b.0).then(a.1.1.total_cmp(&b.1.1))) else { break }; if n < 2 { break; } cells.retain(|c| flat(*c - best.0).length_squared() >= best.1 * best.1); out.push(best); }
+        // That leaves the ground between the points of the grid. Where three circles did not quite meet, a needle of rock stood in the open
+        // sea up to the sky, and the roughness of the rock broke it into pieces hanging in the air. So the rest is looked for metre by metre:
+        // a place is only open if it lies well inside a circle, and each needle gets the widest circle that takes all of it.
+        const FINE: f32 = 1.0; const IN: f32 = 0.9; let held = |p: Vec3, v: &[(Vec3, f32)]| v.iter().any(|(c, r)| flat(p - *c).length() < r - IN);
+        let m = (self.r * 1.6 / FINE) as i32; let mut left: Vec<(Vec3, f32)> = vec![]; for z in -m..=m { for x in -m..=m { let p = self.c + vec3(x as f32, 0.0, z as f32) * FINE; if self.off(p) > -NEAR || held(p, &out) { continue; } let f = far(p) - NEAR; if f > IN + 0.1 { left.push((p, f)); } } }
+        while let Some(best) = left.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)) { out.push(best); left.retain(|(p, _)| flat(*p - best.0).length() >= best.1 - IN); } out }
 }
 /// everything of the basin whose middle lies in one region
 fn basin_feats(seed: u32, i: i32, j: i32, lands: &Lands, put: &mut dyn FnMut(u32, What, Plan, Vec<Rockfall>)) {
@@ -385,6 +391,15 @@ fn sea_sights(seed: u32, c: &Country, what: Shore) -> Vec<(String, Vec3, f32, f3
         assert!(bias.abs() / 2048.0 < 0.015 && (0.08..0.16).contains(&rms));
     }
     /// the seas next to where one starts, the nearest first
+    /// out on the water nothing stands but the stacks: no needles left over between the shafts that open the sky
+    #[test] fn no_needles_in_the_open_sea() {
+        let (mut n, mut many, mut worst) = (0, 0, vec![]);
+        for seed in [7u32, 18, 3, 593250511] { for (_, q) in seas(seed | GAME, 6).into_iter().take(6) {
+            let v = q.discs(); many = many.max(v.len()); n += 1; let co = q.coast(); let m = (q.r * 1.6 / 0.5) as i32;
+            for z in -m..=m { for x in -m..=m { let p = q.c + vec3(x as f32, 0.0, z as f32) * 0.5; if q.off(p) > -4.0 { continue; } let f = co.iter().map(|c| flat(c.0 - p).length()).fold(f32::MAX, f32::min); if f < 5.6 { continue; } if !v.iter().any(|(c, r)| flat(p - *c).length() < *r - 0.3) { worst.push((seed, p, f)); } } }
+        } }
+        println!("{n} seas, at most {many} shafts, {} places of needles {:.1?}", worst.len(), &worst[..worst.len().min(4)]); assert!(worst.is_empty());
+    }
     fn seas(seed: u32, r: i32) -> Vec<(Country, Arc<Sea>)> { let mut v = vec![]; for x in -r..=r { for z in -r..=r { let c = country(seed, x, z); if c.kind == Prov::Sea { let l = Lands::near(seed, c.c, 200.0); let q = l.seas.iter().find(|q| q.key == c.key).unwrap().clone(); v.push((c, q)); } } } v.sort_by(|a, b| a.0.c.length().total_cmp(&b.0.c.length())); v }
     /// for the eye: where the seas are, and good places to look from (SEED=7)
     #[test] fn where_() { if !with_sea("where_") { return; } let s = std::env::var("SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(7u32) | GAME; for (c, q) in seas(s, 5).into_iter().take(3) { println!("SEA at {:.1},{:.1},{:.1}: half width {:.0}, layout {:?}, {} cylinders, {} stacks, beaches {:?}", q.c.x, q.y, q.c.z, q.r, c.lay.ground, q.discs().len(), q.stacks.len(), { let co = q.coast(); let st = q.stretches(&co); q.beaches.iter().map(|b| { let (a, b) = st[*b as usize]; co[(a + b) / 2] }).map(|(p, n)| format!("{:.1},{:.1} out {:.2},{:.2}", p.x, p.z, n.x, n.z)).collect::<Vec<_>>() }); for (p, w, h) in &q.stacks { println!("  stack {:.1},{:.1} w {w:.1} h {h:.1}", p.x, p.z); } for k in &q.caves { let (a, b) = (k.pts[2], k.pts.last().unwrap()); let d = flat(b.p - a.p).normalize_or(Vec3::X); println!("  cave at {:.1},{:.1},{:.1} w {:.1} h {:.1}, {} points, inland {:.2},{:.2}, yaw in {:.2}{}, ends {:.1},{:.1},{:.1}", a.p.x, a.p.y, a.p.z, k.pts[2].w, k.pts[2].h, k.pts.len(), d.x, d.z, (-d.x).atan2(-d.z), if k.on { " ON" } else { "" }, b.p.x, b.p.y, b.p.z); } } }

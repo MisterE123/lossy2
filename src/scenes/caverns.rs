@@ -19,6 +19,9 @@ use crate::sdf::gn;
 fn rot3(p: Vec3) -> Vec3 { vec3(0.8 * p.y + 0.6 * p.z, -0.8 * p.x + 0.36 * p.y - 0.48 * p.z, -0.6 * p.x - 0.48 * p.y + 0.64 * p.z) }
 fn fbm(p0: Vec3, oct: i32) -> f32 { let (mut p, mut a, mut s) = (p0, 0.5, 0.0); for _ in 0..oct { s += a * gn(p); p = rot3(p) * 2.03 + vec3(17.1, 3.7, 9.2); a *= 0.5; } s }
 /// height of the old water table: the whole cave drapes over it
+/// the level of every sea: one for the whole world, for all seas are one water, and lower than the ground water anywhere, for that runs to it
+const SEA_LEVEL: f32 = -10.0;
+/// the ground water far from any sea (`Spot::table` has it where a coast may be near)
 fn table(p: Vec3) -> f32 { 9.0 * gn(vec3(p.x / 210.0, 0.5, p.z / 210.0)) }
 fn rock(p: Vec3) -> f32 { 0.20 * fbm(p * 0.62, 3) + strata::shape(p) + 0.045 * gn(rot3(p) * 2.9) + 0.020 * gn(p * 6.3) }
 fn macro_of(q: &Prim, p: Vec3, amp: f32) -> f32 { match q.mat { WORN if q.par.y == 0.5 => { let k = (((p.y - q.par.w).abs() - 0.10) / 0.7).clamp(0.0, 1.0); 1.2 * rock(p) * k * k * (3.0 - 2.0 * k) } LIME | SKIN | SHAFT | FOSSIL | GYPR | MARB => amp * rock(p), LAVA | ICE if !(0.5..10.0).contains(&q.par.y) => amp * rock(p), _ => 0.0 } }

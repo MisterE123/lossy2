@@ -73,13 +73,18 @@ fn block(seed: u32, i: i32, j: i32) -> [Prov; 20] {
 fn country(seed: u32, x: i32, z: i32) -> Country { let (u, v) = (x + 2, z + 2); let (i, j) = (u.div_euclid(BX), v.div_euclid(BZ)); let b = block(seed, i, j); let at = (u.rem_euclid(BX) + v.rem_euclid(BZ) * BX) as usize; let kind = match b[at] { /* sandstone comes into the game when it looks right, the sea stays out with SEA=0 */ Prov::Sandstone if seed & GAME != 0 => Prov::Shafts, Prov::Sea if seed & GAME != 0 && !seas_on() => Prov::Bedding, k => k }; let l = lays(kind); /* two of one kind in a block never have the same layout */ let nth = b[..at].iter().filter(|k| **k == kind).count(); let lay = &l[(nth + hash(&[seed, 0x3a2, kind as u32, i as u32, j as u32]) as usize % l.len()) % l.len()]; Country { c: seat(seed, x, z), key: hash(&[seed, 0x3a3, x as u32, z as u32]), kind, lay, wet: { let u = (hash(&[seed, 0x3a8, x as u32, z as u32]) % 1000) as f32 / 1000.0; (match kind { Prov::River => 0.85, Prov::Marble => 0.75, Prov::Shafts => 0.7, Prov::Bedding | Prov::Ice => 0.6, Prov::Plateau => 0.45, Prov::Maze => 0.35, Prov::Gypsum => 0.25, Prov::Hypogene => 0.15, Prov::Lava => 0.05, Prov::Sandstone => 0.4, Prov::Sea => 0.8 } + (u - 0.5) * 0.75).clamp(0.0, 1.0) } } }
 /// the countries round a place, looked up once
 struct Lands { seed: u32, v: Vec<Country>, seas: Vec<Arc<Sea>> }
+/// from how far inland the ground water falls towards the sea (m). A `Lands` knows every sea that is this near
+const COAST: f32 = 230.0;
 /// where a place lies: its country, the next one, how many metres to the border, and how much of the next one is felt here
-#[derive(Clone, Copy)] struct Spot { a: Country, b: Country, d: f32, m: f32 }
+#[derive(Clone, Copy)] struct Spot { a: Country, b: Country, d: f32, m: f32, /// how high the ground water stands here
+    table: f32 }
 impl Lands {
     fn near(seed: u32, c: Vec3, r: f32) -> Lands { let f = |v: f32| (v / CG).floor() as i32; let mut v = vec![]; for z in f(c.z - r) - 1..=f(c.z + r) + 1 { for x in f(c.x - r) - 1..=f(c.x + r) + 1 { v.push(country(seed, x, z)); } } let seas = v.iter().filter(|c| c.kind == Prov::Sea).map(|c| sea(seed, c)).collect(); Lands { seed, v, seas } }
     /// metres to the nearest cliff over the sea, under 0 out on the water
     fn shore(&self, p: Vec3) -> f32 { self.seas.iter().map(|s| s.off(p)).fold(1e9, f32::min) }
-    fn at(&self, p: Vec3) -> Spot { let s = self.seed; let w = flat(p) + vec3(wide(p, 210.0, s ^ 0x3a4) * 85.0 + wide(p, 60.0, s ^ 0x3a5) * 16.0, 0.0, wide(p, 210.0, s ^ 0x3a6) * 85.0 + wide(p, 60.0, s ^ 0x3a7) * 16.0); let (mut a, mut b) = ((1e9f32, 0), (1e9f32, 0)); for (i, q) in self.v.iter().enumerate() { let d = q.c.distance(w); if d < a.0 { b = a; a = (d, i); } else if d < b.0 { b = (d, i); } } let d = (b.0 - a.0) * 0.5; Spot { a: self.v[a.1], b: self.v[b.1], d, m: 0.5 * (1.0 - d / 32.0).clamp(0.0, 1.0) } }
+    /// the ground water comes down to the sea over the last COAST metres, and is never lower than it
+    fn table(&self, p: Vec3) -> f32 { let far = if self.seas.is_empty() { 1e9 } else { self.shore(p) }; let u = (far / COAST).clamp(0.0, 1.0); SEA_LEVEL + (table(p) - SEA_LEVEL) * u * u * (3.0 - 2.0 * u) }
+    fn at(&self, p: Vec3) -> Spot { let s = self.seed; let w = flat(p) + vec3(wide(p, 210.0, s ^ 0x3a4) * 85.0 + wide(p, 60.0, s ^ 0x3a5) * 16.0, 0.0, wide(p, 210.0, s ^ 0x3a6) * 85.0 + wide(p, 60.0, s ^ 0x3a7) * 16.0); let (mut a, mut b) = ((1e9f32, 0), (1e9f32, 0)); for (i, q) in self.v.iter().enumerate() { let d = q.c.distance(w); if d < a.0 { b = a; a = (d, i); } else if d < b.0 { b = (d, i); } } let d = (b.0 - a.0) * 0.5; Spot { a: self.v[a.1], b: self.v[b.1], d, m: 0.5 * (1.0 - d / 32.0).clamp(0.0, 1.0), table: self.table(p) } }
 }
 impl Spot {
     /// one country passes into the next over some tens of metres
