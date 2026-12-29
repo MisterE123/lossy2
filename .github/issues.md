@@ -333,3 +333,6 @@ In BC, with settings for the picture.
 
 ## done: The open sea, ringed by sea caves
 A first version is in BC. What it still lacks stands in "The sea after the prototype".
+
+## done: Ice is never clear as glass
+In BD glaciers have windows of clear ice with bubbles, cracks and stones at their true depth. Branches, leaves and bones are still to come.

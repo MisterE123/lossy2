@@ -1,5 +1,17 @@
 # What is new
 
+## BD
+
+Names, daylight, clear ice, and a better coast.
+
+- The game opens with its name, then a dark screen, "Falling", and then the caves. Three seconds after one has really arrived somewhere, that place says its name.
+- Openings to the air: limestone in beds with streaks where water runs down, washed earth below them, and ferns that grow by rule from their own number.
+- Glaciers have windows of clear ice. One looks into it, with bubbles, cracks and stones held at their true depth.
+- The coast: cliffs in beds with undercut feet, waves made of many small ones, foam that lies along the rock, wet marks that follow the swell. It takes about a third of the time to light that it took in BC.
+- No white or black threads where rock stands against the sea: what is rock and what is water is now told by the exact surface.
+
+Known: the far sea is too smooth, and spray is only a look of the rock. Some mouths of sea caves are nearly rectangular. White water on steep streams looks like foam laid on. The first start takes some minutes.
+
 ## BC
 
 The open sea, and a menu.

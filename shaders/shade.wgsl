@@ -206,8 +206,23 @@ fn grownNear(c: vec2i) -> bool { let sz = vec2i(textureDimensions(ga)); let nx =
 // A pixel whose line of sight has not come to its end, and whose splat is known to lie off the rock, has nothing to show; on a mound of stones, where the ways are long, whole floors were full of dark dashes as long as one walked. If surfaces are known round it, on all sides and not on one only (that is an edge, and beside it the dark is right), it shows the farthest of them. x < 0: none
 fn lent(c: vec2i) -> vec2i { let sz = vec2i(textureDimensions(om0)) - 1; var o = vec2i(-1); var far = 0.0; var n = 0.0; var m = vec2f(0.0); for (var i = 0; i < 14; i++) { let a = f32(i) * 2.399963; let e = vec2f(cos(a), sin(a)); let q = clamp(c + vec2i(e * (1.8 + 1.0 * f32(i))), vec2i(0), sz); let b = textureLoad(om0, q, 0).x; if (b != 0u) { n += 1.0; m += e; if (bitcast<f32>(b) > far) { far = bitcast<f32>(b); o = q; } } } return select(vec2i(-1), o, n >= 5.0 && length(m) < 0.42 * n); }
 // what was found on this pixel's line of sight, d
+struct Memo { c: vec2i, a: vec4u }
+fn memoAt(ok: bool, c0: vec2i) -> Memo { var m = Memo(c0, textureLoad(om0, c0, 0)); if (m.a.x == 0u && ((m.a.y == 0u && !ok) || ((m.a.y & 0x8000100fu) == 0x1002u && m.a.w == 0u))) { let q = lent(c0); if (q.x >= 0) { m = Memo(q, textureLoad(om0, q, 0)); } } return m; }
+// only how far that is, 900 if it goes nowhere. What is water and what is rock is parted by this and not by the splats: a pixel at the edge of a rock that turned into water afterwards had no surface, and stood there as a white or black thread
+fn farOf(s: Px, d: vec3f, c0: vec2i) -> f32 {
+  let a = memoAt(s.ok, c0).a; let r = select(900.0, s.r, s.ok);
+  if (a.x != 0u) { return bitcast<f32>(a.x); }
+  if (a.y == 0u || a.y == 4u) { return r; }
+  if ((a.y & 0x8000000fu) == 2u) {
+    let off_ = (a.y & 0x1000u) != 0u;
+    if ((!s.ok || off_) && a.w > 0u) { let z = fetch(vec2i(vec2u(a.w & 0x7fffu, (a.w >> 16u) & 0x7fffu)), d); return select(900.0, z.r, z.ok); }
+    return select(r, 900.0, off_);
+  }
+  if (a.y == 1u) { return 900.0; }
+  return bitcast<f32>(a.z);
+}
 fn found(s0: Px, d: vec3f, c0: vec2i) -> Px {
-  var c = c0; var a = textureLoad(om0, c, 0); var s = s0; if (a.x == 0u && ((a.y == 0u && !s.ok) || ((a.y & 0x8000100fu) == 0x1002u && a.w == 0u))) { let q = lent(c); if (q.x >= 0) { c = q; a = textureLoad(om0, c, 0); } } if (a.x == 0u) { if (a.y == 0u || a.y == 4u) { return s; } if ((a.y & 0x8000000fu) == 2u) { /* not at its end yet: until then the nearest splats have the say */ let off_ = (a.y & 0x1000u) != 0u; if ((!s.ok || off_) && a.w > 0u) { s = fetch(vec2i(vec2u(a.w & 0x7fffu, (a.w >> 16u) & 0x7fffu)), d); } else if (off_) { s.ok = false; } return s; } if (a.y == 1u) { s.ok = false; return s; } s = fetch(vec2i(vec2u((a.y >> 1u) & 0x7fffu, (a.y >> 16u) & 0x7fffu)), d); s.r = bitcast<f32>(a.z); s.p = vw.eye.xyz + d * s.r; s.g = tco(a.w); return s; }
+  let m = memoAt(s0.ok, c0); let c = m.c; let a = m.a; var s = s0; if (a.x == 0u) { if (a.y == 0u || a.y == 4u) { return s; } if ((a.y & 0x8000000fu) == 2u) { /* not at its end yet: until then the nearest splats have the say */ let off_ = (a.y & 0x1000u) != 0u; if ((!s.ok || off_) && a.w > 0u) { s = fetch(vec2i(vec2u(a.w & 0x7fffu, (a.w >> 16u) & 0x7fffu)), d); } else if (off_) { s.ok = false; } return s; } if (a.y == 1u) { s.ok = false; return s; } s = fetch(vec2i(vec2u((a.y >> 1u) & 0x7fffu, (a.y >> 16u) & 0x7fffu)), d); s.r = bitcast<f32>(a.z); s.p = vw.eye.xyz + d * s.r; s.g = tco(a.w); return s; }
   memOf(a, textureLoad(om1, c, 0).xy); M.r = bitcast<f32>(a.x); let q = (vec2f(c) + 0.5 + unpack2x16snorm(textureLoad(om2, c, 0).x) * 2.0) * vw.px.xy * 2.0 - 1.0; M.w = vw.eye.xyz + select(normalize(vw.f0.xyz + vw.right.xyz * q.x * vw.right.w - vw.up.xyz * q.y * vw.up.w), d, any(c != c0)) * M.r;
   if (!s.ok || abs(M.r - s.r) > 0.06) { let z = fetch(nearestPx(c, M.r), d); if (z.ok) { s = z; } } s.ok = true; mixI_ = M.ice;
   //CAST castD_ = 0.0; castR_ = M.lone * 0.005;
@@ -494,7 +509,7 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
   // Does it begin in the air or in water? That is told for every pixel by itself, so the line of the water runs over the picture while the eye goes through, and nothing changes for the whole picture at once
   sunk_ = sunkAt(vw.eye.xyz + d * LENS);
   // water or glass lies between us and what we see
-  var wt = far; var wW = 900.0; var iW = -1; var wi = -1; var pi = -1; if (none) { wt = 900.0; } let rock = wt; /* the crossings close behind the nearest one so far, four at the most */ var met: array<Meets, 4>; var nm = 0;
+  var wt = farOf(s, d, c); var wW = 900.0; var iW = -1; var wi = -1; var pi = -1; let rock = wt; /* the crossings close behind the nearest one so far, four at the most */ var met: array<Meets, 4>; var nm = 0;
   { let of_ = sheetsOf(c); for (var i = nextSheet(of_, 0u); i < u32(vw.misc.z); i = nextSheet(of_, i + 1u)) { let w = waters[i]; var amp = max(w.flow - 1.0, 0.0) * 0.45; if (amp > 0.0 && abs(d.y) < 1e-4) { continue; }
     /* A crest is met before the sight line comes to the height of rest, and perhaps over other cells: so how far in from the shore it is counts at each step, and whether there is water where the crossing is found. A line that is over none of this water where it dips through the height of the waves cannot meet it */ var a0 = 1.0; var a1 = 1.0;
     //CAST if (amp > 0.0) { let up = amp * 2.05 + 0.02; let t0 = (w.level + up - vw.eye.y) / d.y; let t2 = (w.level - up - vw.eye.y) / d.y; let xa = vw.eye.xz + d.xz * max(min(t0, t2), 0.0); let xb = vw.eye.xz + d.xz * max(max(t0, t2), 0.0); if (!(wetTop(wetCell(w, 0.5 * (xa + xb))) || wetTop(wetCell(w, xa)) || wetTop(wetCell(w, xb)))) { continue; } a0 = calmed(xa); a1 = calmed(xb); let most = max(max(a0, a1), 1e-4); amp *= most; a0 /= most; a1 /= most; if (amp < 0.004) { amp = 0.0; } }
@@ -553,7 +568,7 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
         let delta = optical.through - refract(d, vec3f(0.0, sign(n.y), 0.0), select(1.0 / 1.333, 1.333, sunk_));
         off = vec2i(round(vec2f(dot(delta, vw.right.xyz), -dot(delta, vw.up.xyz)) * min(far - wt, 1.5) / (vw.px.z * wt)));
       } let cu = clamp(c + off, vec2i(0), vec2i(textureDimensions(ga)) - 1); if (s.ok && s.r > wt + select(0.2, 0.02, wv.ok)) { let ru = ray(vec2f(cu) + 0.5); let u = fetch(cu, ru); if (u.ok && u.r > wt) { s = u; c1 = cu; d1 = ru; } } }
-  s = found(s, d1, c1); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (wi < 0 && iW >= 0 && wW < wt - 0.05) { wi = iW; wt = wW; } if (none) { L = scene_sky(d); }
+  s = found(s, d1, c1); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (none) { L = scene_sky(d); }
   for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } let t = dot(g.c.xyz - vw.eye.xyz, n) / k; if (t > 0.03 && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
   // Each sight line has a part in the air and a part in water, in the one order or the other: the surface parts them. The light of both is gathered here, by the same two ways for an eye over and under water
   let end = select(60.0, s.r, s.ok); var sky_ = scene_sky(vec3f(0.0, 1.0, 0.0));
