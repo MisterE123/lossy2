@@ -193,7 +193,7 @@ fn waveOn(q: vec2f,y:f32,sheet:i32) -> Wave { var o: Wave; o.ok = false; if (wu.
       o.gas += w * gas;
       lift = bubbleLift(gas, r + s.x - d);
     }
-    o.deep += w * max(r + s.x - d, 0.0); o.g += vec2f(dx[i + 1] * wz[j + 1], wx[i + 1] * dz[j + 1]) * (r + s.x + lift) / WD; } } return o; }
+    o.deep += w * max(r + s.x - d, 0.0); o.g += vec2f(dx[i + 1] * wz[j + 1], wx[i + 1] * dz[j + 1]) * ((r-mid.y) + s.x + lift) / WD; } } return o; }
 // The variance of unresolved slope is k² E / (g + sigma k²/rho).
 // Reconstruct the four directional energies in local packets. Each
 // vertex owns a bearing within its quadrant and a wavelength near 10 cm.

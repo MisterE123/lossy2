@@ -835,6 +835,23 @@ fn meetSheet(w: Water, o: vec3f, d: vec3f, far: f32, sheet:i32) -> f32 {
   let fall = wetFall(w); let level = fall == 0.0; let moves = w.flow <= 1.0; let len = length(d.xz); let e = select(d, select(vec3f(-1e-6), vec3f(1e-6), d >= vec3f(0.0)), abs(d) < vec3f(1e-6)); let plane = (w.level - o.y) / e.y;
   let room = select(0.002, CREST, moves); let lo = (vec3f(w.lo.x - 1.0, w.level - fall - room, w.lo.z - 1.0) - o) / e; let hi = (vec3f(w.hi.x + 1.0, w.level + room, w.hi.z + 1.0) - o) / e; let near = min(lo, hi); let back = max(lo, hi); let t0 = max(max(near.x, max(near.y, near.z)), LENS); var t1 = min(min(back.x, min(back.y, back.z)), far); if (t0 >= t1) { return -1.0; }
   if (level) { if (!moves || t0 >= WAVES) { return select(-1.0, plane, plane >= LENS); } t1 = min(t1, WAVES); }
+  // A level, resolved surface usually needs just one local tangent.
+  // Only accept a well-conditioned crossing, and check the residual against
+  // the displaced surface. Grazing and breaking rays keep the bracket below.
+  if(level && moves && plane>=t0 && plane<t1 && abs(d.y)>0.19 && wu.org.w!=0){
+    let q=o+d*plane;
+    let wv=waveOn(q.xz,q.y,sheet);
+    if(wv.ok && abs(wv.rest-w.level)<0.0005 && wv.deep>0.04 && dot(wv.g,wv.g)<0.004){
+      let f=waveWeight(q.xz);
+      let offset=(wv.e+wv.rest-w.level+bubbleLift(wv.gas,wv.deep))*f;
+      let shift=offset/(d.y-f*dot(wv.g,d.xz));
+      let hit=plane+shift;
+      if(hit>=t0 && hit<t1 && abs(shift)<WD){
+        if(abs(shift)<0.00045){return hit;}
+        if(abs(overSheet(w,o+d*hit,true,sheet))<0.0004){return hit;}
+      }
+    }
+  }
   /* a steep stream is thin: the steps of this walk go through it and out again. It stops at the place where the line meets the surface at rest, at the latest; where no wave has moved that, it is the place */ var rest = 1.0e9; if (!level) { let q=restSheet(w,o,d,t1); if (!moves || t0 >= WAVES) { return q; } if (q >= 0.0) { rest = q; } }
   /* a, b: the last places on this side and on the other; way: 0 it begins, 1 it walks, 2 and more: it closes in */ var t = t0; var a = t; var b = t; var ha = 0.0; var hb = 0.0; var way = 0;
   for (var k = 0; k < 24; k++) { if (t >= WAVES && way == 1 && t <= rest) { break; } let h = overSheet(w, o + d * t, moves && t < WAVES,sheet); if (t == rest && abs(h) < 0.01) { return t; }
@@ -1037,14 +1054,20 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   // Does it begin in the air or in water? That is told for every pixel by itself, so the line of the water runs over the picture while the eye goes through, and nothing changes for the whole picture at once
   sunk_ = sunkAt(vw.eye.xyz + d * LENS);
   // water or glass lies between us and what we see
-  var wt = farOf(s, d, c); var wW = 900.0; var iW = -1; var wi = -1; var pi = -1; let rock = wt; /* the crossings close behind the nearest one so far, four at the most */ var met: array<Meets, 4>; var nm = 0;
+  var wt = farOf(s, d, c); var wW = 900.0; var iW = -1; var wi = -1; var pi = -1; // The unrefracted ray ends at the front face. Searching the surface
+  // behind it both displaced the source twice and paid for hidden waves.
+  var paneT=900.0; var firstPane= -1;
+  for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } var t = dot(g.c.xyz - vw.eye.xyz, n) / k;
+    //ACRYLIC t = faceDistance(g,d,k,n);
+    if (t > select(0.03,0.003,g.tint.w==2.0) && t < paneT) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { paneT = t; firstPane = i32(i); } } }
+  let rock = min(wt,paneT); /* the crossings close behind the nearest one so far, four at the most */ var met: array<Meets, 4>; var nm = 0;
   { let of_ = sheetsOf(c); for (var i = nextSheet(of_, 0u); i < u32(vw.misc.z); i = nextSheet(of_, i + 1u)) { let w = waters[i]; var amp = max(w.flow - 1.0, 0.0) * 0.45; var t = -1.0;
     if (amp > 0.0 && basinHere()) {
-      t = meetSea(w, vw.eye.xyz, d, min(rock + 0.3, wW + SAME));
+      t = meetSea(w, vw.eye.xyz, d, min(paneT,min(rock + 0.3, wW + SAME)));
     } else {
       if (amp > 0.0 && abs(d.y) < 1e-4) { continue; }
     // The unmasked waters of the other levels retain their own spectrum.
-    let up = select(0.0, amp * 2.05 + 0.02, amp > 0.0); let tm = (w.level - vw.eye.y) / d.y; t = (w.level + up - vw.eye.y) / d.y; let tl = (w.level - up - vw.eye.y) / d.y; if (amp == 0.0) { /* a little behind the rock too: `found` may move that */ t = meetSheet(w, vw.eye.xyz, d, min(rock + 0.3, wW + SAME),i32(i)); }
+    let up = select(0.0, amp * 2.05 + 0.02, amp > 0.0); let tm = (w.level - vw.eye.y) / d.y; t = (w.level + up - vw.eye.y) / d.y; let tl = (w.level - up - vw.eye.y) / d.y; if (amp == 0.0) { /* a little behind the rock too: `found` may move that */ t = meetSheet(w, vw.eye.xyz, d, min(paneT, min(rock + 0.3, wW + SAME)),i32(i)); }
     /* behind the nearest there is nothing to look for; with waves that goes for the whole layer they lie in */ if (select(t, min(t, tl), amp > 0.0) > wW + SAME) { continue; }
     if (amp > 0.0 && max(t, tl) > 0.03 && max(min(t, tl), 0.03) < rock) { let x0 = vw.eye.xyz + d * clamp(tm, 0.03, max(rock, 0.03)); seaD_ = vec3f(50.0, 0.0, 0.0); seaO_ = x0.xz;
       if (clamp(tm, 0.03, max(rock, 0.03)) < 90.0) { var q3 = vec3f(0.0); for (var k = 0; k < 3; k++) { var q = vec3f(x0.x, w.level, x0.z); if (k == 1) { q.x += 0.25; } else if (k == 2) { q.z += 0.25; } q3[k] = min(shoreAt(q), 50.0); } /* no distance grows faster than the way: where it leaps, another cell of the grid has answered, and that says nothing about the shore */ let g3 = (q3.yz - q3.x) / 0.25; seaD_ = vec3f(q3.x, select(g3, vec2f(0.0), length(g3) > 1.3)); }
@@ -1053,7 +1076,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     }
     if (t >= 0.03 && t < 900.0) { let q = vw.eye.xyz + d * t; let cell = wetCell(w, q.xz);
       let own=waterFace(w,q,i32(i)); if (own && t <= wW + SAME) { wW = min(wW, t); let m = Meets(t, w.level + select(0.0, (f32(cell & 0xffffu) - 32768.0) * 0.001, (cell & 0xffffu) > 0u), own, i32(i)); /* it takes the place of one that is too far behind the nearest by now; if there is none and all are taken, that of the least */ var at = -1; for (var k = 0; k < nm; k++) { if (met[k].t > wW + SAME) { at = k; } } if (at < 0 && nm < 4) { at = nm; nm++; } if (at < 0) { at = 0; for (var k = 1; k < 4; k++) { if (above(met[at], met[k])) { at = k; } } if (above(met[at], m)) { at = -1; } } if (at >= 0) { met[at] = m; } } } }
-    /* the nearest crossing says where the surface is, the rule (`above`) whose it is. Found one after the other, each compared with the last, it hung on the order of the plan */ var best = -1; for (var k = 0; k < nm; k++) { if (met[k].t <= wW + SAME && (best < 0 || above(met[k], met[max(best, 0)]))) { best = k; } } if (best >= 0) { iW = met[best].i; if (wW < wt) { wt = wW; wi = iW; } } }
+    /* the nearest crossing says where the surface is, the rule (`above`) whose it is. Found one after the other, each compared with the last, it hung on the order of the plan */ var best = -1; for (var k = 0; k < nm; k++) { if (met[k].t <= wW + SAME && (best < 0 || above(met[k], met[max(best, 0)]))) { best = k; } } if (best >= 0) { iW = met[best].i; if (wW < min(wt, paneT)) { wt = wW; wi = iW; } } }
   // A shallow run can touch the stone even where the survey changes
   // from film to open water. Resolve this short path at the visible bed,
   // just as on the rest of the slope. A separate refracting face there
@@ -1137,9 +1160,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   }
   s = found(s, d1, c1, false); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt + select(-0.02,0.002,wetFall(waters[max(wi,0)])>0.0)) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (none) { L = scene_sky(d); }
   //ACRYLIC if (none && wi<0) { L=horizon(d); }
-  for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } var t = dot(g.c.xyz - vw.eye.xyz, n) / k;
-    //ACRYLIC t = faceDistance(g,d,k,n);
-    if (t > select(0.03,0.003,g.tint.w==2.0) && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
+  if (firstPane>=0 && paneT<wt) { wt=paneT; wi= -1; pi=firstPane; }
   // Each sight line has a part in the air and a part in water, in the one order or the other: the surface parts them. The light of both is gathered here, by the same two ways for an eye over and under water
   let end = select(60.0, s.r, s.ok); var sky_ = scene_sky(vec3f(0.0, 1.0, 0.0));
   //CAST if (seaHere()) { day_ = seaUp(vw.eye.xyz + d * select(wt, 0.0, sunk_ || wi < 0)); sky_ += day_; }
@@ -1222,7 +1243,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
       wash = sky_ * PI * 0.8;
     } else { let g = panes[pi]; n = normalize(cross(g.x.xyz, g.y.xyz)); if (dot(n, d) > 0.0) { n = -n; }
       //ACRYLIC if (g.tint.w==2.0) {
-      //ACRYLIC   let paneRay=throughWindow(g,p,d,n,j,s,L);
+      //ACRYLIC   let paneRay=throughWindow(g,p,d,n,j,s,L,c);
       //ACRYLIC   optical=SplitRay(d,reflect(d,n),paneRay.f);
       //ACRYLIC   rough=0.055; L=paneRay.l; cover=paneRay.film; wash=s.irr*0.28;
       //ACRYLIC } else {
@@ -1234,8 +1255,8 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     if (sig > 0.0 && !sunk_) {
       F = 0.02 + 0.98 * pow(sat(1.0 + dot(d,n)), 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * pow(sig, 1.5));
     }
-    var R = optical.mirror; if (wi >= 0 && d.y < 0.0) { R = normalize(vec3f(R.x, abs(R.y) + sig * 0.5, R.z)); } var hit = scene_sky(R); var mt = 90.0; var t = 0.05 + j.x * 0.05; var seen = false; var faint = pi >= 0 && F < 0.06;
-    //ACRYLIC faint = false;
+    var R = optical.mirror; if (wi >= 0 && d.y < 0.0) { R = normalize(vec3f(R.x, abs(R.y) + sig * 0.5, R.z)); } var hit = scene_sky(R); var mt = 90.0; var t = 0.075; var seen = false; var faint = pi >= 0 && F < 0.06;
+    //ACRYLIC faint = pi>=0 && F<0.006;
     if (pi >= 0) { hit *= smoothstep(0.06, 0.12, F); seen = faint; }
     var coast = false;
     //CAST coast = wi >= 0 && seaHere() && waters[max(wi, 0)].flow > 1.0;
@@ -1262,7 +1283,15 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
         }
       }
     }
-    //ACRYLIC if (!seen && pi>=0) {hit=beyondImage(p,R).rgb; seen=true;}
+    // An off-screen mirror ray can use the solid index too. In particular
+    // a broad horizontal mirror should not take 22 full field evaluations.
+    //ACRYLIC if (!seen && (pi>=0 || (wi>=0 && F>0.03 && wt<70.0))) {
+    //ACRYLIC   let reflected=beyondImage(p,R);
+    //ACRYLIC   mt=reflected.w;
+    //ACRYLIC   hit=reflected.rgb;
+    //ACRYLIC   if (sunk_) {hit*=transmission(broth.dim,mt);}
+    //ACRYLIC   seen=true;
+    //ACRYLIC }
     //ACRYLIC if(pi>=0){hit=hit/(1.0+0.42*max(hit.g,max(hit.r,hit.b)));}
     if (!seen && wt < 70.0 && F > 0.03 && any(hit + scene_haze(R) + day_ > vec3f(0.0))) { var q = 0.15; var known = false;
       /* a mouth of a sea cave is seen in its water from forty metres off: farther than these steps go. From below the surface mirrors the bed, over half of the picture: with these steps, each of which asks for all that lies about, that took 26 ms. There the way ends where the water has taken all the light, and it dims what lies nearer */
