@@ -11,6 +11,7 @@ The open sea, and a menu.
 - Rings from a splash spread as fast as they do in water of that depth.
 - The boards of show caves keep their number, and with it their grain, splits, nails and rot. A walkway joins another only where one can walk across.
 - The download brings the looks of the rock with it.
+- Only the first start of a version is slow: every version keeps its own finished shaders. Before, a full store was thrown away and all was made again.
 - Before the menu: real caving is dangerous alone, and safe and fun with a grotto.
 
 Known: white water on steep streams looks like foam laid on. Black patches can show in walls of ice. Edges between two kinds of rock can run in small square steps. When one arrives at the sea, parts of the rock can still be missing for some seconds. The first start takes some minutes.
