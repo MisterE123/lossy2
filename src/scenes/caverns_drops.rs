@@ -15,11 +15,37 @@ fn tip_of(f: &Field, root: Vec3) -> Option<Vec3> {
 fn drops_in(raw: Vec<Drip>, a: &Aabb, out: &mut Plan) {
     let mid = (a.lo + a.hi) * 0.5; let near = Aabb::around(mid, Vec3::splat(34.0)); let b = a.grow(-0.5); let raw: Vec<Drip> = raw.into_iter().filter(|d| near.has(d.tip) && b.has(d.tip)).collect(); if raw.is_empty() { return; }
     let (mut lo, mut hi) = (Vec3::splat(1e9), Vec3::splat(-1e9)); for d in &raw { lo = lo.min(d.tip - vec3(1.5, 32.0, 1.5)); hi = hi.max(d.tip + 1.5); } let (lo, hi) = (lo.max(a.lo), hi.min(a.hi)); let f = Field::over(out.prims.iter().filter(|p| p.op != Op::Paint as u32 && p.hi.cmpge(lo - 1.5).all() && p.lo.cmple(hi + 1.5).all()).copied().collect(), lo, hi);
-    let found: Vec<Mutex<Option<Drip>>> = raw.iter().map(|_| Mutex::new(None)).collect(); many(raw.len(), &|i| { let mut d = raw[i]; let Some(tip) = tip_of(&f, d.tip) else { return }; let Some(g) = f.floor(tip - Vec3::Y * 0.03) else { return }; if tip.y - g.y < 0.25 { return; } d.tip = tip; /* one drop in the air at a time: the picture knows only the last that let go */ d.period = d.period.max(((tip.y - g.y) * 2.0 / 9.81).sqrt() * 1.08 + 0.3);
+    // A drapery carries water along its rim, often well outside the
+    // ordinary search around a vertical drip. Follow only that inlet,
+    // then check the actual surface at the current level of detail.
+    let mut rims = HashMap::new();
+    for p in &out.prims {
+        if p.mat != CURTAIN || p.kind != crate::plan::Kind::Cast as u32 { continue; }
+        let Some(body) = crate::casts::get(p.seed) else { continue };
+        if let Some(&(v, _)) = body.drops.first() {
+            let lip = p.pos + Quat::from_vec4(p.rot) * v * p.round;
+            rims.insert(p.pos.to_array().map(f32::to_bits), lip);
+        }
+    }
+    let found: Vec<Mutex<Option<Drip>>> = raw.iter().map(|_| Mutex::new(None)).collect();
+    many(raw.len(), &|i| {
+        let mut d = raw[i];
+        let tip = if let Some(&lip) = rims.get(&d.tip.to_array().map(f32::to_bits)) {
+            let Some(tip) = f.cast(lip - Vec3::Y * 0.05, Vec3::Y, 0.085) else { return };
+            tip
+        } else {
+            let Some(tip) = tip_of(&f, d.tip) else { return };
+            tip
+        };
+        let Some(g) = f.floor(tip - Vec3::Y * 0.03) else { return }; if tip.y - g.y < 0.25 { return; } d.tip = tip; /* one drop in the air at a time: the picture knows only the last that let go */ d.period = d.period.max(((tip.y - g.y) * 2.0 / 9.81).sqrt() * 1.08 + 0.3);
         d.floor = g; d.land = g; let m = f.who(g + Vec3::Y * 0.01, &|_| false).1.map_or(LIME, |p| p.mat); d.bare = match m { SAND | MUD => Fell::Soft, DRIP | FLOW | FALL | CURTAIN => Fell::Wet, _ => Fell::Rock }; d.on = d.bare;
         *found[i].lock().unwrap() = Some(d); });
     /* what hangs together has one lowest point, and two leaks beside each other share it */ let mut o: Vec<Drip> = vec![]; for d in found.into_iter().filter_map(|d| d.into_inner().unwrap()) { if let Some(e) = o.iter_mut().find(|e| e.tip.distance(d.tip) < 0.06) { if d.period < e.period { *e = d; } } else { o.push(d); } }
-    out.drips = o; out.settle(None); /* what everyday water covers never drips */ out.drips.retain(|d| d.on != Fell::Drowned); for d in &out.drips { let mut a = Alive { pos: d.tip, kind: 3, size: Vec3::splat(0.4), count: 9, color: Vec3::ZERO, seed: d.seed % 4096, par: vec4(d.period, d.phase, 0.0, d.size) }; d.shows(&mut a); out.alive.push(a); }
+    out.drips = o; out.settle(None); /* what everyday water covers never drips */ out.drips.retain(|d| d.on != Fell::Drowned); for d in &out.drips { out.alive.push(falling_drop(d)); }
+}
+fn falling_drop(d: &Drip) -> Alive {
+    let mut a = Alive { pos: d.tip, kind: 3, size: Vec3::splat(0.4), count: 9, color: Vec3::ZERO, seed: d.seed % 4096, par: vec4(d.period, d.phase, 0.0, d.size) }; d.shows(&mut a);
+    a
 }
 #[cfg(test)] mod drop_tests { use super::*;
     /// Drops fall from the rock and land on something, at a pace one can hear. AT=x,y,z SEED=n

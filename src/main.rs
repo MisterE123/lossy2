@@ -1,12 +1,47 @@
-mod art; mod books; mod air;
-mod casts; mod clock; mod fall; mod covers; mod look; mod flow; mod engine; mod figure; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod kit; mod life; mod saves; mod stay; mod being; mod near; mod menu; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
+mod figure; mod near; mod kit; mod being;
+mod waves; mod art; mod books; mod air; mod seen;
+mod far;
+mod far_stream;
+mod far_trial;
+mod far_walk;
+mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {
-    env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.to_string_lossy().to_lowercase().contains("lab")).unwrap_or(false) { "lab" } else { "play" }.into());
+    env_logger::init(); let a: Vec<String> = std::env::args().skip(1).collect(); let cmd = a.first().cloned().unwrap_or_else(|| if std::env::current_exe().map(|e| e.file_stem().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("lab"))).unwrap_or(false) { "lab" } else { "play" }.into());
     let get = |k: &str| a.iter().position(|x| x == &format!("--{k}")).and_then(|i| a.get(i + 1)).cloned(); let num = |k: &str, d: f32| get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let seed = get("seed").map_or(7, |v| v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })); let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = s.spawn(seed);
+    let seed = get("seed").map_or(7, |v| {
+        if cmd=="play" { return menu::title::number(&v); }
+        v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })
+    });
+    if matches!(cmd.as_str(),"play"|"far"|"splat"|"shot") {
+        let level=get("scene").unwrap_or_else(||if cmd=="far" {"desert".into()} else {String::new()});
+        if let Some(d)=scenes::landscape(&level,seed) {
+            if cmd=="play" { return far_walk::play(d,get("pos")); }
+            if a.iter().any(|s|s=="--survey") {
+                use far::Surface;
+                for (name,p) in d.sites() { println!("{name} {},{:.4},{} 0 -0.16",p.x,d.floor(p)+1.65,p.y); }
+                return;
+            }
+            return far_trial::command(d,get);
+        }
+    }
+    if cmd == "stroll" {
+        if let Err(e) = scenes::stroll::command(seed, get) {
+            eprintln!("stroll: {e}");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if cmd == "complexmap" { return scenes::complex_map::command(seed, &a, get); } let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
     let pos = get("pos").map(|v| { let q: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect(); vec3(q[0], q[1], q[2]) }).unwrap_or(sp); let out = get("out").unwrap_or(format!("/tmp/{id}.png"));
     match cmd.as_str() {
+        "wall" => {
+            let (g, _) = gpu::Gpu::new(&wgpu::Instance::default(), None);
+            println!("Wall probe on {}", g.name);
+            let q = engine::Quality { pool: 1_000_000, slots: 1, ..engine::Quality::HIGH };
+            let mut e = engine::Engine::new(std::sync::Arc::new(g), s.into(), seed, q, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            e.wall(pos, &out, get("with"));
+        }
         // shot: trace here. pack: write the same pictures to a file for the lab, which draws them with the splat engine on a real card (--spp 64: traced instead, slow, for comparison)
         "shot" | "pack" => { let names: Vec<(String, Vec3, f32, f32)> = match get("view") { Some(v) => s.views(seed).into_iter().filter(|q| v == "all" || v.split(',').any(|n| n == q.0)).collect(), None => vec![("".into(), pos, num("yaw", sy), num("pitch", 0.0))] }; let lab = cmd == "pack"; let base = std::path::Path::new(&out).file_stem().unwrap().to_string_lossy().into_owned();
             let jobs: Vec<trace::Job> = names.iter().map(|(n, eye, yaw, pitch)| trace::Job::new(&*s, seed, &trace::Shot { eye: *eye, yaw: *yaw, pitch: *pitch, w: num("w", if lab { 1280.0 } else { 480.0 }) as u32, h: num("h", if lab { 720.0 } else { 270.0 }) as u32, spp: num("spp", if lab { 0.0 } else { 4.0 }) as u32, bounces: num("bounces", if lab { 4.0 } else { 2.0 }) as u32, fov: num("fov", 62.0), torch: num("torch", 1.0), ev: get("ev").and_then(|v| v.parse().ok()), reach: num("reach", 40.0) }, &{ let b = if n.is_empty() { base.clone() } else { format!("{base}-{n}") }; if let Some(p) = get("prints") { format!("{b}-prints-{p}") } else { b } })).collect();
@@ -31,6 +66,24 @@ fn main() {
         "books" => { let (w, h) = (num("w", 640.0) as u32, num("h", 360.0) as u32); let n = num("titles", books::titled() as f32) as usize; let vs: Vec<(String, Vec3, f32, f32)> = match get("view") { Some(v) => s.views(seed).into_iter().filter(|q| v.split(',').any(|n| n == q.0)).collect(), None => vec![("at".into(), pos, num("yaw", sy), num("pitch", 0.0))] }; for (name, eye, yaw, pitch) in vs { let cam = engine::Cam { eye, yaw, pitch, fov: num("fov", 62.0), torch: 1.0, arm: 1.0, turn: glam::Quat::IDENTITY }; let (f, r, u) = cam.axes(); let p = trace::plan(&*s, seed, &Aabb::around(eye, Vec3::splat(3.0))); let t = (cam.fov.to_radians() * 0.5).tan(); let mut px = vec![]; let t0 = std::time::Instant::now(); let mut said = String::new(); for y in 0..h { for x in 0..w { let a = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0; let b = 1.0 - (y as f32 + 0.5) / h as f32 * 2.0; let d = (f + r * a * t * w as f32 / h as f32 + u * b * t).normalize(); let k = look::ray(s.id(), &p.prims, s.env().solid, eye, d, n); let c = match &k { Some(look::Thing { kind: look::Kind::Book(b), id, .. }) => { if y % 60 == 30 && x % 16 == 8 { let l = format!("{x},{y} {:08x} {:?} {:?}", id, b.title, b.vol); if !said.contains(&l[l.find(' ').unwrap()..]) { said += &l; said.push('\n'); } } b.cover.powf(1.0 / 2.2) * (0.8 + 0.4 * ((id >> 5 & 255) as f32 / 255.0)) } None => Vec3::splat(0.05) }; for v in c.to_array() { px.push((v * 255.0).clamp(0.0, 255.0) as u8); } } } println!("{name}: {} solids, {:.0} us a look\n{said}", p.prims.len(), t0.elapsed().as_secs_f32() * 1e6 / (w * h) as f32); trace::save(&out.replace(".png", &format!("-{name}.png")), w, h, &px); } }
         "touch" => sound::touch(&get("out").unwrap_or("/tmp/touch.wav".into())),
         "hear" => sound::hear(&*s, seed, match get("view").and_then(|v| s.views(seed).into_iter().find(|q| q.0 == v)) { Some(q) => (q.1, q.2), None => (pos, num("yaw", sy)) }, num("secs", 30.0), &get("out").unwrap_or(format!("/tmp/{id}.wav")), &get),
+        "coverings" => covers::all(),
+        /* which solids are near places, without a graphics card: what --pos "x,y,z;x,y,z" --near 0.4 */ "what" if get("px").is_some() => { let v: Vec<f32> = get("pos").unwrap_or_default().split(',').filter_map(|x| x.trim().parse().ok()).collect(); let eye = Vec3::new(v[0], v[1], v[2]); let far = num("far", 14.0); let plan = trace::plan(&*s, seed, &Aabb::around(eye, Vec3::splat(far + 2.0))); let c = engine::Cam { eye, yaw: num("yaw", 0.0), pitch: num("pitch", 0.0), fov: 62.0, torch: 1.0, arm: 1.0, turn: glam::Quat::IDENTITY }; /* pixels of a picture of 1600 x 900 */ let (f, r, u) = c.axes(); let k = 31f32.to_radians().tan() / 450.0; for t in get("px").unwrap().split(';') { let q: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect(); if q.len() != 2 { continue; } let d = (f + r * ((q[0] - 800.0) * k) + u * ((450.0 - q[1]) * k)).normalize(); match scenes::caverns::sight(&plan, eye, d, far) { None => println!("{t}: nothing within {far} m"), Some((h, q)) => println!("{t}: {h:.2}, {:.2} m off: op {} layer {} mat {} ({}) kind {} at {:.2} size {:.2} round {:.2} par {:.2} seed {}", h.distance(eye), q.op, q.layer, q.mat, s.called(q.mat), q.kind, q.pos, q.size, q.round, q.par, q.seed) } } }
+        // the map of the water round a place, without a graphics card: wet --pos x,y,z --half 1.5. For each cell its surface and bottom
+        "wet" => {
+            let p = trace::plan(&*s, seed, &Aabb::around(pos, Vec3::splat(8.0)));
+            let n = (num("half", 1.5) / 0.25) as i32;
+            println!("{} waters, x from {:.2}", p.waters.len(), pos.x - n as f32 * 0.25);
+            for j in -n..=n {
+                let mut line = format!("{:8.2} ", pos.z + j as f32 * 0.25);
+                for i in -n..=n {
+                    let (x, z) = (pos.x + i as f32 * 0.25, pos.z + j as f32 * 0.25);
+                    let w = p.waters.iter().filter_map(|w| w.over(&p.marks, x, z)).filter(|c| (c.0 - pos.y).abs() < 3.0).max_by(|a, b| a.0.total_cmp(&b.0));
+                    line += &w.map_or("|     dry    ".into(), |c| format!("|{:5.2}{}{:5.2} ", c.0, if c.2 { " " } else { "_" }, c.1));
+                }
+                println!("{line}");
+            }
+        }
+        "what" => for t in get("pos").unwrap_or_default().split(';') { let v: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect(); if v.len() != 3 { continue; } let c = Vec3::new(v[0], v[1], v[2]); let p = trace::plan(&*s, seed, &Aabb::around(c, Vec3::splat(5.0))); println!("{c:.2}"); let mut near: Vec<(f32, &plan::Prim)> = p.prims.iter().map(|q| (sdf::prim(q, c), q)).filter(|q| q.0.abs() < num("near", 0.4)).collect(); near.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs())); for (d, q) in near.iter().take(24) { println!("   {d:6.3} m  op {} layer {} mat {} ({}) kind {} at {:.2} size {:.2} round {:.2} blend {:.2} par {:.2} seed {}", q.op, q.layer, q.mat, s.called(q.mat), q.kind, q.pos, q.size, q.round, q.blend, q.par, q.seed); } for (n, at, r) in p.named.iter().filter(|n| n.1.distance(c) < n.2 + 2.0) { println!("   named {n} at {at:.2}, {r:.1} m"); } },
         "map" => { let n = num("px", 900.0) as u32; trace::save(&out, n, n, &trace::map(&*s, seed, pos, num("size", 80.0), n, get("cut").as_deref() == Some("z"))); println!("{out}"); }
         // the finder: measures the finished cave and lists what it finds. --only start|Plateau|Maze..: one country; --half m; --seed n
         "chart" => { print!("{}", s.chart(seed, num("half", 250.0), get("new").is_some())); }
@@ -49,7 +102,7 @@ fn main() {
         "stats" => { let t = std::time::Instant::now(); let b = Aabb::around(pos, vec3(40.0, 24.0, 40.0)); let p = trace::plan(&*s, seed, &b); if std::env::var("FLOATS").is_ok() { let v = scenes::caverns::floats(&p, &b); for l in &v { println!("hangs: {l}"); } println!("{} hang in the air", v.len()); return; } let g = grid::Grid::build(&p.prims, &b); let far = Aabb::around(pos + vec3(500.0, 0.0, -700.0), vec3(40.0, 24.0, 40.0)); let q = trace::plan(&*s, seed, &far); // the same place must be the same however it is asked for
             let sub = Aabb::around(pos + vec3(9.0, 0.0, 5.0), vec3(12.0, 8.0, 12.0)); let mut u = trace::plan(&*s, seed, &sub).prims; let mut w: Vec<Prim> = p.prims.iter().filter(|x| sub.hits(x.lo, x.hi)).cloned().collect(); u.sort_by_key(|x| x.id); w.sort_by_key(|x| x.id); let same = u.len() == w.len() && u.iter().zip(&w).all(|(a, b)| a.id == b.id);
             println!("near: {} solids, fullest 2 m cell {}, {} lights; 860 m away: {} solids; {:?}; same from any side: {same}", p.prims.len(), g.fullest(), p.lights.len(), q.prims.len(), t.elapsed()); { let c = g.cells[..(g.dim[0] * g.dim[1] * g.dim[2]) as usize].iter().enumerate().max_by_key(|c| c.1[1]).unwrap(); let at = [c.0 as u32 % g.dim[0], c.0 as u32 / g.dim[0] % g.dim[1], c.0 as u32 / g.dim[0] / g.dim[1]]; let mut m: std::collections::BTreeMap<(u32, u32, u32), u32> = Default::default(); for k in &g.idx[c.1[0] as usize..(c.1[0] + c.1[1]) as usize] { let q = &p.prims[*k as usize]; *m.entry((q.layer, q.mat, q.op)).or_default() += 1; } println!("  at {:?}: (layer, material, op) {m:?}", [0, 1, 2].map(|i| (g.org[i] + at[i] as i32) as f32 * 2.0 + 1.0)); let mut h = [0u32; 8]; for c in &g.cells[..(g.dim[0] * g.dim[1] * g.dim[2]) as usize] { h[(c[1] / 40).min(7) as usize] += 1; } println!("  cells by solids, in steps of 40: {h:?}; {} grown bodies, {} waters, {} tufts, {} alive", p.bodies.len(), p.waters.len(), p.tufts.len(), p.alive.len()); } if !same { println!("  small box {} solids, large box holds {}", u.len(), w.len()); } }
-        "refcheck" => { let src = gpu::compose("trace",  &format!("var<private> FOOT_: f32 = 0.004;\n{}\n", gpu::shader(s.shader())), &["prim.wgsl", "common.wgsl", "@", "trace.wgsl"], true).replace("fld.", "u."); match wgpu::naga::front::wgsl::parse_str(&src) { Err(e) => println!("{}", e.emit_to_string(&src)), Ok(m) => match wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&m) { Ok(_) => println!("shader is sound"), Err(e) => println!("{}", e.emit_to_string(&src)) } } }
+        "refcheck" => { let src = gpu::compose("trace",  &format!("var<private> FOOT_: f32 = 0.004;\n{}\n", s.source()), &["@", "trace.wgsl"], true).replace("fld.", "u."); match wgpu::naga::front::wgsl::parse_str(&src) { Err(e) => println!("{}", e.emit_to_string(&src)), Ok(m) => match wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&m) { Ok(_) => println!("shader is sound"), Err(e) => println!("{}", e.emit_to_string(&src)) } } }
         "same" => { let mut bad = 0; for n in 0..60 { let mut r = Rng::new(&[n, 5]); let c = vec3(r.range(-900.0, 900.0), r.range(-13.0, 3.0), r.range(-900.0, 900.0)); let b = Aabb::around(c, vec3(40.0, 24.0, 40.0)); let sub = Aabb::around(c + vec3(r.range(-25.0, 25.0), 0.0, r.range(-25.0, 25.0)), vec3(11.0, 7.0, 11.0)); let p = trace::plan(&*s, seed, &b); let u = trace::plan(&*s, seed, &sub).prims; let w: Vec<Prim> = p.prims.iter().filter(|x| sub.hits(x.lo, x.hi)).cloned().collect(); let ia: std::collections::HashSet<u32> = u.iter().map(|x| x.id).collect(); let ib: std::collections::HashSet<u32> = w.iter().map(|x| x.id).collect(); let g = grid::Grid::build(&p.prims, &b); let mut m = 0; for x in u.iter().filter(|x| !ib.contains(&x.id)).chain(w.iter().filter(|x| !ia.contains(&x.id))) { m += 1; if m < 7 { println!("{n} {} kind {} mat {} pos {:?} size {:?} layer {}", if ib.contains(&x.id) { "large" } else { "small" }, x.kind, x.mat, x.pos, x.size, x.layer); } } if m > 0 { bad += 1; } if g.fullest() > 105 { let k = g.cells.iter().position(|c| c[1] == g.fullest()).unwrap() as u32; let cell = [k % g.dim[0], k / g.dim[0] % g.dim[1], k / g.dim[0] / g.dim[1]]; let mut h = std::collections::BTreeMap::new(); let cv = g.cells[k as usize]; for i in 0..cv[1] { let q = p.prims[g.idx[(cv[0] + i) as usize] as usize]; *h.entry((q.mat, q.kind)).or_insert(0) += 1; } println!("{n} fullest {} at {:?} {:?}", g.fullest(), [0, 1, 2].map(|i| (g.org[i] + cell[i] as i32) * 2), h); } } println!("{bad} places differ"); }
         _ => play::run(get("scene").unwrap_or_else(|| scenes::all()[0].id().into()), seed, if get("quality").as_deref() == Some("low") { engine::Quality::LOW } else { engine::Quality::HIGH }),
     }

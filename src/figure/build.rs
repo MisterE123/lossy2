@@ -57,6 +57,11 @@ pub fn flesh(z: &Sizes) -> Flesh {
         skins.push(Skin::new(On::End(n(knee(k))), KNEE + g, Part::Knee, l, 0.0, 0.0)); for t in [0.35, 0.7] { skins.push(Skin::new(On::Mid(n(knee(k)), n(ankle(k)), t), SHIN + g, Part::Shin, l, 1.0 / 40000.0, 0.005)); }
         skins.push(Skin::new(On::End(n(ankle(k))), 0.035, Part::Shin, l, 0.0, 0.0)); skins.push(Skin::new(On::End(n(heel(k))), SOLE, Part::Heel, l, 0.0, 0.0)); skins.push(Skin::new(On::End(n(ball(k))), SOLE, Part::Ball, l, 0.0, 0.0)); }
 
+    if z.load.pack {
+        for x in [-0.065,0.065] { for y in [-0.12,0.04] {
+            skins.push(Skin::new(core(CHEST,vec3(x,y,z.chest.deep*0.5+0.08)),0.095,Part::Back,x<0.,1./18000.,0.018));
+        }}
+    }
     let give = z.kind.supple; let deg = |x: f32, y: f32, z: f32| vec3(x, y, z) * std::f32::consts::PI / 180.0 * give;
     let up = |c: usize| z.core_up(c); let joint = |a: usize, b: usize, y: f32, lo: Vec3, hi: Vec3| Joint { a, b, oa: Vec3::Y * (y - up(a)), ob: Vec3::Y * (y - up(b)), lo, hi };
     // about right: bending forward is negative; about up: twisting; about back: sideways

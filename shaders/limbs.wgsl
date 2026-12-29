@@ -1,4 +1,4 @@
-// ---- feet, hands and trunk of a simulated body in the water, each by itself (flow.rs, `limbs`): only with BODY=1. pads: where it is (x, z), how high it reaches (y), how wide (w, 0: none); behind that how it moves, and how low it reaches (w)
+// ---- feet, hands and trunk of a simulated body in the water, each by itself (flow.rs, `limbs`). pads: where it is (x, z), how high it reaches (y), how wide (w, 0: none); behind that how it moves, and how low it reaches (w)
 // The water at q that stands as high as `top`: how a limb there moves, and how much of the water goes with it. What lies deeper than the limb's upper end lets the water over it slip past
 fn padAt(q: vec2f, top: f32) -> vec4f { var o = vec4f(0.0); for (var i = 0; i < 7; i++) { let a = wu.pads[2 * i]; if (a.w <= 0.0) { break; } let w = (1.0 - smoothstep(a.w * 0.55, a.w * 1.35, distance(q, a.xz))) * exp(-max(top - a.y, 0.0) / 0.3); if (w > o.w) { o = vec4f(wu.pads[2 * i + 1].xyz, w); } } return o; }
 // each foot drags the water at the ground along with it, in puffs, step by step: how much it lifts there

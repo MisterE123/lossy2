@@ -1,5 +1,5 @@
 // Reference path tracer over the solids: what the splats must match. Also used to bake them.
-struct U { eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, res: vec4u, torch: vec4f, sky: vec4f, fog: vec4f, org: vec4i, dim: vec4u, cnt: vec4u, haze: vec4f }
+struct U { eye: vec4f, right: vec4f, up: vec4f, fwd: vec4f, res: vec4u, torch: vec4f, sky: vec4f, fog: vec4f, org: vec4i, dim: vec4u, cnt: vec4u, haze: vec4f, more: vec4u }
 fn art(layer: u32, uv: vec2f, high: f32) -> vec3f { return vec3f(0.10, 0.07, 0.04) * (0.6 + 0.8 * uv.y); }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> prims: array<Prim>;
@@ -8,17 +8,27 @@ fn art(layer: u32, uv: vec2f, high: f32) -> vec3f { return vec3f(0.10, 0.07, 0.0
 @group(0) @binding(4) var<storage, read> lights: array<Light>;
 @group(0) @binding(5) var<storage, read> waters: array<Water>;
 @group(0) @binding(6) var<storage, read_write> acc: array<vec4f>;
+// Is a water kept as cells? Only then does idx hold rows of them for it. One without an outline has nothing there, a round one its table (seaOff): whoever reads cells asks this first
+fn celled(w: Water) -> bool { return w.mask.z > 0u; }
+// how far a place lies behind the shore of a round water (mask.z 0): under 0 out on it. Its table (plan.rs, Plan::sea): the middle, then half widths by angle
+fn seaOff(w: Water, q: vec2f) -> f32 { let o = w.mask.x - 1u; let v = q - vec2f(bitcast<f32>(idx[o]), bitcast<f32>(idx[o + 1u])); let a = (atan2(v.y, v.x) / 6.2831853 + 1.0) * f32(w.mask.y); let i = u32(a); return length(v) - mix(bitcast<f32>(idx[o + 2u + i % w.mask.y]), bitcast<f32>(idx[o + 2u + (i + 1u) % w.mask.y]), fract(a)); }
 // the water cell over a place (plan.rs, wet_cell): 0 where this water does not reach
-fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (w.mask.x == 0u) { return 0x3ff8000u; } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
+fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (!celled(w)) { return select(0u, 0x3ff8000u, w.mask.x == 0u || seaOff(w, q) < 12.0); } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
 fn wetTop(c: u32) -> bool { return (c >> 24u & 1u) == 1u; }
 fn wetIn(c: u32) -> bool { return (c >> 25u & 1u) == 1u; }
-fn wetMurk(w: Water, q: vec2f) -> f32 { if (w.mask.x == 0u || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
-fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let v = idx[w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y)]; return select(f32(v & 0xffffu) * 0.001 - 32.768, 0.0, v == 0u); }
+fn wetMurk(w: Water, q: vec2f) -> f32 { if (!celled(w) || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
+fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let i = w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y); let v = idx[i]; if (v == 0u) { return 0.0; } let y = f32(v & 0xffffu) * 0.001 - 32.768; if ((w.mask.w >> 31u) == 0u) { return y; } /* a flood does not rise by the same everywhere (Water::up in plan.rs) */ return y + (w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) * f32(bitcast<i32>(idx[i + w.mask.y * w.mask.z]) >> 24u) / 127.0; }
 // how high the surface of a running water stands over its level here
 fn wetUp(w: Water, q: vec2f) -> f32 { let p = (q - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(wetRaw(w, c), wetRaw(w, c + vec2i(1, 0)), f.x), mix(wetRaw(w, c + vec2i(0, 1)), wetRaw(w, c + vec2i(1, 1)), f.x), f.y); }
-// where a sight line meets a surface that slopes (mask.w: by how many mm in all): the way to it, or -1
-fn wetSlope(w: Water, o: vec3f, d: vec3f, far: f32) -> f32 { let fall = f32(w.mask.w & 0xffffu) * 0.001; let g = 1.0 / select(d, vec3f(1e-6), abs(d) < vec3f(1e-6)); let a = (vec3f(w.lo.x, w.level - fall - 0.002, w.lo.z) - o) * g; let b = (vec3f(w.hi.x, w.level + 0.002, w.hi.z) - o) * g; let lo = min(a, b); let hi = max(a, b); let t0 = max(max(lo.x, max(lo.y, lo.z)), 0.0); let t1 = min(min(hi.x, min(hi.y, hi.z)), far); if (t0 >= t1) { return -1.0; }
-  var pt = t0; var ph = 0.0; let n = i32(clamp(ceil((t1 - t0) * length(d.xz) * 1.6), 2.0, 14.0)); for (var k = 0; k <= n; k++) { let t = t0 + (t1 - t0) * f32(k) / f32(n); let x = o + d * t; let h = x.y - w.level - wetRaw(w, vec2i(floor((x.xz - w.lo.xz) / 0.25))); if (k > 0 && (h < 0.0) != (ph < 0.0)) { var a = pt; var b = t; var ha = ph; var hb = h; for (var m = 0; m < 3; m++) { let s = mix(a, b, clamp(ha / (ha - hb), 0.02, 0.98)); let y = o + d * s; let hs = y.y - w.level - wetUp(w, y.xz); if ((hs < 0.0) == (ha < 0.0)) { a = s; ha = hs; } else { b = s; hb = hs; } } let s = mix(a, b, clamp(ha / (ha - hb), 0.0, 1.0)); if (wetTop(wetCell(w, o.xz + d.xz * s))) { return s; } } pt = t; ph = h; } return -1.0; }
+// by how much the surface of a running water falls in all (m), and how steep it is at the most (`slopes` in plan.rs)
+fn wetFall(w: Water) -> f32 { return f32(w.mask.w & 0xfffu) * 0.01; }
+fn wetSteep(w: Water) -> f32 { let k = f32((w.mask.w >> 12u) & 15u) / 15.0; return 8.0 * k * k; }
+// where a sight line meets a surface that slopes: the way to it, or -1. Between the middles of four cells the surface is a bent square, and how high a straight line goes over it is a quadratic: where it is nought they meet, exactly. From one such square on to the next, or as far as the water needs, as steep as it is at the most, to come to the line: so none is leapt over. In even steps of up to two metres a steep stream was seen in slivers
+fn wetSlope(w: Water, o: vec3f, d: vec3f, far: f32) -> f32 { let g = 1.0 / select(d, vec3f(1e-6), abs(d) < vec3f(1e-6)); let a = (vec3f(w.lo.x, w.level - wetFall(w) - 0.002, w.lo.z) - o) * g; let b = (vec3f(w.hi.x, w.level + 0.002, w.hi.z) - o) * g; let lo = min(a, b); let hi = max(a, b); let t0 = max(max(lo.x, max(lo.y, lo.z)), 0.0); let t1 = min(min(hi.x, min(hi.y, hi.z)), far); if (t0 >= t1) { return -1.0; }
+  let quick = 1.0 / (abs(d.y) + length(d.xz) * wetSteep(w) + 1e-4); let r = d.xz / 0.25; let ahead = select(vec2f(0.0), vec2f(1.0), g.xz > vec2f(0.0)); /* a leap may end a hair behind the surface: the numbers of a place far out are no finer */ const HAIR = 0.002; var t = t0; for (var k = 0; k < 160; k++) { let x = o + d * t; let p = (x.xz - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p);
+    let y = wetRaw(w, c); let u = wetRaw(w, c + vec2i(1, 0)); let v = wetRaw(w, c + vec2i(0, 1)); let q = wetRaw(w, c + vec2i(1, 1)); let m = y - u - v + q; let h = x.y - w.level; let C = h - y - (u - y) * f.x - (v - y) * f.y - m * f.x * f.y; let out = (ahead - f) * 0.25 * g.xz; let go = max(min(out.x, out.y), 0.0) + 1e-4; let h1 = h + d.y * go;
+    if (max(h, h1) + HAIR >= min(min(y, u), min(v, q)) && min(h, h1) - HAIR <= max(max(y, u), max(v, q))) { let A = -m * r.x * r.y; let B = d.y - (u - y) * r.x - (v - y) * r.y - m * (f.x * r.y + f.y * r.x); let D = B * B - 4.0 * A * C; if (D >= 0.0) { let n = -0.5 * (B + select(-1.0, 1.0, B >= 0.0) * sqrt(D)); let s = vec2f(select(1e9, C / n, abs(n) > 1e-12), select(1e9, n / A, abs(A) > 1e-7)); let s0 = min(s.x, s.y); let s1 = max(s.x, s.y); if (s0 >= -HAIR && s0 <= go && wetTop(wetCell(w, x.xz + d.xz * s0))) { return t + s0; } if (s1 >= -HAIR && s1 <= go && wetTop(wetCell(w, x.xz + d.xz * s1))) { return t + s1; } } }
+    t += max(go, abs(C) * quick - 0.5 * HAIR); if (t >= t1) { break; } } return -1.0; }
 const CS = 2.0;
 var<private> based: bool; // the broad shape (scene_macro) is already in the distance that map() gave
 fn hitOf(d: f32, win: i32) -> Hit { let q = u32(win); return Hit(d, prims[q].mat, prims[q].seed, prims[q].par.yw, vec3f(bitcast<f32>(q), 0.0, 0.0), vec3f(0.0)); }
@@ -67,7 +77,23 @@ fn map(p: vec3f) -> Hit {
   if (win >= 0) { h.mat = prims[win].mat; h.seed = prims[win].seed; h.tag = prims[win].par.yw; h.lp = vec3f(bitcast<f32>(u32(win)), 0.0, 0.0); winL_ = prims[win].layer; }
   return h;
 }
-fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < u.cnt.x) { h.dim = prims[k].size; if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); if (prims[k].kind == 0u && prims[k].par.z < 0.0) { /* the board that is here */ if (boardD(prims[k], h.lp) < 0.1) { h.lp = brdL_; h.dim = brdZ_; h.tag.x = brdI_; } } if (prims[k].kind == 1u && prims[k].par.z < -9.0) { /* a pile of blocks: the look goes by the one that is here */ let d = stackD(prims[k], p, h.lp); if (stkS_ != 0u) { h.lp = stkL_; h.dim = stkZ_; h.seed = stkS_; h.tag.y = stkZ_.x; } } if (prims[k].kind == 1u && prims[k].par.z < 0.0 && prims[k].par.z > -9.0 && prims[k].round > 0.0) { /* how much of a pile lies under mud here */ h.dim.x = -1.0 - pileSilt(prims[k], h.lp.xz, pileH(prims[k], h.lp.xz), lump(p)).x; } } if (stwS_ != 0u && prims[k].par.w <= -9.5) { /* one of the stones on the floor */ h.lp = stwL_ + p - stwP_; h.dim = stwZ_; h.seed = stwS_; h.tag = vec2f(select(1.0, 2.0, h.tag.x > 1.5 && h.tag.x < 2.5), -20.0); } } return h; }
+fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); if (k < u.cnt.x) { h.dim = prims[k].size;
+    if (prims[k].kind == 12u) {
+      h.lp = p-prims[k].pos;
+      h.tag = vec2f(-2.0-f32(h.seed)/255.0,prims[k].round);
+      return h;
+    }
+    // Once cut, a fragment needs only the mode, age and mineral film.
+    if (prims[k].kind == 7u && h.mat == 5u && h.tag.x < 0.0) {
+      let code = u32(-h.tag.x);
+      let mode = code & 7u;
+      let soft = select(select(0.0,0.14,mode == 1u),0.19,mode == 5u);
+      let wear = prims[k].round/max(min(h.dim.x,min(h.dim.y,h.dim.z)),0.0001);
+      let age = clamp((wear-soft-0.012)/0.105,0.0,1.0);
+      let tint = u32(max(0.0,fract(prims[k].par.x)-0.5)*262144.0);
+      h.tag.x = -f32(mode | (u32(age*15.0+0.5)<<3u) | (max(1u,tint)<<7u));
+    }
+    if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); if (prims[k].kind == 0u && prims[k].par.z < 0.0) { /* the board that is here */ if (boardD(prims[k], h.lp) < 0.1) { h.lp = brdL_; h.dim = brdZ_; h.tag.x = brdI_; } } if (prims[k].kind == 1u && prims[k].par.z < -9.0) { /* a pile of blocks: the look goes by the one that is here */ let d = stackD(prims[k], p, h.lp); if (stkS_ != 0u) { h.lp = stkL_; h.dim = stkZ_; h.seed = stkS_; h.tag.y = stkZ_.x; } } if (prims[k].kind == 1u && prims[k].par.z < 0.0 && prims[k].par.z > -9.0 && prims[k].round > 0.0) { /* how much of a pile lies under mud here */ h.dim.x = -1.0 - pileSilt(prims[k], h.lp.xz, pileH(prims[k], h.lp.xz), lump(p)).x; } } if (stwS_ != 0u && prims[k].par.w <= -9.5) { /* one of the stones on the floor */ h.lp = stwL_ + p - stwP_; h.dim = stwZ_; h.seed = stwS_; h.tag = vec2f(select(1.0, 2.0, h.tag.x > 1.5 && h.tag.x < 2.5), -20.0); } } return h; }
 fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5 && (!based || more)) { return h.d + scene_macro(p, local(h, p)); } return h.d; }
 fn fine(p: vec3f, n: vec3f) -> f32 { let h = map(p); let b = based && !more; let l = local(h, p); return h.d + select(scene_macro(p, l), 0.0, b) - scene_micro(p, n, l); }
 fn gradc(p: vec3f, e: f32) -> vec3f { let k = vec2f(1.0, -1.0); return normalize(k.xyy * dist(p + k.xyy * e) + k.yyx * dist(p + k.yyx * e) + k.yxy * dist(p + k.yxy * e) + k.xxx * dist(p + k.xxx * e) + vec3f(1e-9)); }
@@ -102,7 +128,7 @@ fn surface(p0: vec3f, d: vec3f, t: f32) -> Surf {
   //CAST let again = map(p); castD_ += h.d - again.d;
   var s = Surf(p, n, ng, scene_material(p, n, ng, h, c)); if (dot(s.n, d) > 0.0) { s.n = normalize(s.n - d * dot(s.n, d) * 1.02); } return s;
 }
-fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); if (abs(d.y) < 1e-4) { return best; } for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; var t = (w.level - o.y) / d.y; if ((w.mask.w & 0xffffu) > 0u) { t = wetSlope(w, o, d, tmax); } if (t > 0.01 && t < best.x) { let q = o + d * t; if (wetTop(wetCell(w, q.xz))) { best = vec2f(t, f32(i)); } } } return best; }
+fn waterHit(o: vec3f, d: vec3f, tmax: f32) -> vec2f { var best = vec2f(tmax, -1.0); for (var i = 0u; i < u.cnt.z; i++) { let w = waters[i]; var t = -1.0; if ((w.mask.w & 0xffffu) > 0u) { t = wetSlope(w, o, d, tmax); } else if (abs(d.y) > 1e-4) { t = (w.level - o.y) / d.y; } if (t > 0.01 && t < best.x) { let q = o + d * t; if (wetTop(wetCell(w, q.xz))) { best = vec2f(t, f32(i)); } } } return best; }
 fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0 - 1.0; let q = sqrt(1.0 - z * z); return normalize(n + vec3f(q * cos(a), z, q * sin(a)) * 0.999); }
 fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
   if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
@@ -119,7 +145,7 @@ fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample
     if (b <= 1) { L += T * min(scatter(o, d, seg), vec3f(select(0.6, 2.5, b == 0))); } T *= exp(-u.fog.w * seg);
     // are we under water?
     for (var i = 0u; i < u.cnt.z; i++) { let q = waters[i]; let m = o + d * min(seg, 0.02); if (m.y < q.level && all(m > q.lo) && all(m < q.hi) && wetIn(wetCell(q, m.xz)) && ((q.mask.w & 0xffffu) == 0u || m.y < q.level + wetUp(q, m.xz))) { T *= exp(-(1.0 - q.tint) * wetMurk(q, m.xz) * seg); L += T * q.tint * u.sky.rgb * 0.0; break; } }
-    if (hitw) { let q = waters[u32(w.y)]; let p = o + d * w.x; let rp = p.xz; let dn = vec2f(gn(vec3f(rp * 3.1, 2.0)), gn(vec3f(rp * 3.1, 9.0))) * 0.012 * q.flow + vec2f(gn(vec3f(rp * 14.0, 2.0)), gn(vec3f(rp * 14.0, 9.0))) * 0.010 * q.flow; var n = normalize(vec3f(dn.x, 1.0, dn.y)); let up = d.y < 0.0; if (!up) { n = -n; }
+    if (hitw) { let q = waters[u32(w.y)]; let p = o + d * w.x; let rp = p.xz; let dn = vec2f(gn(vec3f(rp * 3.1, 2.0)), gn(vec3f(rp * 3.1, 9.0))) * 0.012 * q.flow + vec2f(gn(vec3f(rp * 14.0, 2.0)), gn(vec3f(rp * 14.0, 9.0))) * 0.010 * q.flow; var g = vec2f(0.0); if ((q.mask.w & 0xffffu) > 0u) { let e = 0.12; g = vec2f(wetUp(q, rp + vec2f(e, 0.0)) - wetUp(q, rp - vec2f(e, 0.0)), wetUp(q, rp + vec2f(0.0, e)) - wetUp(q, rp - vec2f(0.0, e))) / (2.0 * e); } var n = normalize(vec3f(dn.x - g.x, 1.0, dn.y - g.y)); let up = d.y < dot(g, d.xz); if (!up) { n = -n; }
       let ci = max(dot(-d, n), 0.0); let f = 0.02 + 0.98 * pow(1.0 - ci, 5.0); let r = rnd(); if (r.x < f) { d = reflect(d, n); } else { let rf = refract(d, n, select(1.33, 0.752, up)); if (dot(rf, rf) < 0.1) { d = reflect(d, n); } else { d = rf; } } o = p + d * 0.004; continue; }
     if (t < 0.0) { L += T * u.sky.rgb; break; }
     let s = surface(o + d * t, d, t); let hot = select(3.0, 60.0, b == 0); L += min(T * s.m.glow, vec3f(hot)); L += min(T * direct(s.p, s.n, -d, s.m), vec3f(hot));

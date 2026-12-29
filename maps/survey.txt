@@ -1,0 +1,62 @@
+﻿01  Fort            x -1721.35 z   +32.05 | slope +0.12 rock 0.73 funds 0.37 changes 0 sectors [-0.61, -0.42, -0.16, -0.09] | 598 m, 1 levels, 4 posts, 4 vaults, 1 rings, 0 rail chords, 0 raw headings, 88 spaces
+02  Fort            x  -830.10 z -2853.91 | slope -0.56 rock 0.35 funds 0.25 changes 0 sectors [-0.88, -0.70, -0.15] | 702 m, 1 levels, 3 posts, 3 vaults, 1 rings, 0 rail chords, 0 raw headings, 80 spaces
+03  Watch post      x +1334.01 z -2283.46 | slope -0.69 rock 0.74 funds 0.79 changes 3 sectors [-0.54] | 163 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 32 spaces
+04  Shelter         x  +759.23 z -1781.13 | slope -0.56 rock 0.48 funds 0.14 changes 1 sectors [0.88] | 159 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+05  Suspended       x  -976.13 z +2114.84 | slope +0.08 rock 0.47 funds 0.07 changes 0 sectors [0.59] | 67 m, 1 levels, 0 posts, 0 vaults, 0 rings, 0 rail chords, 4 raw headings, 6 spaces
+06  Fort            x -1293.35 z +2685.12 | slope -0.81 rock 0.51 funds 0.63 changes 3 sectors [-0.78, -0.63, -0.34, 0.20, 0.43] | 387 m, 1 levels, 5 posts, 4 vaults, 1 rings, 1 rail chords, 0 raw headings, 93 spaces
+07  Fort            x +1103.45 z +2138.72 | slope +0.69 rock 0.98 funds 0.95 changes 2 sectors [0.69, 0.75] | 520 m, 1 levels, 2 posts, 5 vaults, 1 rings, 1 rail chords, 0 raw headings, 74 spaces
+08  Fort            x -2513.84 z +2718.75 | slope -0.29 rock 0.11 funds 0.50 changes 4 sectors [-0.97, -0.11, 0.30, 0.47, 0.74, 0.85, 0.99] | 600 m, 1 levels, 7 posts, 4 vaults, 1 rings, 1 rail chords, 0 raw headings, 112 spaces
+09  District        x +1173.14 z -1527.36 | slope +0.41 rock 0.57 funds 0.44 changes 4 sectors [-0.81, -0.75, -0.75, -0.31, -0.21, -0.16, 0.28, 0.53, 0.55, 0.58] | 1014 m, 1 levels, 10 posts, 4 vaults, 1 rings, 1 rail chords, 0 raw headings, 142 spaces
+10  Shaft work      x  -737.79 z +1945.73 | slope -0.79 rock 0.00 funds 0.31 changes 1 sectors [-0.16] | 45 m, 3 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+11  Shaft work      x  +928.86 z +2538.75 | slope -0.70 rock 0.21 funds 0.56 changes 3 sectors [0.87] | 42 m, 4 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 34 spaces
+12  Fort            x   +56.57 z  -428.14 | slope -0.55 rock 0.40 funds 0.37 changes 4 sectors [-0.24, -0.05, 0.08, 0.77] | 522 m, 1 levels, 4 posts, 4 vaults, 1 rings, 1 rail chords, 0 raw headings, 97 spaces
+13  Shelter         x  -795.07 z -1287.94 | slope -0.16 rock 0.20 funds 0.40 changes 4 sectors [0.61] | 120 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 25 spaces
+14  Powder store    x -1875.28 z -2676.70 | slope +0.25 rock 1.00 funds 0.37 changes 2 sectors [0.33] | 81 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 22 spaces
+15  Water gallery   x +1309.21 z  +439.10 | slope -0.51 rock 0.95 funds 0.90 changes 1 sectors [0.86] | 85 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 19 spaces
+16  Powder store    x +2304.65 z -1090.99 | slope -0.54 rock 0.22 funds 0.22 changes 4 sectors [-0.97] | 105 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 25 spaces
+17  Powder store    x -2082.32 z -2506.94 | slope -0.38 rock 0.51 funds 0.15 changes 2 sectors [0.52] | 156 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 20 spaces
+18  Powder store    x +1378.42 z -2135.28 | slope -0.81 rock 0.59 funds 0.66 changes 4 sectors [-0.58] | 120 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+19  Relay           x -1943.89 z +2476.07 | slope +0.14 rock 0.08 funds 0.82 changes 0 sectors [-0.90] | 126 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 28 spaces
+20  Shelter         x +2242.49 z -2148.23 | slope -0.29 rock 0.91 funds 0.47 changes 3 sectors [-0.94] | 87 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 25 spaces
+21  Suspended       x -1216.61 z +1577.23 | slope -0.80 rock 0.38 funds 0.02 changes 0 sectors [0.69] | 48 m, 1 levels, 0 posts, 0 vaults, 0 rings, 0 rail chords, 4 raw headings, 6 spaces
+22  Relay           x -1702.99 z -2531.58 | slope +0.30 rock 0.10 funds 0.44 changes 2 sectors [0.57] | 167 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 27 spaces
+23  Powder store    x +1939.45 z -2672.07 | slope -0.64 rock 0.78 funds 0.34 changes 2 sectors [-0.43] | 139 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 24 spaces
+24  Powder store    x -1373.09 z  +526.67 | slope -0.38 rock 0.68 funds 0.20 changes 3 sectors [0.55] | 108 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 27 spaces
+25  Water gallery   x -1940.65 z +1292.04 | slope +0.36 rock 0.36 funds 0.64 changes 2 sectors [0.84] | 97 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 27 spaces
+26  Shelter         x +1197.28 z +1377.41 | slope +0.74 rock 0.57 funds 0.85 changes 2 sectors [-0.52] | 143 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 21 spaces
+27  Suspended       x +2258.16 z  -556.41 | slope +0.90 rock 0.54 funds 0.08 changes 2 sectors [-0.69] | 59 m, 1 levels, 0 posts, 0 vaults, 0 rings, 0 rail chords, 8 raw headings, 10 spaces
+28  Watch post      x +1887.05 z  +533.03 | slope -0.58 rock 0.35 funds 0.59 changes 0 sectors [0.26] | 113 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 19 spaces
+29  Relay           x  +974.24 z  +594.87 | slope +0.73 rock 0.97 funds 0.87 changes 1 sectors [-0.66] | 136 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 22 spaces
+30  Watch post      x +2447.50 z -2336.17 | slope -0.37 rock 0.51 funds 0.18 changes 4 sectors [0.96] | 119 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 30 spaces
+31  Shaft work      x  +741.76 z +1522.59 | slope +0.60 rock 0.48 funds 0.52 changes 1 sectors [0.69] | 47 m, 3 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+32  Fort            x  +352.69 z +1373.74 | slope -0.18 rock 0.84 funds 0.26 changes 2 sectors [-0.96, 0.32, 0.47, 0.82] | 296 m, 1 levels, 4 posts, 3 vaults, 1 rings, 0 rail chords, 0 raw headings, 83 spaces
+33  Suspended       x +2143.56 z  +383.32 | slope -0.50 rock 0.23 funds 0.07 changes 1 sectors [-0.52, 0.36, 0.43, 0.64, 1.00] | 356 m, 1 levels, 0 posts, 0 vaults, 0 rings, 0 rail chords, 8 raw headings, 10 spaces
+34  Shaft work      x  -155.68 z -2435.72 | slope +0.60 rock 0.74 funds 0.85 changes 4 sectors [0.14] | 49 m, 4 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 34 spaces
+35  Watch post      x +1479.85 z -2264.55 | slope -0.05 rock 0.22 funds 0.39 changes 2 sectors [0.90] | 103 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 24 spaces
+36  Shelter         x +2745.83 z -2360.37 | slope +0.06 rock 0.01 funds 0.31 changes 0 sectors [-0.79] | 137 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 20 spaces
+37  Watch post      x -2498.11 z  +566.62 | slope -0.45 rock 0.27 funds 0.19 changes 4 sectors [0.70] | 121 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 32 spaces
+38  Shaft work      x  +135.51 z -2366.64 | slope -0.79 rock 0.08 funds 0.47 changes 0 sectors [0.99] | 39 m, 3 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+39  Shaft work      x  -826.48 z +1208.53 | slope -0.85 rock 0.24 funds 0.87 changes 0 sectors [0.48] | 46 m, 4 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 34 spaces
+40  Shelter         x -1773.16 z -2348.51 | slope +0.04 rock 0.40 funds 0.54 changes 4 sectors [0.06] | 136 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 37 spaces
+41  Shelter         x  +234.96 z -1529.41 | slope +0.48 rock 0.35 funds 0.53 changes 0 sectors [-0.23] | 172 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 21 spaces
+42  Relay           x -2442.46 z  -999.39 | slope -0.33 rock 0.59 funds 0.32 changes 4 sectors [0.91] | 153 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 28 spaces
+43  Relay           x +1351.28 z -1950.54 | slope -0.36 rock 0.46 funds 0.86 changes 3 sectors [0.49] | 72 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 24 spaces
+44  Shelter         x +1781.29 z -1946.37 | slope -0.30 rock 0.21 funds 0.72 changes 0 sectors [-0.37] | 159 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 24 spaces
+45  Fort            x   +24.26 z -1557.96 | slope -0.18 rock 0.87 funds 0.23 changes 3 sectors [-0.78, -0.72, -0.39, -0.31, 0.86] | 708 m, 1 levels, 5 posts, 3 vaults, 1 rings, 1 rail chords, 0 raw headings, 104 spaces
+46  Shaft work      x +2449.99 z -1157.80 | slope -0.94 rock 0.55 funds 0.66 changes 4 sectors [-0.58] | 44 m, 4 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 34 spaces
+47  Fort            x +2079.78 z -1110.91 | slope -0.17 rock 0.14 funds 0.46 changes 1 sectors [-0.44, -0.44, -0.38, -0.13, 0.20, 0.29, 0.67] | 627 m, 1 levels, 7 posts, 4 vaults, 1 rings, 1 rail chords, 0 raw headings, 111 spaces
+48  Shaft work      x  +731.02 z +2512.07 | slope -0.75 rock 0.25 funds 0.63 changes 4 sectors [0.90] | 43 m, 4 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 34 spaces
+49  Water gallery   x -1481.10 z +1487.71 | slope +0.37 rock 0.28 funds 0.60 changes 0 sectors [-0.38] | 126 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 21 spaces
+50  Shaft work      x   +29.92 z -2274.09 | slope -0.68 rock 0.17 funds 0.28 changes 4 sectors [-0.28] | 42 m, 3 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+51  Relay           x +1896.35 z -1492.15 | slope -0.42 rock 0.15 funds 0.64 changes 0 sectors [-0.40] | 149 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 24 spaces
+52  Powder store    x -1140.69 z  +554.41 | slope +0.20 rock 0.54 funds 0.33 changes 0 sectors [0.61] | 81 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 19 spaces
+53  Fort            x -1700.79 z -1022.14 | slope -0.25 rock 0.36 funds 0.51 changes 2 sectors [-0.75, -0.14, 0.07, 0.57, 0.89] | 462 m, 1 levels, 5 posts, 4 vaults, 1 rings, 1 rail chords, 0 raw headings, 97 spaces
+54  Water gallery   x -2340.15 z  -215.64 | slope -0.44 rock 0.99 funds 0.99 changes 3 sectors [0.82] | 160 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 31 spaces
+55  Shelter         x  +205.65 z +1195.41 | slope -0.13 rock 0.19 funds 0.60 changes 2 sectors [0.28] | 149 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 26 spaces
+56  Powder store    x -2280.94 z  +358.02 | slope -0.17 rock 0.44 funds 0.76 changes 4 sectors [-0.85] | 121 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 33 spaces
+57  Powder store    x +1943.41 z +2499.58 | slope -0.26 rock 0.57 funds 0.52 changes 0 sectors [-0.32] | 78 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 20 spaces
+58  Relay           x -2458.34 z  -165.08 | slope -0.34 rock 0.65 funds 0.48 changes 0 sectors [0.33] | 71 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 21 spaces
+59  Shaft work      x +2077.08 z    +5.93 | slope -0.62 rock 0.72 funds 0.63 changes 2 sectors [-0.21] | 45 m, 4 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 34 spaces
+60  Powder store    x +2274.65 z +2332.73 | slope -0.29 rock 0.94 funds 0.65 changes 0 sectors [0.45] | 120 m, 1 levels, 1 posts, 0 vaults, 0 rings, 0 rail chords, 0 raw headings, 19 spaces
+First junction or side work, 200 random departures, 1.4 m/s. Seconds min 38 p50 119 p90 169 max 214. Minutes <1 / 1-2 / 2-3 / 3-5 / 5-10 / 10+  [19, 82, 86, 13, 0, 0]
+Destination beyond minor service rooms, 200 random departures, 1.4 m/s. Seconds min 38 p50 145 p90 357 max 702. Minutes <1 / 1-2 / 2-3 / 3-5 / 5-10 / 10+  [17, 56, 64, 36, 23, 4]

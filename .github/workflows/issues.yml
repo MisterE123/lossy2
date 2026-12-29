@@ -1,0 +1,18 @@
+# Opens an issue for every heading in .github/issues.md that has none yet
+name: Issues from the list
+on:
+  push:
+    branches: [main, ci]
+    paths: ['.github/issues.md', '.github/workflows/issues.yml']
+  workflow_dispatch:
+concurrency: issues
+permissions:
+  contents: read
+  issues: write
+jobs:
+  open:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: python3 tools/issues.py

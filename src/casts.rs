@@ -22,10 +22,43 @@ pub fn level_for(far: f32, cell: f32, k: f32) -> u32 { ((far * k / cell).max(1.0
 type Make = dyn Fn(u32) -> Option<(Cast, u32)> + Send + Sync;
 #[derive(Clone)] pub struct Recipe { pub key: u32, pub make: Arc<Make> }
 impl Recipe {
+    fn form_key(name: &str, why: &forms::base::Why, seed: u32) -> Vec<u32> {
+        let mut v: Vec<u32> = name.bytes().map(u32::from).collect();
+        v.extend(why.0.iter().map(|x| x.to_bits()));
+        v.push(seed);
+        v
+    }
+    pub fn curtain(name: &str, why: forms::base::Why, seed: u32, thread: u32, roof: Vec<Vec3>, depth: f32) -> Recipe {
+        let mut key = vec![hash(&Self::form_key(name, &why, seed))];
+        key.extend([thread, depth.to_bits()]);
+        for p in &roof { key.extend(p.to_array().map(f32::to_bits)); }
+        let name = name.to_owned();
+        Recipe { key: hash(&key), make: Arc::new(move |l| {
+            coarser(l, || forms::sheet::on_roof(&name, &why, seed, thread, &roof, depth))
+        }) }
+    }
+
+    pub fn limit_drop(&mut self, limit: f32) {
+        self.key = hash(&[self.key, limit.to_bits(), 0x2a1]);
+        let make = self.make.clone();
+        self.make = Arc::new(move |l| {
+            let (mut c, level) = make(l)?;
+            if -c.lo.y > limit {
+                let k = limit / -c.lo.y;
+                c.lo *= k;
+                c.cell *= k;
+                c.glow *= k;
+                for v in &mut c.d { *v *= k; }
+                for (p, _) in &mut c.drops { *p *= k; }
+            }
+            Some((c, level))
+        });
+    }
+
     /// `make` gets the factor by which its cells are to be larger than its finest: 1, 2, 4 or 8
     pub fn new(key: u32, make: impl Fn(f32) -> Option<Cast> + Send + Sync + 'static) -> Recipe { Recipe { key, make: Arc::new(move |l| make((1 << l) as f32).map(|c| (c, l))) } }
     /// a form of the library `forms` by its name, from its causes
-    pub fn form(name: &str, why: &forms::base::Why, seed: u32) -> Recipe { let mut v: Vec<u32> = name.bytes().map(|b| b as u32).collect(); v.extend(why.0.iter().map(|x| x.to_bits())); v.push(seed); let (n, w) = (name.to_string(), *why); Recipe { key: hash(&v), make: Arc::new(move |l| { let f = forms::families().into_iter().find(|f| f.1.contains(&n.as_str()))?; coarser(l, || (f.2)(&n, &w, seed)) }) } }
+    pub fn form(name: &str, why: &forms::base::Why, seed: u32) -> Recipe { let v = Self::form_key(name, why, seed); let (n, w) = (name.to_string(), *why); Recipe { key: hash(&v), make: Arc::new(move |l| { let f = forms::families().into_iter().find(|f| f.1.contains(&n.as_str()))?; coarser(l, || (f.2)(&n, &w, seed)) }) } }
 }
 /// the library is asked for larger cells; a form that does not heed it gives the finest, and the rest is made from that
 fn coarser(l: u32, f: impl FnOnce() -> Option<Cast>) -> Option<(Cast, u32)> { let (c, heard) = forms::base::with_coarse((1 << l) as f32, f); c.map(|c| (c, if heard { l } else { 0 })) }

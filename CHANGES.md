@@ -1,0 +1,110 @@
+# What is new
+
+## BJ
+
+One engine for all levels.
+
+- **Every level loads what you see first**, not only the caves.
+
+Known: leaving out what lies behind closed walls still works only where the level is cut out of rock; levels that begin as open air follow.
+
+## BI
+
+What you can see loads first.
+
+- **Caves get sharp much sooner.** The game makes what you see first, then what one step or one turn would show, and what lies behind closed rock last. On the test walks the picture after a bend was sharp in about 2.4 seconds instead of 6 to 7, and after a jump in about 4 instead of 7 to 9.
+
+Known: very fast turns are not tried yet, and a jump to a place that has never been visited takes longer, because its map has to be planned first.
+
+## BH
+
+The Night Aquarium, and air over the sea.
+
+- **The Night Aquarium**, a first whole draft in place of the old aquarium. An endless car park at night, and buildings one can walk into: foyers, galleries, theatres, bridges, tanks from the front, from above and from behind, and the plant rooms that keep them running. No animals yet.
+- **Tanks** have real panes with a thickness, and water that circulates and throws light on the sand.
+- **Air over the sea.** Fog adds up along the way one looks, so headlands fade into it one after the other. No more white strips in sea caves.
+
+Known: in the Aquarium every building is the same kind of strip, some kelp looks like paper, some service rooms are bare, and the doors to other levels are shut. A torch over dark sea water leaves a grey smear. The open sea costs some milliseconds more. Surf is still painted.
+
+## BG
+
+Bigger seas, and falls that move their pools.
+
+- **Much bigger swell.** A few centimetres on a calm day, about 1.3 m on an ordinary one, more than 3 m in a storm.
+- **No more painted light on the sea floor.** The bright net on the sand is daylight bent by the very waves above it, and it changes with the depth.
+- **Falling water reaches its pool.** At some falls more than half of it ended on a ledge that nobody saw. Now all of it lands, and its push makes waves that run out through the pool and come back from the walls.
+- Steep brooks have broken white water with stones showing through, calm ones have running ripples again. Blocky water on slopes is less, not gone.
+
+Known: surf, spray and foam at the rocks are still painted by formula, and that is next but one. Fog over the sea still makes curtains and white strips in sea caves (in work). The sea costs about 2 ms more of each picture. A straight edge can remain in water on slopes, and white water of several jets runs together.
+
+## BF
+
+Rock that fell, one level for the sea, and curtains.
+
+- **Fallen rock has fallen.** A roof breaks along its own beds and cracks, and the pieces come down, turn over and lie on each other. Thin beds give plates, massive limestone gives big blocks, lava gives cinders. The heap has the volume of the gap above it.
+- **One sea level for the whole world.** Near a coast the ground water comes down to it, so no cave lies dry below the sea beside it, and no limestone spring comes out of a sea cliff. Places near the sea have moved.
+- **Curtains.** Thin sheets of calcite hang where water runs down a slanted roof, with bands of iron and light coming through.
+- **Living ground under openings.** Washed earth, crumbs, roots, moss and ferns are bodies grown by rule, not a painted floor. This is a first round, and it is not photoreal yet.
+- **The water simulation runs in every level**, not in the caves and the sewers alone.
+- No more square holes in pools, and no pieces of rock left hanging over the sea.
+- Falls and springs are brighter in the light of the torch. In The Complex some squeezes are hacked through the rock by hand.
+
+Known: foam at the sea is still painted on rock and water by formula. Falling water hardly moves the pool below it. Shallow water can show square patches. In sea caves white strips can lie along the walls. The Complex is an early draft and will be built again, with a desert above it. Versions now come out quickly and with few checks: please report what is broken.
+
+## BE
+
+Falling water, The Complex, and a Museum.
+
+- **Falling water is water now.** Every fall, wall spring and steep stream is made of moving water that has a mass: it runs over the rock, tears off at edges, breaks into drops and carries air into the pool below, and what comes down is what flows on. Steep streams are white because air is in them, not because foam is painted on. Drawing it costs less than half a millisecond.
+- **The Complex.** An endless map of works below ground: galleries, stairs and shafts, kitchens, bunk rooms, workshops, a hoist, brick drifts and squeezes in the rock, all worked out from what each place was for. It stands where the old bunker stood. What makes a sound there is there.
+- **The Museum.** Six halls in the list of places where everything the game can grow or build stands on a plinth with a label, five of each kind.
+- **Marble.** The rock has fine folded bands with crystal faces, and what water leaves on it is white and thin: no brown coat any more.
+- No more black holes in flat floors seen from afar, and none in loose heaps of rock: two ways in which the surface of something was lost.
+
+Known: a fall right in the light of the torch is a little faint against pale rock, and thin springs are hard to see. In The Complex many rooms of one kind look too much alike, floors and steel are too clean, and the kitchen and the engine room draw slowly. The lava floor is too pale. The first start takes some minutes, and so does the first visit to each other place.
+
+## BD
+
+Names, daylight, clear ice, and a better coast.
+
+- **Named places.** F6 names the spot where you stand, F7 lists them all, from every world. Only creative mode can go to one. They lie in "Lossy 2 places.txt" beside the game.
+- **Fallen rock.** Blocks and rubble are of the rock of their own cave now.
+- **The finder knows the sea.** Sea caves stand among the kinds of cave, and "The sea" has open water, beaches and stacks.
+- The game opens with its name, then a dark screen, "Falling", and then the caves. Three seconds after one has really arrived somewhere, that place says its name.
+- Openings to the air: limestone in beds with streaks where water runs down, washed earth below them, and ferns that grow by rule from their own number.
+- No more black holes in walls of ice.
+- Glaciers have windows of clear ice. One looks into it, with bubbles, cracks and stones held at their true depth.
+- The coast: cliffs in beds with undercut feet, waves made of many small ones, foam that lies along the rock, wet marks that follow the swell. It takes about a third of the time to light that it took in BC.
+- No white or black threads where rock stands against the sea: what is rock and what is water is now told by the exact surface.
+
+Known: the far sea is too smooth, its reflections have hard edges, slivers can stand beside a sea stack, and spray is only a look of the rock. Some mouths of sea caves are nearly rectangular. White water on steep streams looks like foam laid on, and some waterfalls look broken: all falling water is being built anew. The first start takes some minutes.
+
+## BC
+
+The open sea, and a menu.
+
+- An open sea, shut in all round by cliffs and sea caves: the caves run out to it, one can swim in it, and there is no way past. This is a first version; its waves, its rock and its life come later.
+- A main menu: a new world, a world from a seed of your own, going on where you were, and settings for the picture.
+- Springs, falls and streams carry the water their stream really has: what comes out is what flows on. A spring can come out of a wall, a crack or the roof, and a steep stream runs over the rock as a thin film.
+- Glaciers are ice throughout: no patches of rock on their walls, streams sink into holes melted in the ice, and stones and mud lie only near the bed. Elsewhere too, every wall and every cut shows the rock of its place.
+- Rings from a splash spread as fast as they do in water of that depth.
+- The boards of show caves keep their number, and with it their grain, splits, nails and rot. A walkway joins another only where one can walk across.
+- The download brings the looks of the rock with it.
+- Only the first start of a version is slow: every version keeps its own finished shaders. Before, a full store was thrown away and all was made again.
+- Before the menu: real caving is dangerous alone, and safe and fun with a grotto.
+
+Known: white water on steep streams looks like foam laid on. Black patches can show in walls of ice. Edges between two kinds of rock can run in small square steps. When one arrives at the sea, parts of the rock can still be missing for some seconds. The first start takes some minutes.
+
+## BB
+
+Moving water.
+
+- No hole in the water beside somebody who wades: one way to find the surface, for every pixel and every piece of water.
+- Spring pools no longer turn like a whirl with a star in the middle, and no deep notches where water runs over a lip. The push of the water now travels with the water that carries it.
+- Fog at the edge of water is found from the same surface.
+
+Known: holes and shards can show on steep, fast running water; rings from a splash spread too fast.
+
+## BA
+
+Drowning, breath and checkpoints; survival and creative mode; floods; sediment that hangs in the water, drifts and settles; streams that keep their direction; one water where two waters meet; planning up to a half quicker.
