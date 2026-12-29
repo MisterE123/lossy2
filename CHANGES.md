@@ -1,5 +1,13 @@
 # What is new
 
+## BJ
+
+One engine for all levels.
+
+- **Every level loads what you see first**, not only the caves.
+
+Known: leaving out what lies behind closed walls still works only where the level is cut out of rock; levels that begin as open air follow.
+
 ## BI
 
 What you can see loads first.
