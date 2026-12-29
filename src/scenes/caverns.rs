@@ -223,9 +223,6 @@ fn ordered_work(seed: u32, fs: &[Arc<Feat>], courses: &[(i32, i32, bool)], water
                             _ => { before.push(self.add(Lay(j))); self.wet(j, &mut before); }
                         }
                     } }
-                    if matches!(job, Dress(_)) {
-                        for (x,z) in fall_courses(seed,&f) { before.push(self.add(Course(x,z,false))); }
-                    }
                     f.body.prims.len() * if matches!(job, Dress(_)) { 3 } else { 1 }
                 }
                 Raw(x, z, high) => {

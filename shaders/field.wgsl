@@ -46,48 +46,6 @@ fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.y
 // how high the surface of a running water stands over its level here
 fn wetUp(w: Water, q: vec2f) -> f32 { let p = (q - w.lo.xz) / 0.25 - 0.5; let c = vec2i(floor(p)); let f = p - floor(p); return mix(mix(wetRaw(w, c), wetRaw(w, c + vec2i(1, 0)), f.x), mix(wetRaw(w, c + vec2i(0, 1)), wetRaw(w, c + vec2i(1, 1)), f.x), f.y); }
 // by how much the surface of a running water falls in all (m), and how steep it is at the most (`slopes` in plan.rs)
-// A sloping film carries a normal thickness, never a terrace of
-// constant altitude. Bed is only the search hint for the solid on this
-// storey. The last projection is made at the rock actually found.
-struct RunFilm { bed: f32, thickness: f32, wet: f32, drift: vec2f, air: vec2f, mapped: vec2f, support: f32 }
-fn runFilm(w: Water, point: vec2f, y: f32) -> RunFilm {
-  var film: RunFilm;
-  if (!celled(w) || (w.mask.w&65535u)==0u) {return film;}
-  let p=(point-w.lo.xz)*4.0-0.5;
-  let c=vec2i(floor(p));
-  for (var i=0;i<4;i++) {
-    let at=c+vec2i(i&1,i>>1);
-    if (any(at<vec2i(0)) || any(at>=vec2i(w.mask.yz))) {continue;}
-    let k=w.mask.x-1u+u32(at.x)+u32(at.y)*w.mask.y;
-    let cell=idx[k];
-    if (waitingForFlood(w,cell)) {continue;}
-    let f=1.0-abs(vec2f(at)-p);
-    let bits=idx[k+2u*w.mask.y*w.mask.z];
-    film.mapped+=f.x*f.y*gasDepth(bits);
-    if (!wetFilm(w,cell)) {
-      if (wetTop(cell)) {
-        let gap=abs(y-w.level-wetRaw(w,at));
-        film.support+=f.x*f.y*(1.0-smoothstep(0.12,0.50,gap));
-      }
-      continue;
-    }
-    if (((bits>>18u)&127u)==0u) {continue;}
-    let col=filmColumn(w,cell,bits);
-    let weight=f.x*f.y*(1.0-smoothstep(0.24,0.68,abs(col.x-y)));
-    let go=idx[k+w.mask.y*w.mask.z];
-    film.drift+=weight*0.004*vec2f(f32(bitcast<i32>(go<<20u)>>20u),f32(bitcast<i32>(go<<8u)>>20u));
-    film.bed+=weight*col.x;
-    film.thickness+=weight*max(0.0,col.y-col.x);
-    film.air+=weight*gasDepth(bits);
-    film.wet+=weight;
-  }
-  film.bed/=max(film.wet,0.00001);
-  film.drift/=max(film.wet,0.00001);
-  return film;
-}
-fn runSurface(bed: f32, thickness: f32, up: f32) -> f32 {
-  return bed + thickness/clamp(up,0.35,1.0);
-}
 fn wetFall(w: Water) -> f32 { return f32(w.mask.w & 0xfffu) * 0.01; }
 fn wetSteep(w: Water) -> f32 { let k = f32((w.mask.w >> 12u) & 15u) / 15.0; return 8.0 * k * k; }
 const CS = 2.0;
