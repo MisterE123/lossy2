@@ -545,7 +545,8 @@ fn screenAlong(o: vec3f, d: vec3f, start: f32, ratio: f32, count: i32, refine: i
   var prev = 0.0;
   for (var i = 0; i < count; i++) {
     let m = mirrored(o + d * t);
-    if (m.x < -1.0) { break; }
+    // Negative depth is a distance to the scene, including values below -1.
+    if (m.x == -2.0 && all(m.yz == vec2f(0.0))) { break; }
     if (m.x > 0.0 && m.x < 0.12 + (t - prev) * 1.2) {
       var a = prev;
       var b = t;
@@ -904,6 +905,16 @@ fn watery(d: vec3f, ta: f32, tb: f32, o: Soup, sky: vec3f, sun: vec3f, lean: f32
 // what water does to the look of the rock that lies in it: seg: how much water is before it, y: how high the water stands there
 fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_caus(u.p, u.n, vw.misc.w); if (i < 0) { return ca; } let w = waters[i]; if (w.flow>1.) {return 1.;} let T0 = vw.misc.w; /* rock under water is darker than dry: water fills its pores. Ice is not */ ca *= select(1.0, mix(1.0, mix(0.42, 0.90, smoothstep(0.0, 0.06, u.alb.b - u.alb.r)), smoothstep(0.0, 0.025, seg)), w.mask.x > 0u);
   // the waves of running water gather the lamp's light into a net on its bed, if the lamp is over them
+  //ACRYLIC if (waves && wu.org.w!=0 && wu.torch.w<0.0) {
+  //ACRYLIC   let dd=max(y-u.p.y,0.0);
+  //ACRYLIC   let a=max(wu.torch.y-y,0.05);
+  //ACRYLIC   let q=mix(u.p.xz,wu.torch.xz,dd*0.75/(a+dd*0.75));
+  //ACRYLIC   let bed=waveAt(q);
+  //ACRYLIC   if (bed.ok && abs(y-bed.rest)<0.2 && wetIn(wetCell(w,q))) {
+  //ACRYLIC     ca*=mix(1.0,netOf(q,dd,4,3,vec4f(0.12,0.45,1.5,9.0)),0.72*smoothstep(9.0,3.0,distance(q,wu.torch.xz)));
+  //ACRYLIC   }
+  //ACRYLIC   return ca;
+  //ACRYLIC }
   if (waves && vw.torch.w > 0.0) { let dd = max(y - u.p.y, 0.0); let a = max(vw.tpos.y - y, 0.05); let q = mix(u.p.xz, vw.tpos.xz, dd * 0.75 / (a + dd * 0.75)); ca *= mix(1.0, netOf(q, dd, 4, 3, vec4f(0.12, 0.45, 1.5, 9.0)), smoothstep(14.0, 7.0, u.r) * smoothstep(4.0, 1.5, dd) * (1.0 - vw.dip.w)); }
   return ca; }
 // The layer records optics and range, never a baked colour. The same
@@ -1046,7 +1057,10 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     if (back.ok && back.r>strand.w) { s=back; c1=cu; d1=ru; }
   }
   s = found(s, d1, c1, false); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt + select(-0.02,0.002,wetFall(waters[max(wi,0)])>0.0)) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (none) { L = scene_sky(d); }
-  for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } let t = dot(g.c.xyz - vw.eye.xyz, n) / k; if (t > 0.03 && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
+  //ACRYLIC if (none && wi<0) { L=horizon(d); }
+  for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } var t = dot(g.c.xyz - vw.eye.xyz, n) / k;
+    //ACRYLIC t = faceDistance(g,d,k,n);
+    if (t > select(0.03,0.003,g.tint.w==2.0) && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
   // Each sight line has a part in the air and a part in water, in the one order or the other: the surface parts them. The light of both is gathered here, by the same two ways for an eye over and under water
   let end = select(60.0, s.r, s.ok); var sky_ = scene_sky(vec3f(0.0, 1.0, 0.0));
   //CAST if (seaHere()) { day_ = seaUp(vw.eye.xyz + d * select(wt, 0.0, sunk_ || wi < 0)); sky_ += day_; }
@@ -1127,13 +1141,23 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
       //CAST if (sunk_ && seaHere()) { let a = seaAir(p, d, select(max(s.r - wt, 0.0), 110.0, !s.ok)); L = L * a.w + a.rgb; }
       for (var k = 0u; k < min(u32(vw.misc.y), 2u); k++) { if (lights[k].kind == 3u && w.flow > 1.0) { L += w.tint * lights[k].color * (0.012 + 0.05 * pow(max(dot(d, -lights[k].dir), 0.0), 3.0)) * crest * crest * (1.0 - abs(d.y)); } }
       wash = sky_ * PI * 0.8;
-    } else { let g = panes[pi]; n = normalize(cross(g.x.xyz, g.y.xyz)); if (dot(n, d) > 0.0) { n = -n; } optical = splitRay(crossing(vw.eye.xyz, d, wt, n, u32(pi), 1.0, 1.50), d); rough = 0.07; let seg = max(select(far, 60.0, none) - wt, 0.0); L = L * g.tint.rgb * transmission((1.15 - g.tint.rgb) * g.c.w, seg) + g.tint.rgb * g.y.w * select(1.0, mix(0.35, 1.6, smoothstep(-1.0, 1.0, dot(vw.eye.xyz + d * min(far, wt + 6.0) - g.c.xyz, g.y.xyz) / dot(g.y.xyz, g.y.xyz))), g.tint.w > 0.5) * (1.0 - exp(-g.c.w * seg)); let q = p * 3.0; cover = g.x.w * sat(0.35 + 0.9 * gn(q) + 0.5 * gn(q * 5.3 + 3.0) + 0.35 * gn(q * vec3f(60.0, 9.0, 60.0))) * 0.35; wash = s.irr * 0.3; }
+    } else { let g = panes[pi]; n = normalize(cross(g.x.xyz, g.y.xyz)); if (dot(n, d) > 0.0) { n = -n; }
+      //ACRYLIC if (g.tint.w==2.0) {
+      //ACRYLIC   let paneRay=throughWindow(g,p,d,n,j,s,L);
+      //ACRYLIC   optical=SplitRay(d,reflect(d,n),paneRay.f);
+      //ACRYLIC   rough=0.055; L=paneRay.l; cover=paneRay.film; wash=s.irr*0.28;
+      //ACRYLIC } else {
+      optical = splitRay(crossing(vw.eye.xyz, d, wt, n, u32(pi), 1.0, 1.50), d); rough = 0.07; let seg = max(select(far, 60.0, none) - wt, 0.0); L = L * g.tint.rgb * transmission((1.15 - g.tint.rgb) * g.c.w, seg) + g.tint.rgb * g.y.w * select(1.0, mix(0.35, 1.6, smoothstep(-1.0, 1.0, dot(vw.eye.xyz + d * min(far, wt + 6.0) - g.c.xyz, g.y.xyz) / dot(g.y.xyz, g.y.xyz))), g.tint.w > 0.5) * (1.0 - exp(-g.c.w * seg)); let q = p * 3.0; cover = g.x.w * sat(0.35 + 0.9 * gn(q) + 0.5 * gn(q * 5.3 + 3.0) + 0.35 * gn(q * vec3f(60.0, 9.0, 60.0))) * 0.35; wash = s.irr * 0.3;
+      //ACRYLIC }
+    }
     // above: what the surface mirrors, found in the picture itself, else the sky
     var F = optical.fresnel;
     if (sig > 0.0 && !sunk_) {
       F = 0.02 + 0.98 * pow(sat(1.0 + dot(d,n)), 5.0 * exp(-2.69 * sig)) / (1.0 + 22.7 * pow(sig, 1.5));
     }
-    var R = optical.mirror; if (wi >= 0 && d.y < 0.0) { R = normalize(vec3f(R.x, abs(R.y) + sig * 0.5, R.z)); } var hit = scene_sky(R); var mt = 90.0; var t = 0.05 + j.x * 0.05; var seen = false; let faint = pi >= 0 && F < 0.06; if (pi >= 0) { hit *= smoothstep(0.06, 0.12, F); seen = faint; }
+    var R = optical.mirror; if (wi >= 0 && d.y < 0.0) { R = normalize(vec3f(R.x, abs(R.y) + sig * 0.5, R.z)); } var hit = scene_sky(R); var mt = 90.0; var t = 0.05 + j.x * 0.05; var seen = false; var faint = pi >= 0 && F < 0.06;
+    //ACRYLIC faint = false;
+    if (pi >= 0) { hit *= smoothstep(0.06, 0.12, F); seen = faint; }
     var coast = false;
     //CAST coast = wi >= 0 && seaHere() && waters[max(wi, 0)].flow > 1.0;
     if (coast) {
@@ -1159,6 +1183,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
         }
       }
     }
+    //ACRYLIC if (!seen && pi>=0) {hit=beyondImage(p,R).rgb; seen=true;}
     if (!seen && wt < 70.0 && F > 0.03 && any(hit + scene_haze(R) + day_ > vec3f(0.0))) { var q = 0.15; var known = false;
       /* a mouth of a sea cave is seen in its water from forty metres off: farther than these steps go. From below the surface mirrors the bed, over half of the picture: with these steps, each of which asks for all that lies about, that took 26 ms. There the way ends where the water has taken all the light, and it dims what lies nearer */
       //CAST if (seaHere()) { var far = max(46.0 - wt, 6.0); if (sunk_) { far = clamp(4.0 / max(min(broth.dim.x, min(broth.dim.y, broth.dim.z)), 0.01), 2.0, 46.0); } let a = airWalk(p + R * 0.3, p + R * far); if (a >= 0.0 || sunk_) { known = true; q = far; if (a == 0.0) { q = metT_ + 0.3; mt = q; hit = (scene_haze(R) + day_) * vec3f(0.16, 0.18, 0.14) * (0.6 + 0.4 * R.y); if (sunk_) { hit *= exp(-broth.dim * mt); } } } }

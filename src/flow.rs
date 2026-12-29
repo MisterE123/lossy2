@@ -118,7 +118,19 @@ impl Flow {
             impacts[i] = p.extend(gas * (1.0 - d / 900.0).clamp(0.0, 1.0)).to_array();
             count = (count + 1).min(12);
         }
-        let u = Wu { impacts, org: [org.x, org.y, self.turn / 4, 1], at: [self.look, STEP, time, (more > 0) as u32 as f32], body: [feet.x, feet.y, feet.z, 0.24], bvel: [self.legs.vel.x, self.legs.vel.y, self.legs.vel.z, self.legs.wet as u32 as f32], torch: [lamp.0.x, lamp.0.y, lamp.0.z, lamp.1], net: [corner.x, corner.y, step, (lamp.1 > 0.0 && mirror.is_some()) as u32 as f32], splash: { let s = self.splash; let old = time - s.when; [s.at.x, s.at.z, old, if s.force > 0.0 && (0.0..2.0).contains(&old) { s.force } else { 0.0 }] }, mir: mirror.unwrap_or_default().to_cols_array(), rain: [(time<self.active_until) as u32 as f32, (self.done.wrapping_add(2)%65536) as f32, 0.0, count as f32], drops: [[0.0;4];16], entry: [0.0;16], eye: [eye.x, eye.y, eye.z, self.falling() as u32 as f32] }; g.queue.write_buffer(&self.ub, 0, bytemuck::bytes_of(&u));
+        // Use the same light net for the exhibit downlight. The chosen
+        // lamp must actually stand above a wet column. No ghost net when
+        // leaving its pool or moving out of reach.
+        let overhead = plan.lights.iter()
+            .filter(|l| l.seed == crate::plan::Light::CANOPY && l.pos.distance_squared(eye) < 196.0)
+            .filter(|l| plan.waters.iter().any(|w| !w.gone() && w.level < l.pos.y &&
+                w.over(&plan.marks, l.pos.x, l.pos.z).is_some_and(|(_, _, open)| open)))
+            .min_by(|a,b| a.pos.distance_squared(eye).total_cmp(&b.pos.distance_squared(eye)));
+        let corner = overhead.map_or(corner, |l|
+            (vec2(l.pos.x, l.pos.z) / step).floor() * step - CN as f32 * step * 0.5);
+        let source = overhead.map_or([lamp.0.x,lamp.0.y,lamp.0.z,lamp.1],
+            |l| [l.pos.x,l.pos.y,l.pos.z,-1.0]);
+        let u = Wu { impacts, org: [org.x, org.y, self.turn / 4, 1], at: [self.look, STEP, time, (more > 0) as u32 as f32], body: [feet.x, feet.y, feet.z, 0.24], bvel: [self.legs.vel.x, self.legs.vel.y, self.legs.vel.z, self.legs.wet as u32 as f32], torch: source, net: [corner.x, corner.y, step, (overhead.is_none() && lamp.1 > 0.0 && mirror.is_some()) as u32 as f32], splash: { let s = self.splash; let old = time - s.when; [s.at.x, s.at.z, old, if s.force > 0.0 && (0.0..2.0).contains(&old) { s.force } else { 0.0 }] }, mir: mirror.unwrap_or_default().to_cols_array(), rain: [(time<self.active_until) as u32 as f32, (self.done.wrapping_add(2)%65536) as f32, 0.0, count as f32], drops: [[0.0;4];16], entry: [0.0;16], eye: [eye.x, eye.y, eye.z, self.falling() as u32 as f32] }; g.queue.write_buffer(&self.ub, 0, bytemuck::bytes_of(&u));
         let e: Vec<_> = [&self.ub, &self.a, &self.b, &self.bed, &self.net, &self.told].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: if i == 0 { wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: b, offset: 0, size: std::num::NonZeroU64::new(std::mem::size_of::<Wu>() as u64) }) } else { b.as_entire_binding() } }).collect(); let bg = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.l, entries: &e }); let n = N as u32 / 8;
         self.flights=0; let mut left = steps + more; let mut first = true; while left > 0 || first { let now = left.min(GO); let start=self.done; let fresh=self.strands.as_ref().is_some_and(|s| s.fresh()); self.slots(g, &u, now, rest + (left - now) as f32 * STEP, dt); let mut e = g.dev.create_command_encoder(&Default::default()); if first && away { e.clear_buffer(&self.bed, 0, None); } { let mut c = e.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: clock.map(|q| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(12), end_of_pass_write_index: (!self.falling()).then_some(13) }) }); c.set_bind_group(0, field, &[]); c.set_bind_group(1, &bg, &[0]); /* the ground is felt for in one picture out of four: there each cell goes down step by step, and a picture has to wait for the longest of these walks however few they are (3 ms) */ if first { if more > 0 || fresh || self.turn % 4 == 0 { c.set_pipeline(&self.p[0]); c.dispatch_workgroups(n, n, 1); } first = false; } if fresh && now<2 && (now==0 || (start&1)==0) {
                 self.strands.as_mut().unwrap().step(&mut c,false);
@@ -137,7 +149,7 @@ impl Flow {
                     c=e.begin_compute_pass(&Default::default());
                     c.set_bind_group(0,field,&[]);
                 }
-                c.set_bind_group(1, &bg, &[(k + 1) * SLOT as u32]); for i in [1, 2] { c.set_pipeline(&self.p[i]); c.dispatch_workgroups(n, n, 1); } } left -= now; if left == 0 { c.set_bind_group(1, &bg, &[0]); c.set_pipeline(&self.p[3]); c.dispatch_workgroups(1, 1, 1); if lamp.1 > 0.0 || sea.is_some() { for i in [4, 5] { c.set_pipeline(&self.p[i]); c.dispatch_workgroups(CN / 8, CN / 8, 1); } } } }
+                c.set_bind_group(1, &bg, &[(k + 1) * SLOT as u32]); for i in [1, 2] { c.set_pipeline(&self.p[i]); c.dispatch_workgroups(n, n, 1); } } left -= now; if left == 0 { c.set_bind_group(1, &bg, &[0]); c.set_pipeline(&self.p[3]); c.dispatch_workgroups(1, 1, 1); if lamp.1 > 0.0 || sea.is_some() || overhead.is_some() { for i in [4, 5] { c.set_pipeline(&self.p[i]); c.dispatch_workgroups(CN / 8, CN / 8, 1); } } } }
             if let Some(q)=clock.filter(|_|self.falling()) {
                 drop(e.begin_compute_pass(&wgpu::ComputePassDescriptor{label:None,timestamp_writes:Some(wgpu::ComputePassTimestampWrites{query_set:q,beginning_of_pass_write_index:None,end_of_pass_write_index:Some(13)})}));
             }
