@@ -26,7 +26,7 @@ This is a game, and nothing in it teaches caving. Real caving can be very danger
 
 At present all work goes into **Grottos**: endless limestone caves with rivers, lakes and springs that flow and flood, mazes, shafts, lava tubes, gypsum and marble caves, ice, forgotten show caves. Everything stands where a cause put it: water, cracks, time.
 
-The other places in the list (The Underworks, The Rooms, The Pools, The Brack, Mines of the Sea, The Expanse, Childhood: The Garden, 100 Acres, Home, School, Play, The Books, The House) are early sketches and will be made anew.
+The other places in the list (The Underworks, The Rooms, The Brack, Mines of the Sea, The Expanse, Childhood: The Garden, 100 Acres, Home, School, Play, The Books, The House) are early sketches and will be made anew.
 
 This is work in progress. Expect rough edges. What is known to be wrong stands in the [issues](https://github.com/MisterE123/lossy2/issues), what is new in [CHANGES.md](CHANGES.md).
 
@@ -38,22 +38,21 @@ This is work in progress. Expect rough edges. What is known to be wrong stands i
 
 ### Levels that lead into each other
 
-Each level is endless and made by rule. Between them there are ways that go to the same two spots every time, and you can always come back. There are no loading screens: a way is something you *do*, and the next level loads meanwhile. You row out into the fog, climb down a well, ride a freight lift, follow a fence through a dark mist until its posts turn into lampposts, or lose your footing in a tiled hall that tips a little more with every step. Things from the other side lie around near each way, if you look.
+Each level is endless and made by rule. Between them there are ways that go to the same two spots every time, and you can always come back. There are no loading screens: a way is something you *do*, and the next level loads meanwhile. You row out into the fog, climb down a well, ride a freight lift, or follow a fence through a dark mist until its posts turn into lampposts. Things from the other side lie around near each way, if you look.
 
 | Level | Leads to |
 |---|---|
 | **Grottos** | The Brack, The Complex, Aquarius, Mines of the Sea, The Underworks, 100 Acres, Childhood: The Garden, The House, The Books, The Rooms |
 | **The Brack** | Grottos, Aquarius, Mines of the Sea, The Underworks |
-| **The Complex** | Grottos, Mines of the Sea, The Pools, The Expanse, 100 Acres, School, The Books |
-| **Aquarius** | Grottos, The Brack, Mines of the Sea, The Pools, Play, School |
+| **The Complex** | Grottos, Mines of the Sea, The Expanse, 100 Acres, School, The Books |
+| **Aquarius** | Grottos, The Brack, Mines of the Sea, Play, School |
 | **Mines of the Sea** | Grottos, The Brack, The Complex, Aquarius |
-| **The Pools** | The Complex, Aquarius, The Underworks, The House, Play |
-| **The Underworks** | Grottos, The Brack, The Pools, The Expanse, Childhood: The Garden |
+| **The Underworks** | Grottos, The Brack, The Expanse, Childhood: The Garden |
 | **The Expanse** | The Complex, The Underworks, Childhood: The Garden, Play, Home |
 | **100 Acres** | Grottos, The Complex, The Books, Home |
 | **Childhood: The Garden** | Grottos, The Underworks, The Expanse, Home |
-| **The House** | Grottos, The Pools, The Books, The Rooms |
-| **Play** | Aquarius, The Pools, The Expanse, School |
+| **The House** | Grottos, The Books, The Rooms |
+| **Play** | Aquarius, The Expanse, School |
 | **School** | The Complex, Aquarius, Play, The Books, The Rooms |
 | **The Books** | Grottos, The Complex, 100 Acres, The House, School |
 | **Home** | The Expanse, 100 Acres, Childhood: The Garden |
@@ -67,7 +66,7 @@ Most levels have no monsters, and nothing hunts you. A place has its rules, and 
 
 ### What the whole game shares
 
-- **One water:** the same physics for cave rivers, floods, the open sea, pools and tanks.
+- **One water:** the same physics for cave rivers, floods, the open sea and tanks.
 - **A real body:** it squeezes, gets stuck, swims, slips, and wears and carries things that change how it moves.
 - **Life:** bats, salamanders, spiders and blind fish in the caves, then the sea, the jungle and the aquarium.
 - **Two people at most:** an expedition with one friend, by invite code, without a server, with voice.

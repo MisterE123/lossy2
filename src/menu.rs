@@ -12,7 +12,6 @@ const LIST: &[(&str, &str, &str)] = &[
     ("sewers", "The Underworks", "All that best forgotten"),
     ("dark", "The Rooms", ""),
     ("aquarium", "Aquarius", "Wonders of the deep"),
-    ("pools", "The Pools", "Softly falls the light"),
     ("beach", "The Brack", "Cracks between Sea and Land"),
     ("rig", "Mines of the Sea", ""),
     ("lot", "The Expanse", ""),
