@@ -7,7 +7,7 @@ Falling water, The Complex, and a Museum.
 - **Falling water is water now.** Every fall, wall spring and steep stream is made of moving water that has a mass: it runs over the rock, tears off at edges, breaks into drops and carries air into the pool below, and what comes down is what flows on. Steep streams are white because air is in them, not because foam is painted on. Drawing it costs less than half a millisecond.
 - **The Complex.** An endless map of works below ground: galleries, stairs and shafts, kitchens, bunk rooms, workshops, a hoist, brick drifts and squeezes in the rock, all worked out from what each place was for. It stands where the old bunker stood. What makes a sound there is there.
 - **The Museum.** Six halls in the list of places where everything the game can grow or build stands on a plinth with a label, five of each kind.
-- **Flowstone and marble.** Flowstone spreads from where the water came and covers whole walls; curtains hang along their crack; marble has its folded bands.
+- **Marble.** The rock has fine folded bands with crystal faces, and what water leaves on it is white and thin: no brown coat any more.
 - No more black holes in flat floors seen from afar, and none in loose heaps of rock: two ways in which the surface of something was lost.
 
 Known: a fall right in the light of the torch is a little faint against pale rock, and thin springs are hard to see. In The Complex many rooms of one kind look too much alike, floors and steel are too clean, and the kitchen and the engine room draw slowly. The lava floor is too pale. The first start takes some minutes, and so does the first visit to each other place.

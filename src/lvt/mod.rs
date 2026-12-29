@@ -4,6 +4,7 @@ use bytemuck::{ Pod, Zeroable };
 use glam::{ Vec3, vec3 };
 use std::{ fs, path::{ Path, PathBuf }, sync::Arc, time::{ Instant, SystemTime }, io::Read };
 mod card;
+pub mod growth;
 pub use card::Card;
 
 #[repr(C)]

@@ -8,7 +8,15 @@ impl Grid {
         let org = [(a.lo.x / CS).floor() as i32, (a.lo.y / CS).floor() as i32, (a.lo.z / CS).floor() as i32]; let dim = [((a.hi.x / CS).ceil() as i32 - org[0]) as u32, ((a.hi.y / CS).ceil() as i32 - org[1]) as u32, ((a.hi.z / CS).ceil() as i32 - org[2]) as u32];
         let n = (dim[0] * dim[1] * dim[2]) as usize; let mut lists: Vec<Vec<u32>> = vec![vec![]; n];
         /* SLACK=1: by the boxes alone, as it was up to AW */ let slack = std::env::var("SLACK").is_ok(); for (k, p) in prims.iter().enumerate() { let f = |v: f32, o: i32, d: u32, up: bool| (((v + if up { 1.5 } else { -1.5 }) / CS).floor() as i32 - o).clamp(-1, d as i32); let (x0, x1, y0, y1, z0, z1) = (f(p.lo.x, org[0], dim[0], false), f(p.hi.x, org[0], dim[0], true), f(p.lo.y, org[1], dim[1], false), f(p.hi.y, org[1], dim[1], true), f(p.lo.z, org[2], dim[2], false), f(p.hi.z, org[2], dim[2], true));
-            for z in z0.max(0)..=z1.min(dim[2] as i32 - 1) { for y in y0.max(0)..=y1.min(dim[1] as i32 - 1) { for x in x0.max(0)..=x1.min(dim[0] as i32 - 1) { let c = vec3((org[0] + x) as f32, (org[1] + y) as f32, (org[2] + z) as f32) * CS; if (slack || (x0 == x1 && y0 == y1 && z0 == z1)) || p.reaches(c - 1.5, c + CS + 1.5) { lists[(x as u32 + dim[0] * (y as u32 + dim[1] * z as u32)) as usize].push(k as u32); } } } } }
+            for z in z0.max(0)..=z1.min(dim[2] as i32 - 1) { for y in y0.max(0)..=y1.min(dim[1] as i32 - 1) { for x in x0.max(0)..=x1.min(dim[0] as i32 - 1) { let c = vec3((org[0] + x) as f32, (org[1] + y) as f32, (org[2] + z) as f32) * CS;
+                // Both map loops discard a solid beyond 1.5 m by Euclidean
+                // box distance. Trim the corners of the expanded cell once
+                // here, before indexing every small stone and calcite lobe.
+                if !slack && p.op == Op::Add as u32 && p.layer >= 6 {
+                    let gap = (p.lo - (c + CS)).max(c - p.hi).max(Vec3::ZERO);
+                    if gap.length_squared() > 1.501 * 1.501 { continue; }
+                }
+                if (slack || (x0 == x1 && y0 == y1 && z0 == z1)) || p.reaches(c - 1.5, c + CS + 1.5) { lists[(x as u32 + dim[0] * (y as u32 + dim[1] * z as u32)) as usize].push(k as u32); } } } } }
         let (mut cells, mut idx) = (Vec::with_capacity(n), vec![]); for l in lists { cells.push([idx.len() as u32, l.len() as u32]); idx.extend(l); } if idx.is_empty() { idx.push(0); } Grid { org, dim, cells, idx, lamps: 0 }
     }
     /// which lamps can reach which 8 m of space: a second, coarser index behind the first

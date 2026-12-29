@@ -137,7 +137,11 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
     let mut c = grid(Hold::Hang, lo - pad, hi + pad + Vec3::Y * 0.080, 4.2e6, 0.00135);
     let h = c.cell;
     let mut cuts = vec![NONE; n + 1];
-    let strength = if name == "Bacon" { 0.88 } else { 0.14 + 0.26 * stain };
+    let strength = if name == "Bacon" { 0.86 } else { 0.115 + 0.21 * stain };
+    let lime = mix([213.0, 212.0, 208.0], tone(0.74 * stain), 0.14 + 0.84 * stain);
+    // A waning film leaves a small ledge and traps fines on the old
+    // rim. Use a finite difference over a few millimetres of growth.
+    let spans: Vec<_> = line.iter().map(|s| (0.004 / s.edge.max(0.05)).min(0.04)).collect();
     for j in 0..c.n[1] {
         let y = c.lo.y + j as f32 * h;
         for (i, s) in line.iter().enumerate() {
@@ -154,18 +158,20 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
             let film = at(&t.wet, f).min(2.0);
             let streak = n2(x * 42.0, d * 4.0, sd + 12);
             let root = (-d.max(0.0) / 0.037).exp();
-            let rib = if name == "Ribbed drapery" { 0.0026 * film } else { 0.0 };
+            let ebb = (at(&t.wet, f - spans[i]) - film).clamp(0.0, 1.0);
+            let rib = (0.0013 * ebb + if name == "Ribbed drapery" { 0.0026 * film } else { 0.0 })
+                * step(0.0, 0.04, d);
             let half = (radius * (0.86 + 0.25 * film + 0.10 * fine) + rib
-                + (0.0028 * (1.0 - f) + 0.012 * root) * (1.0 + 0.45 * streak)).max(h * 1.13);
+                + (0.0028 * (1.0 - f) + 0.016 * root) * (1.0 + 0.45 * streak)).max(h * 1.13);
             let gap = (d - s.bottom() + half * 0.80).max(0.0);
             let fresh = if s.fracture > s.edge { step(0.86, 1.0, f) } else { 0.0 };
             let water = if wet { (0.24 + 0.40 * s.feed + 0.42 * streak + 0.44 * fresh).clamp(0.0, 1.0) } else { 0.0 };
-            let dirt = if wet { 0.08 } else { 0.23 } * (0.32 + 0.68 * (1.0 - f) + 0.42 * streak);
+            let dirt = if wet { 0.08 } else { 0.23 } * (0.25 + 0.68 * (1.0 - f) + 0.63 * streak + 0.40 * root);
             let tint = (iron * strength + 0.08 * stain + dirt * 0.41).clamp(0.0, 1.0);
-            let col = mix([229.0, 225.0, 215.0], tone(tint), (0.23 + tint * 1.15).min(1.0));
+            let col = mix(lime, tone(tint), (tint * 1.25).min(1.0));
             let grain = n2(x * 133.0, d * 116.0, sd + 13);
-            let look = paint(col, 0.97 - dirt + 0.06 * streak + 0.06 * fine + 0.09 * grain
-                + 0.025 * fresh - strength * iron * 0.31, 0);
+            let look = paint(col, 0.91 - dirt + 0.115 * streak + 0.078 * fine + 0.085 * grain
+                + 0.052 * fresh - strength * iron * 0.40 - 0.14 * ebb, 0);
             cuts[i] = Cut { p: s.at(d) + s.side * (grain * 0.00072), half, gap, look, wet: (255.0 * water) as u8 };
         }
         strip(&mut c, j, &cuts);
@@ -181,7 +187,7 @@ pub fn on_roof(name: &str, w: &Why, seed: u32, row: u32, roof: &[Vec3], depth: f
             let p = end.at(end.bottom() + below);
             let f = ((end.edge + below) / (end.edge + pendant)).clamp(0.0, 1.0);
             let iron = strength * at(&t.iron, f);
-            let col = mix([218.0, 212.0, 198.0], tone(iron), 0.26 + iron);
+            let col = mix(lime, tone(iron), 0.15 + iron);
             let look = paint(col, 0.87 + 0.06 * at(&t.fine, f) - 0.20 * iron, 0);
             let neck = Cut { p, half, gap, look, wet: if wet { 238 } else { 0 } };
             let width = 0.012 * step(0.0, -collar, below);

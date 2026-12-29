@@ -38,6 +38,23 @@ impl Recipe {
         }) }
     }
 
+    pub fn limit_drop(&mut self, limit: f32) {
+        self.key = hash(&[self.key, limit.to_bits(), 0x2a1]);
+        let make = self.make.clone();
+        self.make = Arc::new(move |l| {
+            let (mut c, level) = make(l)?;
+            if -c.lo.y > limit {
+                let k = limit / -c.lo.y;
+                c.lo *= k;
+                c.cell *= k;
+                c.glow *= k;
+                for v in &mut c.d { *v *= k; }
+                for (p, _) in &mut c.drops { *p *= k; }
+            }
+            Some((c, level))
+        });
+    }
+
     /// `make` gets the factor by which its cells are to be larger than its finest: 1, 2, 4 or 8
     pub fn new(key: u32, make: impl Fn(f32) -> Option<Cast> + Send + Sync + 'static) -> Recipe { Recipe { key, make: Arc::new(move |l| make((1 << l) as f32).map(|c| (c, l))) } }
     /// a form of the library `forms` by its name, from its causes

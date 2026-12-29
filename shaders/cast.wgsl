@@ -68,25 +68,25 @@ fn castCell(k: u32) -> f32 { return bitcast<f32>(casts[prims[k].seed + 3u]) * pr
 var<private> corrosion_: vec4f;
 fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
   let s = castSkin(prims[k], castL(k, p - n * castCell(k) * 0.3), FOOT_); castC_ = s.clear; var m = mat0(s.c * mix(vec3f(1.0), vec3f(0.70, 0.69, 0.66), s.wet), 0.5 - 0.42 * s.wet); m.wet = s.wet;
-  if (prims[k].par.w > 1024.0) {
-    let water = mineralWater(prims[k].par.w);
-    if (prims[k].mat == 7u) {
-      // A curtain records each growth front in the cast. Keep the
-      // mineral load of its feeder, diluted by pale crystalline calcite.
-      let old = f32((u32(prims[k].par.w) >> 21u) & 7u) / 7.0;
-      let milk = vec3f(0.63, 0.61, 0.57);
-      let source = mix(milk, water.rgb, 0.58 + 0.23 * old);
-      m.wet = sqrt(water.w) * s.wet;
-      m.rough = mix(0.61 + 0.19 * old, 0.105, smoothstep(0.02, 0.69, m.wet));
-      m.albedo = source * s.c * (0.68 - 0.12 * m.wet);
-    } else {
-      let relief = clamp(dot(s.c, vec3f(0.24, 0.62, 0.14)) * 1.65 + 0.47, 0.50, 1.32);
-      m.wet = water.w * (0.42 + 0.58 * s.wet);
-      // Preserve the iron-rich growth rings relative to this source.
-      let ring = clamp(s.c.r - s.c.b, 0.0, 0.48);
-      m.albedo = water.rgb * (vec3f(1.0) + ring * vec3f(0.34, -0.30, -0.72)) * relief * (1.0 - 0.22 * m.wet);
-      m.rough = mix(0.75, 0.14, m.wet);
+  if (prims[k].mat == 7u) {
+    // The cast carries the same soil load as neighbouring dripstone.
+    // In marble the host supplies white lime. Keep the value of each band.
+    var lime = s.c;
+    if (prims[k].par.w > 1024.0) {
+      let water = mineralWater(prims[k].par.w);
+      lime = water.rgb * dot(s.c, vec3f(0.32, 0.56, 0.12)) * 1.45;
+      m.wet *= sqrt(water.w);
     }
+    m.rough = mix(0.77, 0.125, smoothstep(0.05, 0.91, m.wet));
+    m.albedo = lime * (0.64 - 0.17 * m.wet);
+  } else if (prims[k].par.w > 1024.0) {
+    let water = mineralWater(prims[k].par.w);
+    let relief = clamp(dot(s.c, vec3f(0.24, 0.62, 0.14)) * 1.65 + 0.47, 0.50, 1.32);
+    m.wet = water.w * (0.42 + 0.58 * s.wet);
+    // Preserve the iron-rich growth rings relative to this source.
+    let ring = clamp(s.c.r - s.c.b, 0.0, 0.48);
+    m.albedo = water.rgb * (vec3f(1.0) + ring * vec3f(0.34, -0.30, -0.72)) * relief * (1.0 - 0.22 * m.wet);
+    m.rough = mix(0.75, 0.14, m.wet);
   }
   // a splat cannot be looked into: clear stone in a dark cave is darker than its own colour
   if (all(EYE == vec3f(0.0))) { m.albedo *= 1.0 - 0.55 * s.clear; }

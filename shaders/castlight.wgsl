@@ -17,7 +17,7 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
   if (g > 0.0) {
     if (vw.torch.w > 0.0 && t.w > 1e-5) {
       let mu = dot(n, t.xyz);
-      let sheet = P.mat == 7u && P.par.w > 1024.0;
+      let sheet = P.mat == 7u;
       // Use the existing path to the torch, through all overlapping
       // folds. A front-lit face receives diffuse reflection only.
       if (!sheet || mu < 0.42) {
@@ -26,7 +26,7 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
         var weight = 0.30 * (1.0 - 0.6 * max(mu, 0.0));
         var stone = a.x;
         if (sheet) {
-          weight = (0.43 + 2.30 * max(-mu, 0.0)) * (1.0 - smoothstep(0.0, 0.42, mu));
+          weight = (0.30 + 1.55 * max(-mu, 0.0)) * (1.0 - smoothstep(0.0, 0.42, mu));
           stone = max(0.002, stone + c * max(-mu, 0.0));
         }
         L += bodyA_ / PI * E * weight * castThru(stone, g) * free;

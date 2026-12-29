@@ -4,7 +4,7 @@ use bytemuck::{Pod, Zeroable};
 pub use glam::{vec2, vec3, vec4, Mat3, Quat, Vec2, Vec3, Vec4};
 
 #[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11, /// a grown body, given as a small volume (casts.rs)
+pub enum Kind { Box = 0, Ellipsoid = 1, Capsule = 2, Cylinder = 3, Cone = 4, Torus = 5, Vault = 6, Block = 7, Prism = 8, Bezier = 9, Stairs = 10, Slab = 11, Talus = 12, /// a grown body, given as a small volume (casts.rs)
     Cast = 19 }
 #[repr(u32)] #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Op { Add = 0, Carve = 1, Paint = 2, Keep = 3 }
@@ -71,7 +71,9 @@ impl Prim {
     /// measured in metres along the shorter axis. See heapD in prim.wgsl.
     pub fn heap_limits(&self) -> (f32, f32) {
         let high = self.size.y - self.par.x;
-        let pad = (0.8 + 0.32 * self.round * high) / 0.7;
+        // 2 added to round marks a pile that has settled (sdf::heap_close)
+        let round = if self.round >= 2.0 { self.round - 2.0 } else { self.round };
+        let pad = (0.8 + 0.32 * round * high) / 0.7;
         (1.6 * self.size.x.min(self.size.z) + pad, self.par.x + 1.2 * high - 1.4 * self.par.z + pad)
     }
     fn is_heap(&self) -> bool { self.kind == Kind::Ellipsoid as u32 && self.par.z < 0.0 && self.par.z >= -9.0 }
@@ -94,9 +96,15 @@ impl Prim {
     }
     /// the box that turns with it: its middle and half sizes in its own frame, the way it is turned, and the room for blending round it
     fn own(&self, m: f32) -> (Vec3, Vec3, Quat, f32) {
+        if self.kind == Kind::Talus as u32 { return (Vec3::ZERO, self.size, Quat::IDENTITY, m); }
         let m = if self.kind == Kind::Ellipsoid as u32 { m + (self.blend * 0.6).min(1.3) } else { m };
         let q = Quat::from_xyzw(self.rot.x, self.rot.y, self.rot.z, self.rot.w);
         let (mut c, mut h) = (Vec3::ZERO, self.size);
+        // A joint-bounded block reaches beyond the perpendicular half-width.
+        if self.kind == Kind::Block as u32 && self.par.z > 0.0 && self.par.y < 0.0 {
+            h.z = (h.z + 0.25785004 * h.x) / 0.96618495;
+            h += self.round * 1.4;
+        }
         /* a bent sheet of ice, with its lumps */ if self.kind == Kind::Block as u32 && self.par.z < 0.0 { h += vec3(1.0, 1.0, 1.0) * -self.par.z * 0.6 + Vec3::Y * self.par.w.abs() * 1.35; }
         if self.kind == Kind::Box as u32 && self.par.z < 0.0 { h += vec3(0.02, 0.014, 0.022); }
         if self.kind == Kind::Capsule as u32 { let r = self.size.x.max(self.par.x); h = vec3(r, self.size.y + r, r); }
@@ -269,7 +277,7 @@ impl Drip {
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
 pub const SIGHTS: usize = 2000;
-#[derive(Default, Clone)] pub struct Plan { pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
+#[derive(Default, Clone)] pub struct Plan { pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
     pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
     pub sets: Vec<Set>, /// for the finder: what was built, where, and how big

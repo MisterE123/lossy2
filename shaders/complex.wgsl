@@ -97,6 +97,13 @@ fn rockFace(p: vec3f) -> f32 {
 }
 fn scene_macro(p: vec3f, h: Hit) -> f32 {
   let m = h.mat;
+  if (m == 42u) {
+    // Adjacent sockets share the broken lip of each thin leaf.
+    // Use world coordinates so changing the winning cut makes no seam.
+    let leaf = gn(bed(p)*vec3f(3.7,13.0,3.7));
+    let split = gn(rot3(p)*7.2);
+    return 0.012*leaf+0.018*max(abs(split)-0.13,0.0);
+  }
   if (m == 3u) {
     let y = rockh(p,h);
     let k = smoothstep(0.025,0.36,y);
@@ -629,6 +636,15 @@ fn floorMark(h: Hit) -> Fallout {
   let guard = smoothstep(1.0,0.92,max(abs(q.x),abs(q.y)));
   return Fallout(srgb(b),height,rough,coverage * guard);
 }
+fn across(h: Hit) -> bool {
+  let d = h.dim-abs(h.lp);
+  let side = select(1u,2u,h.lp.x>0.0);
+  // A bevel inside all six joint planes is itself a new break.
+  return min(d.x,min(d.y,d.z))>0.035 || (d.x<min(d.y,d.z) && (u32(h.tag.x)&side)!=0u);
+}
+fn toe(margin: f32) -> f32 {
+  return 0.75*smoothstep(0.32,0.051,margin+0.14*bN_[45])+0.84*bN_[45]-0.28;
+}
 fn micro(p: vec3f, n: vec3f, hit: Hit) -> f32 {
   let h = substrate(hit);
   setup(p, h); let m = h.mat;
@@ -649,20 +665,32 @@ fn micro(p: vec3f, n: vec3f, hit: Hit) -> f32 {
     wall(p, h, a); if (tiled(a, s)) { fill(37u, 38u); let t = tile(a.u, a.y, 0.152, bS_); if (t.z < tileoff(h)) { return 0.009 + 0.0022 * smoothstep(0.0008, 0.0035, t.x) + (t.y - 0.5) * 0.0008; } return 0.0012 * sin(a.y * 420.0); }
     return concrete(h, p, a.y, a.top, dam(h), paintstyle(h), true, false).h; }
   if (m == 42u) {
-    // A short run of wedges starts the crack. Bits of the groove
-    // survive on the fresh face, at different depths along the bed.
     bG_ = bed(p);
     fill(45u,50u);
-    var facet = 0.004*bN_[45] + 0.0028*bN_[46] + 0.0014*bN_[47]
-              + 0.0012*bN_[48] + 0.00032*bN_[49];
-    if (h.dim.z>0.2) {
+    let flags = u32(h.tag.x);
+    let margin = h.dim.x - abs(h.lp.x);
+    let floor = (flags & 4u)!=0u && h.dim.y+h.lp.y<0.083 && n.y>0.6;
+    if (floor) {
+      rockcells(p);
+      return 0.004*bN_[46]+0.002*bN_[48]+0.00055*bN_[49]+0.84*stones(toe(margin));
+    }
+    // Bed seams fail in short shelves. A pointed bar leaves a few
+    // tapering bites on a face split across the natural joint.
+    let lamina = parts(lay(p)+0.016*bN_[46]+0.004*bN_[48],0.179,17.0);
+    let parting = smoothstep(0.012,0.001,lamina.y)*smoothstep(-0.07,0.26,bN_[45]+0.32*bN_[47]);
+    // Cleavage leaves small flat steps where a leaf tore away.
+    let scale = bN_[47]+0.42*bN_[48]+0.11*bN_[49];
+    let lip = smoothstep(0.08,0.14,scale)*smoothstep(-0.11,0.19,bN_[45]);
+    var facet = 0.004*bN_[45]+0.003*bN_[46]+0.002*bN_[47]
+              + 0.0013*bN_[48]+0.00052*bN_[49]-0.006*parting-0.0027*lip;
+    if (across(h) && rn(h,12u)<0.32) {
       let lift = rn(h,5u)-0.5;
-      let y = h.lp.y - h.dim.y*lift + 0.056*bN_[45];
-      let rake = h.lp.z + (0.44+lift)*y + 0.009*bN_[46];
-      let nick = parts(rake,0.057+0.025*lift,bS_);
-      let stop = smoothstep(0.05,0.003,abs(y+0.031*bN_[46]));
-      let struck = smoothstep(-0.04,0.21,bN_[45]+0.37*bN_[47]);
-      facet -= 0.0038*struck*stop*smoothstep(0.009,0.001,nick.y);
+      let y = h.lp.y - h.dim.y*lift + 0.025*bN_[45];
+      let rake = h.lp.z + (0.44+lift)*y + 0.006*bN_[46];
+      let nick = parts(rake,0.087+0.04*lift,bS_);
+      let stop = smoothstep(0.061,0.005,abs(y+0.029*bN_[47]));
+      let struck = smoothstep(-0.07,0.18,bN_[45]+0.37*bN_[47]);
+      facet -= 0.006*struck*stop*smoothstep(0.011,0.002,nick.y);
     }
     return facet;
   }
@@ -793,7 +821,37 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
     b *= 1.0 + fine * (0.28 * bN_[5] + 0.079 * bN_[6] - 0.41 * voids)
        - touch * smoothstep(-0.12, 0.36, bN_[17] + bN_[13]) * 0.29;
     if (s == 8u) { b *=  mix(1.0, 0.20, smoothstep(0.7, 2.2, a.y + 0.9 * bN_[18])); } if (m == 4u) { b *= mix(vec3f(1.0), srgb(vec3f(0.80, 0.755, 0.69)), sat(0.55 + 1.3 * bN_[16] + 0.3 * bN_[17])); } b *= cav * (0.93 + 0.2 * bN_[18]); let wet = st * 0.55 * smoothstep(0.0, 0.3, bN_[25]) + 0.6 * smoothstep(0.25, 0.0, a.y) * f32(m != 4u) * (1.0 - k.paint * 0.4); return wetten(mat0(max(b, vec3f(0.008)), r), sat(wet) * 0.85); }
-  if (m == 3u || m == 23u || m == 42u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; let planes = cleavage(p);
+  if (m == 42u) {
+    bG_ = bed(p);
+    fill(45u,50u);
+    fill(51u,59u);
+    let planes = cleavage(p);
+    let grain = 0.14*bN_[53]+0.19*bN_[47]+0.24*bN_[57]+0.15*bN_[48]+0.28*bN_[49];
+    let stone = ownC(lm_B)*(0.46+grain+0.15*bN_[52]);
+    let margin = h.dim.x - abs(h.lp.x);
+    if ((u32(h.tag.x)&4u)!=0u && h.dim.y+h.lp.y<0.064 && ng.y>0.6) {
+      rockcells(p);
+      let grit = stones(toe(margin));
+      let dust = srgb(vec3f(0.374,0.341,0.294))*(0.79+0.46*bN_[54]+0.61*bN_[55]+0.33*bN_[57]+0.3*bN_[49]);
+      let broken = mix(dust,stone*(0.62+0.51*bC_[1].z),0.62);
+      let floor = mix(dust,broken,smoothstep(0.0003,0.004,grit));
+      return mat0(floor*cav,0.87);
+    }
+    let film = smoothstep(-0.41,0.27,bN_[54]+0.38*bN_[55]+0.28*bN_[46]);
+    let old = mix(vec3f(0.97,0.94,0.86),vec3f(0.65,0.51,0.402),film);
+    let breakage = select(0.0,0.80,across(h))*smoothstep(-0.61,-0.03,bN_[46]+0.48*bN_[57]);
+    let face = mix(old,vec3f(1.11,1.09,1.065),breakage);
+    let line = parts(lay(p)+0.016*bN_[46]+0.004*bN_[48],0.179,17.0);
+    let seam = smoothstep(0.013,0.002,line.y)*smoothstep(-0.09,0.24,bN_[45]+0.31*bN_[47]);
+    let iron = smoothstep(0.21,0.39,bN_[55]+0.37*bN_[46]+0.18*bN_[49]);
+    let stain = mix(vec3f(1.0),vec3f(0.82,0.55,0.34),iron*(0.34+0.61*film));
+    // Calcite catches on one lip of an old parting.
+    let vein = smoothstep(0.023,0.008,line.y)*step(0.5,line.z)
+             * smoothstep(0.02,0.29,bN_[51]-0.62*bN_[47])*(1.0-seam);
+    let dry = stone*face*stain*(1.0-0.63*planes.x-0.44*planes.z-0.41*seam+0.51*vein);
+    return wetten(mat0(max(dry*cav,vec3f(0.009)),0.81),0.57*smoothstep(0.08,0.39,bN_[58]));
+  }
+  if (m == 3u || m == 23u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; let planes = cleavage(p);
     if (gravel) { rockcells(p); }
     else { bC_[0].z = planes.y; bC_[1].z = planes.y; }
     var a = mix(srgb(vec3f(0.30, 0.29, 0.275)), srgb(vec3f(0.46, 0.43, 0.38)), smoothstep(-0.35, 0.40, bN_[52] * 0.35 + bN_[53] * 0.25 + 0.55 * (bC_[0].z - 0.5) + 0.25 * (bC_[1].z - 0.5))); a = wash(a, vec3f(0.51, 0.37, 0.225), smoothstep(0.02, 0.34, bN_[54] + 0.35 * bN_[55]) * 0.68); a = wash(a, vec3f(0.64, 0.61, 0.56), smoothstep(0.42, 0.55, bN_[56]) * 0.35); if (!gravel) {
@@ -801,9 +859,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
       a = mix(a,ownC(lm_B) * (0.39 + lamina),0.72) * (1.0 - 0.48 * planes.x - 0.47 * planes.z);
       let iron = smoothstep(0.12,0.33,bN_[55] + 0.36 * bN_[51] + 0.12 * bN_[49]);
       a *= mix(vec3f(1.0),vec3f(0.83,0.62,0.47),iron * smoothstep(-0.2,0.18,bN_[54]));
-      if (m == 42u) {
-        a = mix(a,ownC(lm_B)*(0.56+0.32*bN_[51]+0.4*bN_[53]),0.57);
-      } else if (m == 23u) {
+      if (m == 23u) {
         a *= vec3f(0.91,0.77,0.63) * (1.0 + 0.44*bN_[54]);
       }
     } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.8 * smoothstep(0.0, 0.32, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.80), w); }
