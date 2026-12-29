@@ -250,3 +250,93 @@ fn fittings_and_water() {
     println!("rooms {sampled:?}");
     assert!(sampled.iter().all(|&n|n>0));
 }
+
+// Each wing is one flood, starting on the feeder. A room whose first
+// entrance was bricked up must still be reached through its neighbours.
+#[test]
+fn wing_graph() {
+    use crate::scenes::walk::round_trip;
+    for seed in [7,18,91] {
+        let mut wings = 0;
+        let mut rooms = 0;
+        let mut doors = 0;
+        let mut linked = 0;
+        let start = Instant::now();
+        let bounds = Aabb::around(Vec3::ZERO,vec3(720.,75.,720.));
+        let parcels = parcels(seed,&bounds);
+        let mut candidates = vec![];
+        for p in &parcels {
+            for hall in p.spaces.iter().filter(|s|matches!(s.usage,"Passage"|"Block")) {
+                let wing: Vec<_> = p.openings.iter().filter(|o|o.pair[0]==hall.key &&
+                    p.spaces.iter().any(|s|s.key==o.pair[1] && s.shape==Shape::Room)).collect();
+                if wing.len()<2 {continue}
+                let detour = wing.iter().any(|o|o.door==Door::Bricked);
+                candidates.push((!detour,address(seed,p.owner,hall.key.1),p,hall,wing));
+            }
+        }
+        candidates.sort_by_key(|v|(v.0,v.1));
+        for (_,_,p,hall,wing) in candidates.into_iter().take(3) {
+            let start = frame(p,hall);
+            let half = hall.plan.half.x as f32+7.;
+            let spots = round_trip(&Complex,seed,start.p+Vec3::Y*1.5,half);
+            let near = |goal: Vec3|spots.iter().any(|v| {
+                let delta = *v-goal;
+                delta.y.abs()<0.29 && delta.x*delta.x+delta.z*delta.z<0.32*0.32
+            });
+            assert!(near(start.p),"no start {seed} {:?}",start.p);
+            for entry in &wing {
+                let room = p.spaces.iter().find(|s|s.key==entry.pair[1]).unwrap();
+                let f = frame(p,room);
+                let inside = spots.iter().any(|v| {
+                    let d = f.q.conjugate()*(*v-f.p);
+                    d.x.abs()<room.plan.half.y as f32-0.48 && d.y.abs()<0.26 &&
+                        d.z.abs()<room.plan.half.x as f32-0.87
+                });
+                assert!(inside,"unreachable {} seed {seed} {:?} from {:?}",room.usage,f.p,start.p);
+                rooms+=1;
+                linked+=usize::from(entry.door==Door::Bricked);
+                for o in p.openings.iter().filter(|o|o.pair[1]==room.key && o.door!=Door::Bricked) {
+                    let mid = world(origin(p)+o.at,o.sill);
+                    let across = world(o.normal,0.);
+                    for t in [-0.54,0.,0.54] {
+                        assert!(near(mid+across*t),"unreachable door {} {seed} {mid:?} t {t}",room.usage);
+                    }
+                    doors+=1;
+                }
+            }
+            wings+=1;
+        }
+        println!("graph {seed}: {wings} wings, {rooms} rooms, {doors} doors, {linked} detours in {:?}",start.elapsed());
+        assert!(wings>=2 && rooms>=4 && doors>=rooms && linked>0);
+    }
+}
+
+#[test]
+fn installed_sources() {
+    use std::collections::BTreeSet;
+    let mut kinds = BTreeSet::new();
+    for seed in [7,18,91] {
+        let window = Aabb::around(Vec3::ZERO,vec3(650.,80.,650.));
+        for p in parcels(seed,&window) {
+            for s in &p.spaces {
+                let mut plan = Plan::default();
+                let f = frame(&p,s);
+                let key = address(seed,p.owner,s.key.1);
+                let mut b = Build {out:&mut plan,key,r:Rng::new(&[key,12])};
+                b.space(&p,s,f,s.height as f32+(s.floor[1]-s.floor[0]).max(0.) as f32,address(seed,p.owner,0));
+                for q in &plan.sounds {
+                    assert!(q.pos.is_finite() && q.gain>0. && q.gain<=1.);
+                    if matches!(q.kind,"choke"|"duct"|"motor"|"winding") {
+                        assert!(p.work.is_some_and(|v|v.state.power));
+                    }
+                    if q.kind=="choke" {assert!(plan.lights.iter().any(|l|l.pos.distance(q.pos)<0.1))}
+                    if q.kind=="motor" {assert!(plan.prims.iter().any(|v|v.mat==BARREL))}
+                    if q.kind=="deep water" {assert!(!plan.waters.is_empty())}
+                    kinds.insert(q.kind);
+                }
+            }
+        }
+    }
+    println!("sounds {kinds:?}");
+    for k in ["choke","duct","drip","deep water"] {assert!(kinds.contains(k))}
+}

@@ -140,6 +140,9 @@ impl Build<'_> {
                 }
                 if wet {
                     self.drain(a.on(-x, 0., 0.68, 0.));
+                    if p.work.is_some_and(|v|v.state.water>0.17) {
+                        self.source(a.at(-x,1.35,0.67),"drip",0.64,44);
+                    }
                     self.plate(a, -x+hand*0.64, 1.12, 2, builder);
                 }
             } else if stores {
@@ -151,6 +154,7 @@ impl Build<'_> {
                 self.bar(a, [-x-0.232, 1.19, 0.11], [-x-0.232, 1.19, 0.19], 0.027, IRON);
             } else {
                 let span = if beds {0.285} else {0.225};
+                self.air(p,a.at(-x,crown,0.21));
                 self.grille(a.on(-x, crown, 0., 0.), span, 0.083);
                 if !beds { self.plate(a, -x, crown-0.348, 0, builder); }
             }
@@ -159,6 +163,7 @@ impl Build<'_> {
             if plant {
                 let duct = a.on(-x*0.57, crown, 0., 0.);
                 self.bx(duct, [0., (h-crown)*0.5, 0.403], [0.31, (h-crown)*0.5, 0.172], 5);
+                self.air(p,duct.at(0.,0.,0.72));
                 self.grille(duct.on(0., 0., 0.239, 0.), 0.31, 0.349);
                 self.bx(duct, [0., h-crown-0.386, 0.403], [0.326, 0.023, 0.19], IRON);
             } else if stores {
