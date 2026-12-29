@@ -818,38 +818,100 @@ fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   return q;
 }
 // Falling water (caverns_fall.rs finds its way through the rock, fall.rs has the same law of flight and width: Leg::at, girth). par: half width where it leaves, how long it is in the air (s), the way it goes out (yaw), litres a second; color: how fast it leaves, level and down (m/s; less than 0: it leaps up first), and how far it falls before it is in pieces (m).
-// First it hangs together in a few clear ropes, which draw closer and thinner as they grow faster (width with the root of v0 / v); one sees through them, only their edges flash. Then they part into knots and strings of drops, which spread and look white.
+// Adjacent strips sample the full flight. They overlap at the lip,
+// narrow into cords as they accelerate, then lose coherence in flight.
 fn fallw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
-  let id = f32(q.seed % 4096u); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let T = max(q.par.y, 0.01); let W = q.par.x; let Q = q.par.w; let v = vec3f(sin(q.par.z), 0.0, cos(q.par.z)); let u = vec3f(v.z, 0.0, -v.x); let vh = q.color.x; let v0 = max(length(q.color.xy), 0.2); var s: Soft;
-  let turn = floor(t / T + r.x); let g = h33(vec3f(f32(i), id, 9.0 + turn)); let g2 = h33(vec3f(f32(i), id, 10.0 + turn)); var tau = fract(t / T + r.x) * T; var y = (q.color.y + 4.905 * tau) * tau;
-  // knots: the water of a moment runs together, more and more
-  let torn = smoothstep(q.color.z * 0.45, q.color.z * 1.7, y); let K = max(floor(T * 15.0), 1.0); let own = h33(vec3f(floor(r.x * K), id, 21.0 + floor(g.x * 5.0))); tau = clamp(tau + ((floor(r.x * K) + 0.25 + 0.5 * own.x) / K - r.x) * T * 0.85 * torn, 0.0, T); y = (q.color.y + 4.905 * tau) * tau;
-  let down = q.color.y + 9.81 * tau; let sp = max(length(vec2f(vh, down)), 0.2); let N = 1.0 + floor(min(5.0 * sqrt(Q) + 8.0 * W, 6.0)); /* no two ropes alike: the first carries most */ let lane = floor(pow(g.x, 1.6) * N); let gl = h33(vec3f(lane, id, 1.0)); let neck = clamp(sqrt(v0 / sp), 0.30, 1.0); let gone = sp * tau; let rr = (0.0035 + 0.0085 * sqrt(Q / N)) * neck * (0.6 + 0.8 * gl.y);
-  let wide = 0.050 * max(y - q.color.z * 0.6, 0.0) * min(0.5 + 0.5 * sqrt(Q), 1.2); let at = (((lane + 0.5 + (gl.x - 0.5) * 0.7) / N) * 2.0 - 1.0) * W * neck + min(0.20 * gone, 0.022) * sin(y * (7.0 + 6.0 * gl.y) - t * (1.3 + 2.0 * gl.z) + lane * 2.4); let off = (g.y + g.z - 1.0) * (rr * 1.7 + wide * torn) + (own.y - 0.5) * wide * torn; let deep = (g2.x + g2.y - 1.0) * (rr * 1.7 + wide * torn) + (gl.y - 0.5) * W * 0.35 * neck;
-  s.p = q.pos + u * (at + off) + v * (vh * tau + deep) - vec3f(0.0, y, 0.0); let way = (v * vh - vec3f(0.0, down, 0.0)) / sp; let turned = r2.z * PI;
-  // a rope is drawn long, a drop as far as it flies while one looks; neither above its opening nor under the water it falls into
-  let len = min(mix(0.014 + sp * 0.020, 0.004 + sp * 0.0095, torn) * (0.6 + 0.8 * g2.z), min(tau, T - tau) * sp + 0.010); let thin = mix(rr * (0.35 + 0.75 * r2.x), 0.0012 + 0.0034 * r2.x * r2.x + 0.12 * rr, torn); s.a = (u * cos(turned) + v * sin(turned)) * thin * 1.3; s.b = way * len;
-  let flash = pow(h33(vec3f(f32(i), id, floor(t * 14.0 + r2.x * 9.0))).x, 9.0); s.body = q_clear() * mix(0.34 + 0.55 * r2.y * r2.y + 5.0 * flash, 0.75 + 1.3 * r2.y * r2.y + 2.5 * flash, torn); s.alpha = mix(0.34 + 0.16 * gl.z, 0.44, torn) * smoothstep(-0.002, 0.012, gone); s.cover = mix(0.42, 0.55, torn); s.lift = 0.05 * smoothstep(0.25, 0.0, gone); return s; }
-fn q_clear() -> vec3f { return vec3f(1.10, 1.17, 1.17); }
+  let id = f32(q.seed % 4096u);
+  let T = max(q.par.y, 0.01);
+  let Q = q.par.w;
+  let v = vec3f(sin(q.par.z), 0.0, cos(q.par.z));
+  let side = vec3f(v.z, 0.0, -v.x);
+  let lanes = min(n, u32(1.0 + floor(min(5.0 * sqrt(Q) + 8.0 * q.par.x, 6.0))));
+  let lane = i % lanes;
+  let count = f32(1u + (n - 1u - lane) / lanes);
+  let line = h33(vec3f(f32(lane), id, 2.0));
+  let stepT = T / count;
+  let u = (f32(i / lanes) + fract(t / stepT + line.x)) / count;
+  let tau = u * T;
+  let born = t - tau;
+  let pulse = sin(17.0 * born + id) + 0.54 * sin(43.0 * born + line.y * 5.0);
+  let y = (q.color.y + 4.905 * tau) * tau;
+  let down = q.color.y + 9.81 * tau;
+  let speed = max(length(vec2f(q.color.x, down)), 0.2);
+  let neck = clamp(sqrt(max(length(q.color.xy), 0.2) / speed), 0.30, 1.0);
+  // A wave of the lip is carried by one cohort all the way down.
+  // Its thinner margins pull into threads first. Neighbouring folds
+  // gather and part before surface tension breaks the necks.
+  let x = (2.0 * f32(lane) + 1.0) / f32(lanes) - 1.0;
+  let fold = 7.1 * born + id + 2.6 * x;
+  let gather = sin(fold + 1.3 * sin(2.1 * fold + x));
+  let span = q.color.z * (0.91 - 0.43 * abs(x) + 0.14 * pulse + 0.18 * line.y);
+  let cord = smoothstep(0.0, min(0.32 * span, 0.51), y);
+  let torn = smoothstep(0.56 * span, 1.22 * span, y);
+  let g = h33(vec3f(f32(lane), id, floor(t / stepT + line.x) - f32(i / lanes)));
+  let width = q.par.x * neck;
+  let strip = width / f32(lanes);
+  let spread = 0.05 * max(y - q.color.z * 0.6, 0.0) * min(0.5 + 0.5 * sqrt(Q), 1.2);
+  let off = width * (x + 0.29 * cord * gather) + cord * (0.012 * pulse + strip * (line.z - 0.5));
+  var s: Soft;
+  s.p = q.pos + side * (off + torn * spread * (g.x - 0.5))
+      + v * (q.color.x * tau + 0.009 * cord * pulse + torn * spread * (g.y - 0.5))
+      - vec3f(0.0, y, 0.0);
+  let way = normalize(v * q.color.x - vec3f(0.0, down, 0.0) + side * (0.001 + 0.13 * cord * cos(fold)));
+  let radius = sqrt(0.001 * Q / (PI * speed * f32(lanes)));
+  let thread = min(strip, radius) * (1.0 + 0.26 * pulse);
+  let thick = mix(mix(1.36 * strip, thread, cord), 0.0015 + 0.0036 * g.z, torn);
+  let size = min(1.61 * stepT * speed, min(tau, T - tau) * speed + 0.011);
+  s.a = (side + v * (0.54 * sin(fold + pulse))) * max(thick, 0.001);
+  s.b = way * mix(size, min(size, 0.003 + 0.004 * speed), torn);
+  let normal = normalize(cross(s.a, way) + 0.00001);
+  let face = abs(dot(normal, normalize(EYE - s.p)));
+  let flash = 0.34 * pow(1.0 - face, 5.0) + 2.2 * pow(face, 110.0);
+  let rupture = torn + cord * (1.0 - torn) * max(0.0, -pulse) * 0.27;
+  s.body = vec3f(0.035 + flash + rupture * (0.52 + g.z));
+  s.alpha = mix(0.42, 0.67, torn) * (0.89 + 0.11 * pulse);
+  s.cover = 0.78;
+  s.lift = 0.012 * (1.0 - cord);
+  return s;
+}
 // Water that runs down rock: a skin one hardly sees, with waves that roll down in it faster than itself, and threads that wander. par: the way of this piece, and half the width where it begins; size.y: half the width where it ends; color: the way out of the rock, as long as the water is fast; seed: from bit 12 how far it has come (cm)
 fn filmw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
-  let id = f32(q.seed % 4096u); let r = h33(vec3f(f32(i), id, 5.0)); let r2 = h33(vec3f(f32(i), id, 6.0)); var s: Soft; let L = max(length(q.par.xyz), 1e-3); let d = q.par.xyz / L; let sp = max(length(q.color), 0.05); let nn = q.color / sp; let side = normalize(cross(d, nn) + vec3f(1e-5));
-  let go = t * sp * (0.75 + 0.5 * r2.x) / L + r.x; let g = h33(vec3f(f32(i), id, 7.0 + floor(go))); let u = fract(go); let W = mix(q.par.w, q.size.y, u); let far = f32(q.seed >> 12u) * 0.01 + u * L; let N = 2.0 + floor((q.par.w + q.size.y) * 22.5); let lane = floor(g.x * N); let gl = h33(vec3f(lane, id, 2.0)); let bend = sin(far * (6.0 + 7.0 * gl.x) + lane * 2.4 + 0.25 * sin(t * 0.8 + lane)); let at = clamp(((lane + 0.5) / N * 2.0 - 1.0) * W * 0.85 + bend * W * 0.30 + (g.y + g.z - 1.0) * 0.012, -W * 1.15, W * 1.15);
-  let roll = pow(0.5 + 0.5 * sin((far - t * sp * 1.5) * (38.0 + 14.0 * gl.y) + lane * 1.7 + 2.0 * bend), 3.0); s.p = q.pos + d * u * L + side * at + nn * 0.005; let edge = 1.0 - 0.6 * smoothstep(0.6, 1.1, abs(at) / max(W, 0.01)); let along = normalize(d + side * (0.25 * cos(far * (6.0 + 7.0 * gl.x) + lane * 2.4) * W * 6.0));
-  if (r2.y < 0.55) { s.a = side * (0.004 + 0.008 * r2.z); s.b = along * (0.018 + 0.030 * r2.x); s.body = q_clear() * (0.55 + 0.45 * gl.z + 0.8 * roll); s.alpha = 0.20 * edge * (0.45 + 0.55 * roll); s.cover = 0.35; }
-  else { let flash = h33(vec3f(f32(i), id, floor(t * 11.0 + r2.x * 9.0))).x; s.a = side * (0.0010 + 0.0016 * r2.z); s.b = along * (0.006 + 0.016 * r2.x); s.body = q_clear() * (1.0 + 6.0 * pow(flash, 5.0)); s.alpha = 0.60 * edge * (0.12 + 0.88 * roll) * smoothstep(0.25, 0.75, flash); s.cover = 0.3; }
-  s.lift = 0.09; return s; }
-// Where it strikes. par: half width there, how hard (m/s), the way it came, litres a second; color.x: 1 on water, 0 on rock, then color.yz: which way that leans. Drops leap, more and higher the harder it strikes; on water rings run out, and air that was dragged under comes up as froth beside it. Only much water from high up makes mist: none after a fall of a metre and a half, however much, all of it after six
+  let id = f32(q.seed % 4096u); var s: Soft; let L = max(length(q.par.xyz), 1e-3); let d = q.par.xyz / L; let sp = max(length(q.color), 0.05); let nn = q.color / sp; let side = normalize(cross(d, nn) + vec3f(1e-5));
+  // The distance along the whole run fixes the folds across the joins
+  // of the rock contacts. A centre strip opens around each shoulder.
+  let lanes = min(n, u32(2.0 + floor((q.par.w + q.size.y) * 14.0)));
+  let lane = i % lanes;
+  let count = f32(1u + (n - 1u - lane) / lanes);
+  let u = (f32(i / lanes) + 0.5) / count;
+  let W = mix(q.par.w, q.size.y, u);
+  let x = (2.0 * f32(lane) + 1.0) / f32(lanes) - 1.0;
+  let far = f32(q.seed >> 12u) * 0.01 + u * L;
+  let phase = 8.5 * far + id + 0.38 * sin(2.8 * t + far);
+  let fold = 0.22 * sin(phase) + 0.16 * sin(phase * 1.7 + x * 5.0);
+  let at = W * (x + fold * (1.0 - x * x));
+  let roll = sin(31.0 * (far - t * sp * 1.28) + 3.0 * x + phase);
+  let along = normalize(d + side * (W * (1.7 * cos(phase) + 2.2 * cos(phase * 1.7 + x * 5.0))));
+  s.p = q.pos + d * u * L + side * at + nn * (0.004 + 0.003 * roll);
+  s.a = side * ((0.82 + 0.21 * roll) * W / f32(lanes));
+  s.b = along * min(L * 1.55 / count, L * min(u, 1.0 - u) + 0.012);
+  let curl = sin(phase + x * 9.0 + 0.7 * roll);
+  let normal = normalize(nn + side * (0.49 * curl) + along * (0.34 * roll));
+  let face = abs(dot(normal, normalize(EYE - s.p)));
+  let flash = 2.1 * pow(face, 96.0) + 0.38 * pow(1.0 - face, 5.0);
+  s.body = vec3f(0.033 + flash);
+  s.alpha = (0.46 + 0.105 * roll) * (1.0 - 0.45 * abs(x));
+  s.cover = 0.78;
+  s.lift = 0.016;
+  return s;
+}
+// Where it strikes. par: half width there, how hard (m/s), the way it came, litres a second; color.x: 1 on water, 0 on rock, then color.yz: which way that leans. Drops leap, more and higher the harder it strikes; the moving sheet takes the air driven in under the foot. Only much water from high up makes mist: none after a fall of a metre and a half, however much, all of it after six
 fn strikew(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   let id = f32(q.seed % 4096u); let r = h33(vec3f(f32(i), id, 13.0)); let r2 = h33(vec3f(f32(i), id, 14.0)); let k = (f32(i) + 0.5) / f32(n); let wet = q.color.x > 0.5; let W = q.par.x; let sp = q.par.y; let Q = q.par.w; let force = sqrt(Q) * sp; var s: Soft; let a0 = r.x * 6.2832; let e0 = vec3f(cos(a0), 0.0, sin(a0));
   let lean = vec3f(q.color.y, 0.0, q.color.z) * (1.0 - q.color.x); let foot = q.pos + e0 * W * 0.8 * sqrt(r.y);
-  if (k < 0.40 || !wet) { // drops that leap. Heavy ones fall back soon, on a parabola
-    let up = min(0.35 + 0.33 * sp, 2.6) * (0.35 + 0.65 * r2.x); let P = up / 4.905; let turn = floor(t / P + r.z); let tau = fract(t / P + r.z) * P; let g = h33(vec3f(f32(i), id, 15.0 + turn)); let a = g.x * 6.2832; let out = up * (0.15 + 0.65 * g.y); let e = vec3f(cos(a), 0.0, sin(a)); let vel = e * out + lean * up * 0.8 + vec3f(0.0, up - 9.81 * tau, 0.0); s.p = foot + (e * out + lean * up * 0.8) * tau + vec3f(0.0, up * tau - 4.905 * tau * tau, 0.0); let thin = 0.0009 + 0.0022 * g.z * g.z; s.b = vel * 0.006 + normalize(vel) * thin; s.a = normalize(cross(vel, vec3f(sin(a0), 0.2, cos(a0))) + vec3f(1e-5)) * thin; s.body = q_clear() * (0.8 + 2.6 * r2.y * r2.y); s.alpha = 0.55 * step(fract(r2.z + turn * 0.381), 0.45 + 0.2 * force); s.cover = 0.4; s.lift = 0.02; return s; }
-  if (k < 0.62) { // rings: four on their way at any time, broken, flat on the water, gone before a metre
-    let m = floor(r.y * 4.0); let P = 1.9; let f = fract(t / P + (m + 0.35 * h33(vec3f(m, id, 1.0)).x) * 0.25); let R = W + 0.03 + f * (0.42 + 0.10 * min(force, 4.0)); let o = vec3f(-e0.z, 0.0, e0.x); let wob = 0.05 * sin(a0 * 3.0 + m * 2.0) + 0.03 * sin(a0 * 7.0 + id); s.p = q.pos + e0 * R * (1.0 + wob) + vec3f(0.0, 0.006, 0.0); s.a = e0 * (0.003 + 0.010 * f); s.b = o * R * (0.05 + 0.07 * r2.x); s.body = q_clear() * 0.75; s.alpha = min(0.10 + 0.07 * force, 0.30) * (1.0 - f) * (1.0 - f) * smoothstep(0.0, 0.06, f) * smoothstep(0.25, 0.6, 0.5 + 0.5 * sin(a0 * 2.0 + m * 1.9 + id) + 0.3 * r2.y); s.cover = 0.15; return s; }
-  if (k < 0.93 || force < 2.2) { // froth: bubbles that come up round the foot, drift out and burst
-    let P = 0.5 + 1.1 * r2.x; let turn = floor(t / P + r.z); let f = fract(t / P + r.z); let g = h33(vec3f(f32(i), id, 17.0 + turn)); let a = g.x * 6.2832; let R = W * 0.7 * sqrt(g.y) + (0.03 + 0.075 * min(force, 4.5)) * (0.25 + 0.75 * f) * (0.3 + 0.9 * g.z); s.p = q.pos + vec3f(cos(a) * R, 0.004, sin(a) * R); let b = (0.0022 + 0.0075 * r2.y * r2.y * min(0.5 + 0.35 * force, 1.6)); s.a = vec3f(b, 0.0, 0.0); s.b = vec3f(0.0, 0.0, b * (0.8 + 0.4 * r2.z)); s.body = q_clear() * (0.55 + 0.7 * r2.z); s.alpha = min(0.22 + 0.14 * force, 0.62) * smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.65, f); s.cover = 0.75; return s; }
-  let P = 4.0 + 3.0 * r2.x; let f = fract(t / P + r.z); let big = smoothstep(2.2, 9.0, force) * smoothstep(5.4, 10.8, sp); s.p = foot + e0 * (0.15 + 0.9 * f * r2.y) + vec3f(0.0, 0.05 + 0.55 * f * r2.z, 0.0); s.a = vec3f(0.08 + 0.26 * f); s.body = q_clear() * 0.9; s.alpha = 0.045 * big * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.4, f); s.cover = 0.5; return s; }
+  // Drops, with a small fraction of mist at powerful impacts.
+  if (k < 0.93 || sp < 3.4 || force < 2.2) {
+    let up = min(0.35 + 0.33 * sp, 2.6) * (0.35 + 0.65 * r2.x); let P = up / 4.905; let turn = floor(t / P + r.z); let tau = fract(t / P + r.z) * P; let g = h33(vec3f(f32(i), id, 15.0 + turn)); let a = g.x * 6.2832; let out = up * (0.15 + 0.65 * g.y); let e = vec3f(cos(a), 0.0, sin(a)); let vel = e * out + lean * up * 0.8 + vec3f(0.0, up - 9.81 * tau, 0.0); s.p = foot + (e * out + lean * up * 0.8) * tau + vec3f(0.0, up * tau - 4.905 * tau * tau, 0.0); let thin = 0.0012 + 0.0030 * g.z * g.z; s.b = vel * 0.006 + normalize(vel) * thin; s.a = normalize(cross(vel, vec3f(sin(a0), 0.2, cos(a0))) + vec3f(1e-5)) * thin; s.body = vec3f(0.65 + 2.8 * r2.y * r2.y); s.alpha = 0.55 * step(fract(r2.z + turn * 0.381), 0.45 + 0.2 * force); s.cover = 0.4; s.lift = 0.02; return s; }
+  let P = 4.0 + 3.0 * r2.x; let f = fract(t / P + r.z); let big = smoothstep(2.2, 9.0, force) * smoothstep(3.4, 8.6, sp) * select(0.44, 1.0, wet); s.p = foot + e0 * (0.15 + 0.9 * f * r2.y) + vec3f(0.0, 0.05 + 0.55 * f * r2.z, 0.0); s.a = vec3f(0.08 + 0.26 * f); s.body = vec3f(0.78); s.alpha = 0.045 * big * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.4, f); s.cover = 0.5; return s; }
 // day falling through a hole: motes and thin mist in a widening shaft, turning slowly. par: radius above, height, how much wider below
 fn shaft(q: Alive, i: u32, n: u32, t: f32) -> Soft { let id = f32(q.seed & 65535u); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let f = fract(r.y + t * (0.004 + 0.004 * r2.x)); let R = q.par.x * (1.0 + (q.par.z - 1.0) * f); let a = r.x * 6.2832 + 0.02 * t * (r2.y - 0.5); let rr = R * sqrt(r.z); var s: Soft; s.p = q.pos + vec3f(cos(a) * rr + 0.05 * f * q.par.y, -f * q.par.y, sin(a) * rr + 0.05 * f * q.par.y); let sky = skylit(s.p, vec3f(0.0, 1.0, 0.0));
   let edge = smoothstep(0.0, 0.14, sky.x) * (1.0 - smoothstep(0.52, 1.0, rr / R)) * smoothstep(0.0, 0.07, f) * (1.0 - smoothstep(0.75, 1.0, f));
