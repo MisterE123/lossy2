@@ -111,6 +111,10 @@ impl Sight {
                 if let Some((_, p, _)) = engine.meets(eye, ray) { self.hits.push(p); }
             }}
         }
+        // Where the world is air to begin with, a wall between two places does
+        // not prove that there is no way round it: nothing is ruled out there.
+        // What the eye meets still comes first.
+        if !engine.env.solid { self.steps.clear(); self.queue.clear(); return ahead; }
         let c = (eye / CS).floor().as_ivec3();
         if c != self.center || self.steps.is_empty() { self.flood(c, |p| open(f, p)); }
         self.lead = (ahead.length().max(3.0) / CS).ceil() as i32;
