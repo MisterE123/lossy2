@@ -11,10 +11,10 @@ fn shaft(seed: u32) -> Dress {
     // A square shaft in a single bed. Flat faces make it possible to move
     // the plant with its rooting plane, without bending individual fronds.
     let air = Prim::cuboid(vec3(0., 4., 0.), Q, vec3(1.65, 4., 1.65), 0.).mat(BLOCK).carve();
-    Dress { bank: false, family: LIME, skins: vec![], base: 0., dry: false, ice: false, cold: false, f: Field::new(vec![air]),
+    Dress { bank: false, family: LIME, base: 0., dry: false, ice: false, cold: false, f: Field::new(vec![air]),
     o: Plan::default(), r: Dice(std::cell::RefCell::new(Rng::new(&[seed]))),
     seed, keep: vec![], banks: vec![], others: vec![], rooms: vec![], jets: vec![],
-    seen: HashMap::new(), feeder: None, lava: false, why: [0.; NC], many: HashMap::new() }
+    seen: HashMap::new(), skins: vec![], why: [0.; NC], many: HashMap::new() }
 }
 
 pub(in crate::scenes) fn cutting(kind: u32, seed: u32, at: Vec3) -> Alive {

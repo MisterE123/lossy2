@@ -57,37 +57,8 @@ impl Dress {
     fn sure(&mut self) {
         let mut out = std::collections::HashSet::new(); let game = self.seed & GAME != 0; let mut last: Vec<Aabb> = vec![]; /* only what is this place's own can be taken away: the stones of the neighbours were looked at by them */ let name = |p: &Prim| (p.pos.to_array().map(f32::to_bits), p.seed); let own: std::collections::HashSet<_> = self.o.prims.iter().filter(|p| p.mat == BLOCK).map(name).collect(); let ours: Vec<usize> = (0..self.f.ps.len()).filter(|i| { let p = &self.f.ps[*i]; p.mat == BLOCK && p.layer == L_GROWN && p.op == 0 && (!game || own.contains(&name(p))) }).collect(); for round in 0..if game { 60 } else { 5 } { let mut more = vec![]; for &i in &ours { let p = &self.f.ps[i]; if game && round > 0 && !last.iter().any(|b| b.hits(p.lo, p.hi)) { continue; } if out.contains(&i) { continue; } if !firm(&self.f, p, &|k| k == i || out.contains(&k)) { more.push(i); } } if more.is_empty() { break; } last = more.iter().map(|i| Aabb { lo: self.f.ps[*i].lo, hi: self.f.ps[*i].hi }.grow(0.02)).collect(); out.extend(more); }
         let same = |a: &Prim, b: &Prim| a.pos == b.pos && a.size == b.size && a.seed == b.seed; let gone: Vec<Prim> = out.iter().map(|i| self.f.ps[*i]).collect(); self.o.prims.retain(|p| p.mat != BLOCK || !gone.iter().any(|g| same(g, p)));
-        // A detailed cast and its stand-in leave together if the rock
-        // under their anchor was just rejected. A set rooted in a flow
-        // front can already be clear of the original wall.
-        if !out.is_empty() && !self.ice && !self.lava {
-            self.o.sets.retain(|s| {
-                let p = s.pos;
-                !gone.iter().any(|b| p.cmpge(b.lo).all() && p.cmple(b.hi).all()) ||
-                    self.f.d(p) > 0.006 || self.f.but(p, &|k| out.contains(&k)) < 0.012
-            });
-        }
-        let ps = &self.o.prims; let g: Vec<usize> = (0..ps.len()).filter(|i| ps[*i].op == 0 && ps[*i].mat != BLOCK && (matches!(ps[*i].mat, FLOW | DRIP | CURTAIN) || ps[*i].layer >= L_GROWN)).collect(); let own = Field::new(g.iter().map(|i| ps[*i]).collect()); let mut root: Vec<usize> = (0..g.len()).collect(); let mut held = vec![false; g.len()]; fn top(r: &[usize], mut i: usize) -> usize { while r[i] != i { i = r[i]; } i }
-        for (i, p) in own.ps.iter().enumerate() {
-            let mut dice = Rng::new(&[p.seed, i as u32, 88]);
-            for _ in 0..40 {
-                let w = within(p, &mut dice);
-                if crate::sdf::prim(p, w) > 0.0 { continue; }
-                if !held[i] && self.f.but(w, &|k| out.contains(&k) || self.f.ps[k].mat == FLOW && same(p, &self.f.ps[k])) < -0.001 { held[i] = true; }
-                for &j in own.near(w) {
-                    // A cell can hold a whole cascade. Only overlapping
-                    // bounds need a distance test at this sample point.
-                    let j = j as usize;
-                    if i == j || held[i] && held[j] { continue; }
-                    let other = &own.ps[j];
-                    if w.cmplt(other.lo).any() || w.cmpgt(other.hi).any() { continue; }
-                    if crate::sdf::prim(other, w) < 0.0 {
-                        let (x, y) = (top(&root, i), top(&root, j));
-                        root[x] = y;
-                    }
-                }
-            }
-        }
+        let ps = &self.o.prims; let g: Vec<usize> = (0..ps.len()).filter(|i| ps[*i].op == 0 && ps[*i].layer >= L_GROWN && ps[*i].mat != BLOCK).collect(); let own = Field::new(g.iter().map(|i| ps[*i]).collect()); let mut root: Vec<usize> = (0..g.len()).collect(); let mut held = vec![false; g.len()]; fn top(r: &[usize], mut i: usize) -> usize { while r[i] != i { i = r[i]; } i }
+        for (i, p) in own.ps.iter().enumerate() { let mut dice = Rng::new(&[p.seed, i as u32, 88]); for k in 0..40 { let _ = k; let w = within(p, &mut dice); if crate::sdf::prim(p, w) > 0.0 { continue; } if !held[i] && self.f.but(w, &|k| out.contains(&k)) < -0.001 { held[i] = true; } for &j in own.near(w) { let j = j as usize; if j != i && crate::sdf::prim(&own.ps[j], w) < 0.0 { let (x, y) = (top(&root, i), top(&root, j)); root[x] = y; } } } }
         let mut ok = vec![false; g.len()]; for i in 0..g.len() { if held[i] { ok[top(&root, i)] = true; } } let lost: std::collections::HashSet<usize> = (0..g.len()).filter(|i| !ok[top(&root, *i)]).map(|i| g[i]).collect(); let mut i = 0; self.o.prims.retain(|_| { i += 1; !lost.contains(&(i - 1)) });
     }
     /// is this bit of ground mine to furnish? Where a room and its ways overlap only one of them does it
