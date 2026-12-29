@@ -49,7 +49,9 @@ impl Build<'_> {
                 f.block([0., h*0.5, 0.], [w+pad, h*0.5+pad, end+pad])
             }
         };
-        if raw {
+        if s.usage=="Squeeze" && s.lining=="Raw rock" {
+            self.adit(f,l,w,h);
+        } else if raw {
             let extra = if timber {0.23} else {0.09};
             self.out.add(Prim::vault(f.p, f.q, w+extra, h-rise, rise+extra, end+0.16).carve().mat(3).seed(self.key & 0x7fff_ffff));
             // Keep the surveyed core clear where concrete overlaps an unlined heading.

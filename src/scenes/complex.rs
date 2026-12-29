@@ -9,6 +9,7 @@ use crate::sdf::gn;
 use std::f32::consts::{PI, FRAC_PI_2};
 #[path = "complex_build/acoustics.rs"] mod acoustics;
 #[path = "complex_build/shell.rs"] mod shell;
+#[path = "complex_build/adit.rs"] mod adit;
 #[path = "complex_build/shaft.rs"] mod shaft;
 #[path = "complex_build/fabric.rs"] mod fabric;
 #[path = "complex_build/services.rs"] mod services;
