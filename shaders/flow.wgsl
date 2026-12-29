@@ -19,10 +19,9 @@ fn restAt(q: vec2f) -> vec2f { which = -1; lid = false; by = q; var best = 1e9; 
       let bits = wetLoad(w, vec2i((q - w.lo.xz) / 0.25));
       gas = gasDepth(bits);
       if (wetFilm(w, c) && ((bits >> 18u) & 127u) != 0u) {
-        let left = select(0.0, w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 8191u) * 0.001, (w.mask.w >> 31u) == 1u);
-        let full = w.level + left + f32(c & 65535u) * 0.001 - 32.768 + f32(bitcast<i32>(bits << 14u) >> 26u) * 0.05;
-        let bed = full - f32((bits >> 18u) & 127u) * 0.01;
-        l = full - left * f32(bits >> 25u) / 64.0;
+        let column = filmColumn(w, c, bits);
+        let bed = column.x;
+        l = column.y;
         if (l <= bed) { continue; }
         low = vec2f(bed, bed + 0.01);
       }

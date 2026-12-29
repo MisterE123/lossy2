@@ -289,6 +289,24 @@ fn solve(seed: u32, i: i32, j: i32, high: bool) -> Laid {
     /* what lies in the next square is its own affair: of a cell of a sheet its column of air says so, of one that was added at the shore the air next to that height, if there is any */ let other = |a: u32, k: usize, l: f32| if a != u32::MAX { !ours(&air[a as usize]) } else { let mut v = col[k].iter().map(|b| &air[*b as usize]).filter(|b| (b.b - l).abs() < 3.0).peekable(); v.peek().is_some() && v.all(|b| !ours(b)) };
     let round = |k: usize| RING.iter().filter_map(move |(dx, dz)| { let (a, b) = ((k % n) as i32 + dx, (k / n) as i32 + dz); (a >= 0 && b >= 0 && a < n as i32 && b < n as i32).then(|| a as usize + n * b as usize) }); let mut out: Vec<Bead> = vec![]; let (ox, oz) = ((lo.x / WS).round() as i32, (lo.z / WS).round() as i32);
     for (s, (mut col, _)) in bodies.into_iter().enumerate() { let who = &who[s]; let mut part: Vec<f32> = who.iter().map(|a| if *a == u32::MAX { 1.0 } else { share[*a as usize] }).collect(); let mut film: Vec<Option<(f32, f32)>> = who.iter().map(|a| if *a == u32::MAX { None } else { under[*a as usize] }).collect(); let was: Vec<bool> = col.iter().map(|c| c.is_some()).collect(); /* only what is wet and what lies beside it is looked at: a sheet is mostly far smaller than the square */ let mut act: Vec<usize> = (0..n * n).filter(|k| was[*k]).collect();
+        // The slope above was measured before digging the spring bowls.
+        // A column lowered by the cut now holds standing water, even
+        // where the old bank carried only a film. Keep its discharge.
+        if with.is_some() {
+            for &k in &act {
+                if film[k].is_none() { continue; }
+                let Some((t, depth, true)) = &mut col[k] else { continue };
+                let p = mid(k, t.level - FILM - 0.008);
+                if !ends.iter().any(|m| m.does == Does::Springs &&
+                    (m.p.y - t.level).abs() < 0.12 &&
+                    m.pool.iter().any(|(c, r)| flat(p - *c).length() < *r)) { continue; }
+                let Some(g) = fl.cast(p, Vec3::NEG_Y, 1.5) else { continue };
+                if t.level - g.y > 0.10 && raw.d(g) < -0.025 {
+                    *depth = t.level - g.y;
+                    film[k] = None;
+                }
+            }
+        }
         // how far the flood must have risen: up over the lowest ground on its way
         let mut need = vec![if high { f32::INFINITY } else { 0.0 }; n * n]; if high { let dry = |k: usize| col[k].filter(|q| q.2).map(|q| (SURGE - (q.1 + WS * 0.5) / part[k].max(0.05)).max(0.0)); let mut go = std::collections::BinaryHeap::new(); let key = |v: f32| std::cmp::Reverse((v * 1e4) as i32); for &k in &act { if dry(k).is_some_and(|d| d < 0.05) { need[k] = 0.0; go.push((key(0.0), k)); } } while let Some((c, k)) = go.pop() { if c != key(need[k]) { continue; } for q in [k.wrapping_sub(1), k + 1, k.wrapping_sub(n), k + n] { if q >= n * n { continue; } let Some(d) = dry(q) else { continue }; let v = d.max(need[k]); if v < need[q] - 1e-3 { need[q] = v; go.push((key(v), q)); } } } let low = need.clone(); let mut v: Vec<usize> = act.iter().flat_map(|k| round(*k)).chain(act.iter().copied()).collect(); v.sort_unstable(); v.dedup(); for k in v { for q in round(k) { need[k] = need[k].min(low[q]); } } }
         // The water was led over the rock as it was before its springs and holes were dug. What the digging has opened right beside a surface fills as high as that: else the surface ended in a straight line along the cells, and beyond it lay a dry floor lower than the water

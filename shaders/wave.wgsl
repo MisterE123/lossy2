@@ -36,17 +36,25 @@ fn impactAt(p: vec3f, sprayRock: bool) -> f32 {
   return min(gas, 0.085);
 }
 // Apparent elevation is gas volume. It never enters pressure or flux.
-fn bubbleLift(gas: vec2f, q: vec2f) -> f32 {
-  let h = 0.48 * gas.x + gas.y;
-  if (h <= 0.0) { return 0.0; }
-  return h * (1.0 + 0.23 * sin(dot(q, vec2f(26.3, 19.7)) + 13.0 * wu.at.z));
+// Only air that has reached the top raises the visible interface.
+// Most of a plume is submerged. Keep the same emergence law for
+// the intersection and for its derivative in waveAt.
+fn bubbleLift(gas: vec2f, depth: f32) -> f32 {
+  return min(0.12 * gas.x + gas.y, 0.18 * max(depth, 0.0));
 }
 fn wvAt(c: vec2i) -> u32 { return u32(c.x & (WN - 1)) + u32(WN) * u32(c.y & (WN - 1)); }
 // which cell of the world lies in a place of the store: the store repeats every 256 cells, so the key says which 256 (whole numbers, exact as f32; it repeats after 84 km)
 fn wvKey(c: vec2i) -> f32 { let b = (c >> vec2u(8u)) & vec2i(4095); return f32(b.x + 4096 * b.y + 1); }
 // The square itself says which cells there are. The strip that it has just left still lies in the store under its old key, for the walker may turn back, but a place there belongs to a cell on the other side now: water that ran into it would come to nobody
 fn wvIn(c: vec2i) -> bool { return all(c >= wu.org.xy) && all(c < wu.org.xy + WN); }
-fn wvBed(c: vec2i) -> vec4f { let b = wbd[wvAt(c)]; if (!wvIn(c) || b.z != wvKey(c)) { return vec4f(0.0); } return b; }
+fn wvInside(c: vec2i) -> vec4f {
+  let b = wbd[wvAt(c)];
+  return select(vec4f(0.0), b, b.z == wvKey(c));
+}
+fn wvBed(c: vec2i) -> vec4f {
+  if (!wvIn(c)) { return vec4f(0.0); }
+  return wvInside(c);
+}
 // how murky what is stirred up makes the water at a place, per metre: by mud, by sand. Both are weighed by how much water there is, so that at the shore, where it ends, nothing stands out. The square holds one water for each cell, and the place may lie in another one, a storey higher or lower: only what stands about as high as the place itself has a say, 15 cm more or less in full and from 40 cm on not at all
 fn siltAt(at: vec3f) -> vec2f { let q = at.xz; let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (wu.org.w == 0 || any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return vec2f(0.0); } let f = p - vec2f(c); let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); var o = vec3f(0.0);
   for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvBed(k); if (b.w > 0.5) { let m = wsa[wvAt(k) + SILT].xyz; let off = max(b.x - at.y, at.y - b.x - m.z); o += clamp((0.40 - off) * 4.0, 0.0, 1.0) * wx[i + 1] * wz[j + 1] * m; } } } return o.xy / max(o.z, 0.01); }
@@ -58,13 +66,16 @@ fn ringed(q: vec2f, rest: f32, deep: f32, fine: f32) -> vec2f { var o = vec2f(0.
     /* the skin of water at 10 degrees wears short waves out; after six seconds nothing is left to see */ let high = R2 * R2 * z.w / 8.0 * k * k * k * exp(-k * k * (0.25 * R2 + 0.0000026 * t)) / sqrt(k * r * t * bend) * smoothstep(vec2f(fine), vec2f(2.0 * fine), 6.283 / k);
     o -= w / r * dot(k * high, sin(f * t - k * r + vec2f(0.0, 1.5708))) * exp(1.05 * in_) * smoothstep(6.0, 4.0, t); } return o * smoothstep(0.004, 0.03, deep); }
 // the water over a place, smooth from cell to cell; g: how its whole surface slopes
-fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { return o; } let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return o; } let f = p - vec2f(c); let mid = wvBed(c); if (mid.w < 0.5) { return o; } let m = wsa[wvAt(c)];
+fn waveAt(q: vec2f) -> Wave { var o: Wave; o.ok = false; if (wu.org.w == 0) { return o; } let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return o; } let f = p - vec2f(c);
+  // The one-cell inset above covers all nine neighbours. Check the
+  // stored key at each tap, but test the square only once per ray step.
+  let mid = wvInside(c); if (mid.w < 0.5) { return o; } let m = wsa[wvAt(c)];
   let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); let dx = vec3f(f.x - 0.5, -2.0 * f.x, f.x + 0.5); let dz = vec3f(f.y - 0.5, -2.0 * f.y, f.y + 0.5);
-  o.ok = true; for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvBed(k); var s = m; var r = mid.y; var d = mid.x; if (b.w > 0.5 && abs(b.y - mid.y) < 0.3) { s = wsa[wvAt(k)]; r = b.y; d = b.x; } let w = wx[i + 1] * wz[j + 1]; o.e += w * s.x; o.rest += w * r; o.v += w * s.yz; var lift = 0.0;
+  o.ok = true; for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvInside(k); var s = m; var r = mid.y; var d = mid.x; if (b.w > 0.5 && abs(b.y - mid.y) < 0.3) { s = wsa[wvAt(k)]; r = b.y; d = b.x; } let w = wx[i + 1] * wz[j + 1]; o.e += w * s.x; o.rest += w * r; o.v += w * s.yz; var lift = 0.0;
     if (s.w != 0.0) {
       let gas = airOf(s.w);
       o.gas += w * gas;
-      lift = 0.48 * gas.x + gas.y;
+      lift = bubbleLift(gas, r + s.x - d);
     }
     o.deep += w * max(r + s.x - d, 0.0); o.g += vec2f(dx[i + 1] * wz[j + 1], wx[i + 1] * dz[j + 1]) * (r + s.x + lift) / WD; } } return o; }
 // the small ripples that running water carries along: two drifts take turns, so that none is drawn out for ever. k1, k2: how much of the coarse and the fine ones can be seen. They stand across the way of the water, the finest are only two or three centimetres long: those gather the light on the bed
