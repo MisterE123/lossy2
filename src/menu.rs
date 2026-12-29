@@ -31,7 +31,7 @@ pub fn name(id: &str) -> &str { PLACES.iter().find(|p| p.0 == id).map_or(id, |p|
 const NAMED: f32 = 3.0; const RISE: f32 = 1.2; const LEAVES: f32 = 9.0; const GONE: f32 = 10.8;
 /// how plainly the name stands there
 fn named(t: f32) -> f32 { ((t - NAMED) / RISE).min((GONE - t) / (GONE - LEAVES)).clamp(0.0, 1.0) }
-const KEYS: [(&str, &str); 22] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F6", "name the spot where you stand"), ("F7", "places you have named; creative mode goes there"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
+const KEYS: [(&str, &str); 26] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F6", "name the spot where you stand"), ("F7", "places you have named; creative mode goes there"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk, swim where you look, wiggle in a squeeze"), ("Shift", "run or swim hard"), ("Space", "jump, grip, reach prone, rise in water"), ("C or Ctrl", "stoop or dive"), ("Z or X", "crawl"), ("Q", "turn sideways"), ("Right mouse", "breathe out and sink"), ("I / U", "select gear / put on, remove or swap suits"), ("B", "push bag, drag, leave, pick up nearby"), ("F", "lamp"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
 #[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Begin, Resume(usize), Title, Tune, Apply, Place(usize), Louder(f32), Checkpoints, Spots, /// the list of named places; a name has been typed; one of them is to be forgotten
     Places, Named, Forget(usize), /// jump to one of the spots of this place
     Spot(usize), Credits, Quit, Close }
@@ -236,7 +236,7 @@ impl Menu {
                 if p==Worlds {
                     for (k,id) in ["caverns","caves","forest","library"].into_iter().enumerate() {
                         let stand=crate::stay::Stand::eye(glam::Vec3::ZERO,0.0,0.0);
-                        m.deck.worlds.push(crate::saves::Point { auto:false, mode:crate::mode::Mode::Creative, word:String::new(), id:id.into(), seed:1073741823-k as u32,
+                        m.deck.worlds.push(crate::saves::Point { kit:crate::kit::Kit::start(), auto:false, mode:crate::mode::Mode::Creative, word:String::new(), id:id.into(), seed:1073741823-k as u32,
                             stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true, name:String::new(), gone:false });
                     }
                 }
