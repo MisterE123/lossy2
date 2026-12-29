@@ -1,5 +1,13 @@
 # What is new
 
+## BR
+- The aquarium's parking lots are crooked courts of many sizes, closed in by hundreds of buildings, with ramps, raised
+  paving and parking garages above and below ground.
+- Its tanks have a filter pump: real water is drawn in at one end and falls from a chute at the other, and that moves the
+  tank. The dry strip behind some panes is closed.
+- The brown patches in the brook that looked dry show their water.
+- Known: hard edges of light, angular rocks and sparse kelp in the aquarium.
+
 ## BQ
 - Your body no longer hangs on railings, stairs and door frames: it feels what is built exactly, and arms and legs give
   way instead of holding you. In 1,440 simulated walks all arrived; before, 122 did not.
