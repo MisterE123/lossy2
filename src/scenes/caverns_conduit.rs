@@ -88,23 +88,30 @@ fn conduits(seed: u32, n: &Net, all: &[(Pt, usize, usize)], par: &[usize],
         if ends.iter().any(|(_,e): &(usize,Conduit)| e.path[0].distance(base)<3.0) { continue; }
         ends.push((a,Conduit {run:r,segment:k.min(run.pts.len()-2),path,sink,spring:!sink,rate:q,width,rock}));
     }
-    // A dry interval can carry the very same water. Only pair down the
-    // parent chain, never merely because two independent brooks pass close.
+    // Where one stream sinks and another comes out lower down within reach,
+    // it is the same water: first the one down the parent chain, else the
+    // nearest that a clear way leads to.
     let mut taken = vec![false;ends.len()];
     for i in 0..ends.len() {
         if !ends[i].1.sink { continue; }
         let mut b=par[ends[i].0];
         while b!=usize::MAX && !wet(b) { b=par[b]; }
-        let Some(j)=ends.iter().position(|(a,e)| *a==b && e.spring) else {continue};
-        if taken[j] {continue;}
-        let (u,v)=(&ends[i].1,&ends[j].1);
-        let drop=u.path[0].y-v.path[0].y;
-        let span=flat(u.path[2]-v.path[2]).length();
-        if !(3.0..=32.0).contains(&span) || drop<0.015*span || drop*u.width>0.064*span {continue;}
+        let u=&ends[i].1;
         // The same clearance rule applies between the two elbows. Reject
         // shortcuts through a third gallery or the floor of a perched pool.
-        let steps=(span/0.45).ceil() as usize;
-        if !(0..=steps).all(|k|clear(u.path[2].lerp(v.path[2],k as f32/steps as f32),u.width+0.18)) {continue;}
+        let reach=|j:usize| {
+            let (a,v)=(ends[j].0,&ends[j].1);
+            if !v.spring || v.sink || taken[j] {return None;}
+            let drop=u.path[0].y-v.path[0].y;
+            let span=flat(u.path[2]-v.path[2]).length();
+            if !(3.0..=32.0).contains(&span) || drop<0.015*span || drop*u.width>0.064*span {return None;}
+            let steps=(span/0.45).ceil() as usize;
+            (0..=steps).all(|k|clear(u.path[2].lerp(v.path[2],k as f32/steps as f32),u.width+0.18))
+                .then_some((a!=b,span,j))
+        };
+        let found=(0..ends.len()).filter_map(reach).min_by(|a,b|a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let Some((_,_,j))=found else {continue};
+        let v=&ends[j].1;
         let other=v.path[..3].to_vec();
         let c=&mut ends[i].1;
         c.path.truncate(3);
@@ -137,15 +144,15 @@ impl Conduit {
             let (a,b)=(w[0],w[1]);
             let side=flat(b-a).normalize_or(Vec3::X).cross(Vec3::Y);
             let centre=(a+b)*0.5+side*self.width*0.32;
-            let up=Vec3::Y*if open {0.12} else {0.006};
-            let h=if open {0.24} else {NO_BODY*0.67};
+            let up=Vec3::Y*if open {0.09} else {0.006};
+            let h=if open {0.17} else {NO_BODY*0.67};
             let w=self.width;
             let radius=|p| w*(0.93-0.52*strata::strata(p).r);
             let mut p=Prim::bezier(a+up,centre+up,b+up,radius(a),radius(b),h/w)
                 // Macro relief belongs to the parent wall. Reapplying a whole
                 // bed displacement to the polished throat can seal it, or open
                 // it to body size. The rock still sets its section and strike.
-                .mat(if open {COBBLE} else {WORN}).carve().layer(L_DUG).blend(if open {0.10} else {0.008});
+                .mat(if open {COBBLE} else {WORN}).carve().layer(L_DUG).blend(if open {0.05} else {0.008});
             if open {
                 floods(&mut p,(self.rate*5.0).min(0.95),true);
                 let pos=if i==0 {b} else {a};
@@ -166,6 +173,21 @@ impl Conduit {
                         inset+=size*r.range(2.4,5.6);
                     }
                 }
+                // No mouth is a smooth arch: it is eaten out unevenly, and a
+                // thin bed beside it has gone further than the rest.
+                let at=|u:f32| a.lerp(b,u)+side*w*1.28*u*(1.0-u)*0.5;
+                for k in 0..4 {
+                    let u=k as f32/4.0+r.range(0.02,0.2);
+                    let c=at(u)+side*w*r.range(-0.55,0.55)+Vec3::Y*r.range(0.02,0.12);
+                    let mut bite=Prim::bezier(c-along*0.14,c,c+along*0.14,w*r.range(0.3,0.6),w*r.range(0.2,0.5),r.range(0.2,0.3))
+                        .mat(COBBLE).carve().layer(L_DUG).blend(0.025);
+                    floods(&mut bite,(self.rate*5.0).min(0.95),true);
+                    plan.prims.push(bite);
+                }
+                let off=side*w*if r.chance(0.5) {0.55} else {-0.55}+Vec3::Y*r.range(0.13,0.19);
+                let slot=Prim::bezier(a+off,centre+off,b+off,w*r.range(0.7,1.0),w*r.range(0.7,1.0),0.07)
+                    .mat(WORN).carve().layer(L_DUG).blend(0.02);
+                plan.prims.push(slot);
                 plan.sounds.push(Sound {pos,kind:"stream",gain:(self.rate.sqrt()*1.8).min(0.85),seed:hash(&[pos.x.to_bits(),pos.z.to_bits()])});
             }
             plan.prims.push(p);
