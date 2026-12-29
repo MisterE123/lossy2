@@ -220,6 +220,22 @@ fn stack(seed: u32, rock: &CoastRock, p: Vec3, w: f32, h: f32, rm: u32, key: u32
         let hit = mid - face * (width + 0.36) + Vec3::Y * 0.28;
         v.push(Prim::cuboid(hit, yawq(facing(long)), vec3(0.36 + bite, 0.42 + 0.32 * age, len * 1.07), 0.24)
             .carve().layer(L_DUG).mat(rm).blend(0.12));
+        // At a weak bed below a harder one the lower face retreats.
+        // Stop inside this rib. The course above still bears on its core.
+        if width > 0.9 && cap > 3.0 {
+            let mut joint = Rng::new(&[key, i as u32, 0x3f8]);
+            let at = mid + axis * (cap * joint.range(0.28, 0.83) / axis.y);
+            let lip = CoastRock::parting(at);
+            let lower = strata::strata(lip - Vec3::Y * 0.04);
+            let upper = strata::strata(lip + Vec3::Y * 0.04);
+            if upper.r > lower.r && lip.y > p.y + 1.1 && lip.y < top.y - 0.5 {
+                let depth = (0.13 + (upper.r - lower.r) * (1.4 + age)).min(width * 0.36);
+                let hh = ((lower.hi - lower.lo) * 0.45).clamp(0.08, 0.57);
+                let centre = lip - face * width - axis * hh + long * len * joint.range(-0.3, 0.3);
+                v.push(Prim::cuboid(centre, rot, vec3(depth, hh, len * 0.81), 0.055)
+                    .carve().layer(L_DUG).mat(rm).blend(0.055));
+            }
+        }
         a = b;
     }
     // Broken wave platform. Its high end is buried in the standing ribs.
@@ -293,6 +309,34 @@ fn sea_sights(seed: u32, c: &Country, cave: bool) -> Vec<(String, Vec3, f32, f32
 #[cfg(test)] mod basin_tests { use super::*;
     /// these tests need the sea in the game: without SEA=1 one calls itself again with it
     fn with_sea(name: &str) -> bool { if seas_on() { return true; } let o = std::process::Command::new(std::env::current_exe().unwrap()).args([&format!("scenes::caverns::basin_tests::{name}"), "--exact", "--nocapture"]).env("SEA", "1").output().unwrap(); print!("{}", String::from_utf8_lossy(&o.stdout)); assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("1 passed"), "{}", String::from_utf8_lossy(&o.stderr)); false }
+    #[test]
+    fn coast2_floor_blocks_leave_the_throat_clear() {
+        if !with_sea("coast2_floor_blocks_leave_the_throat_clear") { return; }
+        let mut count = 0;
+        for seed in [7, 18, 3] {
+            let (_, sea) = seas(seed | GAME, 5).into_iter().next().unwrap();
+            for cave in &sea.caves {
+                for pair in cave.pts.windows(2) {
+                    let (a, b) = (&pair[0], &pair[1]);
+                    let make = || {
+                        let mut prims = Vec::new();
+                        joint_cave(&mut prims, a, b, LIME, cave.key, &mut Rng::new(&[seed, cave.key]));
+                        prims
+                    };
+                    let v = make();
+                    assert_eq!(bytemuck::cast_slice::<Prim, u8>(&v), bytemuck::cast_slice::<Prim, u8>(&make()));
+                    let right = flat(b.p - a.p).normalize_or(Vec3::Z).cross(Vec3::Y);
+                    for rock in v.iter().filter(|p| p.op == Op::Add as u32) {
+                        let clearance = (rock.pos - (a.p + b.p) * 0.5).dot(right).abs() - rock.size.x;
+                        assert!(clearance > 0.9, "floor block in the passage at {:?}", rock.pos);
+                        assert!(rock.lo.y < sea.y - MIDST);
+                        count += 1;
+                    }
+                }
+            }
+        }
+        assert!(count > 0);
+    }
     #[test]
     fn sea_spectrum_stays_in_its_envelope() {
         let mut pl = Plan::default();

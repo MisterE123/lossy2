@@ -2,13 +2,13 @@
 // Only distance in the glowing air counts. Keep some separation between
 // the first few headlands, then close the view before the last loaded rock.
 fn seaTau(r: f32) -> f32 {
-  let q = r / 50.0;
-  let veil = smoothstep(46.0, 61.0, r);
-  return 0.0055 * r + q * q * q + 5.0 * veil * veil;
+  let q = r / 59.0;
+  let veil = smoothstep(59.0, 70.0, r);
+  return 0.0037 * r + q * q * q + 6.0 * veil * veil;
 }
 // Clearer at the foot of the cliff than in the cloud over its head.
 fn seaLid(y: f32) -> f32 {
-  return 0.009 * smoothstep(0.8, 8.0, y) + 0.16 * smoothstep(12.0, 35.0, y);
+  return 0.004 * smoothstep(1.0, 9.0, y) + 0.16 * smoothstep(14.0, 34.0, y);
 }
 // what shines out of the fog where it is thick
 const SEA_DAY = vec3f(0.60, 0.68, 0.71);
@@ -17,36 +17,34 @@ const SEA_BODY = vec3f(0.012, 0.060, 0.052);
 fn seaHere() -> bool { let w = waters[0]; return w.flow > 1.0 && w.mask.x > 0u && w.mask.z == 0u; }
 // the fog in one place, off metres from the cliffs (under 0: out on the water), y over the water: at the foot of a cliff half of the sky is missing
 fn seaDay(off: f32, y: f32) -> vec3f { return SEA_DAY * mix(0.50, 1.0, smoothstep(3.0, -30.0, off)) * mix(0.80, 1.12, smoothstep(-2.0, 45.0, y)); }
-// The light of the fog between o and T metres on, and (w) how much of what lies behind comes through. The steps lie at the same distances for every sight line, whatever it meets, and only the last is cut short: were they measured by the length of the line, the fog before a rock and beside it would be two different sums
-fn seaAir(o: vec3f, d: vec3f, T: f32) -> vec4f { let w = waters[0]; let far = min(T, 110.0); var a0 = seaOff(w, o.xz); if (a0 > 1.7 * far * length(d.xz) + 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
-  let facing = dot(d.xz, vec2f(-0.81, 0.586));
-  let light = 1.0 + 0.19 * facing + 0.10 * max(d.y, 0.0);
-  var left = 1.0;
-  var way = 0.0;
-  var tau = 0.0;
-  var L = vec3f(0.0);
-  var t0 = 0.0;
-  for (var i = 1; i <= 10; i++) {
-    let u = f32(i) * 0.1;
-    let t = min(110.0 * u * (0.35 + 0.65 * u), far);
-    let a1 = seaOff(w, o.xz + d.xz * t);
-    let lo = min(a0, a1);
-    let hi = max(a0, a1);
-    let f = select(sat(-lo / max(hi - lo, 1e-3)), 1.0, hi < 0.0);
-    if (f > 0.0) {
-      let y = o.y + d.y * 0.5 * (t + t0) - w.level;
-      way += f * (t - t0);
-      let next = seaTau(way);
-      let transmission = exp(-(next - tau + f * (t - t0) * seaLid(y)));
-      L += left * (1.0 - transmission) * seaDay(min(0.5 * (a0 + a1), 0.0), y);
-      left *= transmission;
-      tau = next;
-    }
-    if (t >= far || left < 0.00025) { break; }
-    a0 = a1;
-    t0 = t;
-  }
-  return vec4f(L * light, left);
+// Clip two chords against the existing shoreline. The first ends near
+// the mouth, where it matters which part of the line was in the dark.
+// Optical thickness is an integral in metres of open air, not ray steps.
+fn openPart(a: f32, b: f32) -> f32 {
+  let low = min(a, b);
+  return select(sat(-low / max(abs(a - b), 0.001)), 1.0, max(a, b) <= 0.0);
+}
+fn seaAir(o: vec3f, d: vec3f, T: f32) -> vec4f {
+  let w = waters[0];
+  let far = min(T, 100.0);
+  let a = seaOff(w, o.xz);
+  if (a > 1.7 * far * length(d.xz) + 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0); }
+  let mid = min(far * 0.5, max(17.0, a + 9.0));
+  let m = o + mid * d;
+  let b = seaOff(w, m.xz);
+  let c = seaOff(w, o.xz + far * d.xz);
+  let near = mid * openPart(a, b);
+  let way = near + (far - mid) * openPart(b, c);
+  let y = o.y + 0.5 * d.y * far - w.level;
+  // Low banks slope across the water. The high lid and far closure
+  // never thin, even in a gap between banks.
+  let drift = 2.2 + 3.8 * sin(dot(m.xz, vec2f(0.081, -0.053))) + 1.9 * sin(dot(m.xz, vec2f(0.039, 0.128)));
+  let band = 1.0 - smoothstep(0.0, 4.8, abs(y - drift));
+  let tau = seaTau(way) + way * (seaLid(y) + 0.010 * band);
+  let left = exp(-tau);
+  let light = 1.0 + 0.21 * dot(d.xz, vec2f(-0.81, 0.586)) + 0.10 * max(d.y, 0.0);
+  let off = min(0.0, 0.5 * b + 0.25 * (min(a, 0.0) + min(c, 0.0)));
+  return vec4f(seaDay(off, y) * light * (1.0 - left), left);
 }
 // the day over a place, looking straight up: all of it out on the water, less and less into the caves
 fn seaUp(p: vec3f) -> vec3f { let w = waters[0]; let off = seaOff(w, p.xz); return seaDay(off, p.y - w.level) * exp(-max(off, 0.0) / 6.0); }
@@ -66,7 +64,7 @@ fn seaLook(o: vec3f, d: vec3f, T: f32, met: bool, wet: bool) -> vec3f { let l = 
 // What the sea does to the rock that it reaches. From below: a crust of brown and purple weed as far as it is hardly ever dry, a pale belt of shells, a black one of lichen that lives on the spray, and over that bare rock, bleached and streaked by rain where it stands under the open sky. Their edges are ragged and follow every hollow. In the caves, where the waves die, the belts lie closer together and fade out
 fn tide(m0: Mat, p: vec3f, n: vec3f, rock: bool, sand: bool, fresh: bool, seam: f32) -> Mat { let w = waters[0]; let y = p.y - w.level; var m = m0; if (!rock && !sand) { return m; } let off = seaOff(w, p.xz); if (off > 75.0) { return m; }
   if (sand) { /* what the waves have run over is dark and firm */ if (y > 1.2) { return m; } return wetten(m, 0.85 * smoothstep(0.55, 0.10, y + 0.12 * gn(p * vec3f(0.7, 0.0, 0.7)))); }
-  let live = exp(-max(off - 4.0, 0.0) / 22.0); let s = mix(0.35, 1.0, live); let a = gn(p * vec3f(0.55, 0.3, 0.55) + 3.0); let b = gn(p * 2.1 + 7.0); let c = gn(p * 7.3); let d = gn(p * 27.0 + 1.0); let h = y / s + 0.26 * a + 0.16 * b + 0.07 * c;
+  let live = exp(-max(off - 4.0, 0.0) / 22.0); let s = max(0.12, (w.flow - 1.0) * 1.5 * calmed(p.xz)); let a = gn(p * vec3f(0.55, 0.3, 0.55) + 3.0); let b = gn(p * 2.1 + 7.0); let c = gn(p * 7.3); let d = gn(p * 27.0 + 1.0); let h = y / s + 0.26 * a + 0.16 * b + 0.07 * c;
   if (off < 9.0 && y > 0.35) {
     let exposure = (1.0 - smoothstep(1.0, 9.0, off)) * smoothstep(0.35, 2.0, h);
     let grain = 0.27 * c + 0.21 * d;
@@ -86,7 +84,7 @@ fn tide(m0: Mat, p: vec3f, n: vec3f, rock: bool, sand: bool, fresh: bool, seam: 
   let lichen = smoothstep(1.55, 0.95, h + 0.25 * c) * smoothstep(0.30, 0.55, h) * sat(0.75 + 0.6 * b) * live; m.albedo = mix(m.albedo, vec3f(0.016, 0.020, 0.017) * (1.0 + 0.5 * d), 0.96 * lichen * on);
   let shell = smoothstep(0.62, 0.42, h) * smoothstep(-0.10, 0.12, h) * smoothstep(-0.15, 0.35, c + 0.8 * d + 0.3 * b) * live; m.albedo = mix(m.albedo, vec3f(0.36, 0.33, 0.26) * (1.0 + 0.45 * gn(p * 90.0)), 0.59 * shell * on);
   let weed = smoothstep(0.22, -0.08, h + 0.10 * d); let kind = smoothstep(-0.25, 0.30, a + 0.5 * b + 0.35 * c - 0.35 * y); m.albedo = mix(m.albedo, mix(vec3f(0.085, 0.045, 0.043), vec3f(0.050, 0.058, 0.024), kind) * (1.0 + 0.6 * d + 0.3 * c), 0.90 * weed * on * mix(0.55, 1.0, live)); m.rough = mix(m.rough, 0.8, max(weed, shell) * on);
-  let soaked = (1.0 - smoothstep(0.15, 1.35, h)) * on * live;
+  let soaked = (1.0 - smoothstep(0.12, 1.05, h)) * on * live;
   m.albedo *= 1.0 - 0.56 * soaked * (1.0 - 0.72 * shell);
   return wetten(m, 0.90 * soaked);
 }
