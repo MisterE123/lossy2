@@ -8,11 +8,11 @@ const N: i32 = 256; const D: f32 = 0.08; const CN: u32 = 384; const CL: u32 = 7;
 const PATCH: u32 = CN * CN * (CL + 5);
 /// side of a cell of the net of light (m)
 const NET: f32 = 0.026;
-#[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)] struct Wu { org: [i32; 4], at: [f32; 4], body: [f32; 4], bvel: [f32; 4], torch: [f32; 4], net: [f32; 4], splash: [f32; 4], mir: [f32; 16], rain: [f32; 4], drops: [[f32;4]; 16], entry: [f32;16], impacts: [[f32; 4]; 12], eye: [f32; 4] }
+#[repr(C)] #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)] struct Wu { org: [i32; 4], at: [f32; 4], body: [f32; 4], bvel: [f32; 4], torch: [f32; 4], net: [f32; 4], splash: [f32; 4], mir: [f32; 16], rain: [f32; 4], drops: [[f32;4]; 16], entry: [f32;16], impacts: [[f32; 4]; 12], eye: [f32; 4], pads: [[f32;4];14] }
 /// one step of the water (s), and how many of them the card gets at once: half a second. What a picture lasts longer the water does not do, and goes on from the picture's own time
 const STEP: f32 = 1.0 / 120.0; const GO: u32 = 60;
 /// the numbers of the picture lie at the beginning of `Flow::ub`, those of each step behind them, so many bytes apart
-const SLOT: u64 = 768;
+const SLOT: u64 = 1024;
 /// what the card reads for one step: the numbers of the picture `u` (it lasts `dt`), as they were `ago` seconds before its end: the time, the age of the splash, and where the feet were. `n`: the how manieth step it is
 fn moment(u: &Wu, ago: f32, dt: f32, n: u32) -> Wu { let mut u = *u; u.at[2] -= ago; for i in 0..3 { u.body[i] -= u.bvel[i] * ago.min(dt); } /* a splash begins within a step: it counts for the part of it that remains, at the middle of that part. Else a hit would be a tenth harder or softer, as it falls */ let age = u.splash[2] - ago; let part = (age / STEP).clamp(0.0, 1.0); u.splash[2] = age - 0.5 * part * STEP; if part <= 0.0 || age > 2.0 { u.splash[3] = 0.0; } u.rain[2] = part; u.rain[1] = (n % 65536) as f32; u }
 /// how many steps are due when `rest` seconds have not been done yet, and what remains
@@ -41,7 +41,11 @@ impl Line {
     }
 }
 const STEPS: [&str; 6] = ["ground", "shove", "heave", "report", "netwipe", "netcast"];
-pub struct Flow { pub strands: Option<crate::strands::Strands>, pub flights:u32, pub l: wgpu::BindGroupLayout, p: Vec<wgpu::ComputePipeline>, pub ub: wgpu::Buffer, pub a: wgpu::Buffer, b: wgpu::Buffer, pub bed: wgpu::Buffer, pub net: wgpu::Buffer, told: wgpu::Buffer, /// what the card has been asked for, for which eye, and at which count of `jumps`
+/// a limb in the water: where it is (y: as high as it reaches), how low it reaches, how it moves, how wide it is
+#[derive(Clone, Copy, Debug, Default)] pub struct Limb { pub at: Vec3, pub low: f32, pub vel: Vec3, pub r: f32 }
+/// so many of them the water knows (limbs.wgsl)
+pub const LIMBS: usize = 7;
+pub struct Flow { pub limbs: Option<Vec<Limb>>, pub strands: Option<crate::strands::Strands>, pub flights:u32, pub l: wgpu::BindGroupLayout, p: Vec<wgpu::ComputePipeline>, pub ub: wgpu::Buffer, pub a: wgpu::Buffer, b: wgpu::Buffer, pub bed: wgpu::Buffer, pub net: wgpu::Buffer, told: wgpu::Buffer, /// what the card has been asked for, for which eye, and at which count of `jumps`
     back: Option<(crate::gpu::Back, Vec3, u32)>, /// how often the walker was put somewhere else, and where the feet were in the last picture
     jumps: u32, stood: Option<Vec3>, turn: i32, rest: f32, look: f32, pub legs: Legs, pub felt: Option<Feel>, /// the water at an eye: where that was, how high the water there stands at rest, and how much higher it stood when the card looked (for `stands`)
     pub lens: Option<(Vec3, f32, f32)>, pub line: Line, on: bool, pub splash: Splash, /// Position, volume (m³), vertical speed and time of arrivals still due.
@@ -69,7 +73,7 @@ impl Flow {
     /// `live`: this place has water that moves; otherwise only what the light pass wants to see is there, and it stays empty
     pub fn new(g: &Gpu, m: &wgpu::ShaderModule, fields: &wgpu::BindGroupLayout, live: bool) -> Flow {
         let l = Self::layout(g); let st = Bu::STORAGE; let p = if live { let pl = g.dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[Some(fields), Some(&l)], immediate_size: 0 }); std::thread::scope(|s| { let h: Vec<_> = STEPS.iter().map(|e| { let pl = &pl; s.spawn(move || g.dev.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: Some(e), layout: Some(pl), module: m, entry_point: Some(e), compilation_options: Default::default(), cache: g.cache() })) }).collect(); h.into_iter().map(|h| h.join().unwrap()).collect() }) } else { vec![] };
-        let (n, c) = if live { ((N * N) as u64 * 16, (PATCH as u64 + crate::waves::WORDS as u64) * 4) } else { (256, 256) }; Flow { strands:None, flights:0, l, p, ub: g.zeros(SLOT * (GO as u64 + 1), Bu::UNIFORM), /* behind the water of each cell what is stirred up in it and how deep it is (wave.wgsl, SILT), behind that its current (DRIFT), and last what went on from it in the last step (PASSED) */ /* the two pressure fields at whole and half steps finish a and b */ a: g.zeros(n * 7, st), b: g.zeros(n * 4, st), bed: g.zeros(n, st), net: g.zeros(c, st), told: g.zeros(240, st), back: None, jumps: 0, stood: None, turn: 0, rest: 0.0, look: 1e9, legs: Default::default(), felt: None, lens: None, line: Default::default(), on: false, splash: Default::default(), drops: vec![], telling: false, heard: 0.0, lay: None, done: 0, active_until: -1.0, mixing: vec![], mean: vec![] }
+        let (n, c) = if live { ((N * N) as u64 * 16, (PATCH as u64 + crate::waves::WORDS as u64) * 4) } else { (256, 256) }; Flow { strands:None, limbs: None, flights:0, l, p, ub: g.zeros(SLOT * (GO as u64 + 1), Bu::UNIFORM), /* behind the water of each cell what is stirred up in it and how deep it is (wave.wgsl, SILT), behind that its current (DRIFT), and last what went on from it in the last step (PASSED) */ /* the two pressure fields at whole and half steps finish a and b */ a: g.zeros(n * 7, st), b: g.zeros(n * 4, st), bed: g.zeros(n, st), net: g.zeros(c, st), told: g.zeros(240, st), back: None, jumps: 0, stood: None, turn: 0, rest: 0.0, look: 1e9, legs: Default::default(), felt: None, lens: None, line: Default::default(), on: false, splash: Default::default(), drops: vec![], telling: false, heard: 0.0, lay: None, done: 0, active_until: -1.0, mixing: vec![], mean: vec![] }
     }
     /// is there anything to do here? `near`: some water of the plan reaches into the square
     pub fn falling(&self)->bool {self.strands.as_ref().is_some_and(|s|s.running())}
@@ -130,7 +134,7 @@ impl Flow {
             (vec2(l.pos.x, l.pos.z) / step).floor() * step - CN as f32 * step * 0.5);
         let source = overhead.map_or([lamp.0.x,lamp.0.y,lamp.0.z,lamp.1],
             |l| [l.pos.x,l.pos.y,l.pos.z,-1.0]);
-        let u = Wu { impacts, org: [org.x, org.y, self.turn / 4, 1], at: [self.look, STEP, time, (more > 0) as u32 as f32], body: [feet.x, feet.y, feet.z, 0.24], bvel: [self.legs.vel.x, self.legs.vel.y, self.legs.vel.z, self.legs.wet as u32 as f32], torch: source, net: [corner.x, corner.y, step, (overhead.is_none() && lamp.1 > 0.0 && mirror.is_some()) as u32 as f32], splash: { let s = self.splash; let old = time - s.when; [s.at.x, s.at.z, old, if s.force > 0.0 && (0.0..2.0).contains(&old) { s.force } else { 0.0 }] }, mir: mirror.unwrap_or_default().to_cols_array(), rain: [(time<self.active_until) as u32 as f32, (self.done.wrapping_add(2)%65536) as f32, 0.0, count as f32], drops: [[0.0;4];16], entry: [0.0;16], eye: [eye.x, eye.y, eye.z, self.falling() as u32 as f32] }; g.queue.write_buffer(&self.ub, 0, bytemuck::bytes_of(&u));
+        let u = Wu { pads: [[0.;4];14], impacts, org: [org.x, org.y, self.turn / 4, 1], at: [self.look, STEP, time, (more > 0) as u32 as f32], body: [feet.x, feet.y, feet.z, 0.24], bvel: [self.legs.vel.x, self.legs.vel.y, self.legs.vel.z, self.legs.wet as u32 as f32], torch: source, net: [corner.x, corner.y, step, (overhead.is_none() && lamp.1 > 0.0 && mirror.is_some()) as u32 as f32], splash: { let s = self.splash; let old = time - s.when; [s.at.x, s.at.z, old, if s.force > 0.0 && (0.0..2.0).contains(&old) { s.force } else { 0.0 }] }, mir: mirror.unwrap_or_default().to_cols_array(), rain: [(time<self.active_until) as u32 as f32, (self.done.wrapping_add(2)%65536) as f32, 0.0, count as f32], drops: [[0.0;4];16], entry: [0.0;16], eye: [eye.x, eye.y, eye.z, self.falling() as u32 as f32] }; g.queue.write_buffer(&self.ub, 0, bytemuck::bytes_of(&u));
         let e: Vec<_> = [&self.ub, &self.a, &self.b, &self.bed, &self.net, &self.told].iter().enumerate().map(|(i, b)| wgpu::BindGroupEntry { binding: i as u32, resource: if i == 0 { wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: b, offset: 0, size: std::num::NonZeroU64::new(std::mem::size_of::<Wu>() as u64) }) } else { b.as_entire_binding() } }).collect(); let bg = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.l, entries: &e }); let n = N as u32 / 8;
         self.flights=0; let mut left = steps + more; let mut first = true; while left > 0 || first { let now = left.min(GO); let start=self.done; let fresh=self.strands.as_ref().is_some_and(|s| s.fresh()); self.slots(g, &u, now, rest + (left - now) as f32 * STEP, dt); let mut e = g.dev.create_command_encoder(&Default::default()); if first && away { e.clear_buffer(&self.bed, 0, None); } { let mut c = e.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: clock.map(|q| wgpu::ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(12), end_of_pass_write_index: (!self.falling()).then_some(13) }) }); c.set_bind_group(0, field, &[]); c.set_bind_group(1, &bg, &[0]); /* the ground is felt for in one picture out of four: there each cell goes down step by step, and a picture has to wait for the longest of these walks however few they are (3 ms) */ if first { if more > 0 || fresh || self.turn % 4 == 0 { c.set_pipeline(&self.p[0]); c.dispatch_workgroups(n, n, 1); } first = false; } if fresh && now<2 && (now==0 || (start&1)==0) {
                 self.strands.as_mut().unwrap().step(&mut c,false);
@@ -166,7 +170,15 @@ impl Flow {
                 w.entry[i]=speed;
                 w.rain[0]+=1.0;
                 false
-            }); let at = SLOT as usize * k as usize; v[at..at + std::mem::size_of::<Wu>()].copy_from_slice(bytemuck::bytes_of(&w)); } g.queue.write_buffer(&self.ub, SLOT, &v); }
+            }); if let Some(limbs) = &self.limbs {
+                let late = (ago + (n - 1 - k) as f32 * STEP).min(dt);
+                for (pair, l) in w.pads.chunks_exact_mut(2).zip(limbs) {
+                    let p = l.at - l.vel * late;
+                    pair[0] = [p.x,p.y,p.z,l.r];
+                    pair[1] = [l.vel.x,l.vel.y,l.vel.z,l.low-l.vel.y*late];
+                }
+            }
+            let at = SLOT as usize * k as usize; v[at..at + std::mem::size_of::<Wu>()].copy_from_slice(bytemuck::bytes_of(&w)); } g.queue.write_buffer(&self.ub, SLOT, &v); }
     /// a development tool: lets the water go on for ten seconds and keeps the average of a hundred looks at it, for waves and boils hide how it stands. Says too what a step costs
     fn watch(&mut self, g: &Gpu, field: &wgpu::BindGroup, bg: &wgpu::BindGroup, was: Wu) {
         let n = N as u32 / 8; let looks = 100; let mut m = vec![[0.0f32; 5]; (N * N) as usize]; let mut sq = vec![0.0f32; m.len()]; /* whoever wades would tread on one spot all the while: without them */ let mut u = was; u.bvel = [0.0; 4]; u.at[3] = 0.0; let run = |s: &Flow, steps: u32| { let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); c.set_bind_group(0, field, &[]); for k in 0..steps { c.set_bind_group(1, bg, &[(k + 1) * SLOT as u32]); for i in [1, 2] { c.set_pipeline(&s.p[i]); c.dispatch_workgroups(n, n, 1); } } } g.queue.submit([e.finish()]); };

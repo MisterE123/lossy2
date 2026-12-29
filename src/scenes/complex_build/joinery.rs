@@ -6,6 +6,9 @@ impl Build<'_> {
         let z = length*0.5;
         let low = self.r.range(0.32, 0.44);
         let high = low+self.r.range(0.85, 1.03);
+        // Keep personal effects independent of the builder's order for
+        // the frames. Moving a bed does not change the adjacent beds.
+        let mut kit=Rng::new(&[self.key,low.to_bits(),high.to_bits(),87]);
         let post = if builder&2==0 {IRON} else {5};
         for end in [-z,z] {
             let top = if double {high} else {low} + if end>0. {0.49} else {0.34};
@@ -14,6 +17,17 @@ impl Build<'_> {
             }
             self.bar(a, [-x,top,end], [x,top,end], 0.024, post);
             self.bar(a, [-x,top-0.175,end], [x,top-0.175,end], 0.012, post);
+        }
+        if kit.chance(0.79-loss*0.56) {
+            let locker=a.on(0.,0.,0.39-z,kit.range(-0.08,0.08));
+            let half=x-0.079;
+            self.bx(locker,[0.,0.112,0.],[half,0.109,0.267],WOOD);
+            self.bx(locker,[0.,0.222,0.],[half+0.006,0.018,0.271],5);
+            for k in [-1.,1.] {
+                self.bx(locker,[k*(half-0.053),0.122,-0.266],[0.018,0.12,0.007],IRON);
+                self.bx(locker,[k*(half-0.053),0.239,0.],[0.018,0.006,0.268],IRON);
+            }
+            self.bx(locker,[0.,0.191,-0.274],[0.029,0.049,0.012],GRIP);
         }
         for y in [low,high].into_iter().take(if double {2} else {1}) {
             for side in [-x,x] {
@@ -29,6 +43,19 @@ impl Build<'_> {
             if tick {
                 let shift = self.r.range(-0.027,0.027);
                 self.add(Prim::cuboid(a.at(shift,y+0.095,0.), a.q, vec3(x-0.012,0.072,z-0.023), 0.048),13);
+                if kit.chance(0.9-loss*0.51) {
+                    let pillow=a.on(0.,y+0.212,z-0.246,kit.range(-0.12,0.12));
+                    self.add(Prim::cuboid(pillow.p,pillow.q,vec3(x*0.76,0.056,0.167),0.052),13);
+                }
+                if kit.chance(0.73-loss*0.52) {
+                    let b=a.on(0.,y+0.268,0.31-z,kit.range(-0.082,0.082));
+                    self.bar(b,[0.074-x,0.,0.],[x-0.074,0.,0.],0.106,13);
+                    for k in [-1.,1.] {
+                        let u=k*x*0.52;
+                        self.bar(b,[u-0.017,0.,0.],[u+0.017,0.,0.],0.111,8);
+                        self.bx(b,[u,0.109,0.],[0.023,0.008,0.03],GRIP);
+                    }
+                }
             }
         }
         if double {
@@ -69,9 +96,26 @@ impl Build<'_> {
             }
         }
         self.bx(a,[0.,seat-0.082,0.],[x-0.21,0.035,0.043],IRON);
+        let mut crockery=Rng::new(&[self.key,h.to_bits(),85]);
+        let places=(length/0.61).floor().max(1.) as i32;
         for j in -2..=2 {
             if j!=0 && self.r.chance(loss*0.19) {continue}
             self.bx(a,[0.,h-0.022,j as f32*0.146],[x,0.023,0.071],WOOD);
+            if j!=1 && j!= -1 {continue}
+            for i in 0..places {
+                if crockery.chance(0.19+loss*0.78) {continue}
+                let u=(2.*i as f32+1.)*x/places as f32-x;
+                let q=a.on(u,h+0.002,j as f32*0.15,crockery.range(-0.18,0.18));
+                if crockery.chance(0.61) {
+                    self.bar(q,[0.,0.,0.],[0.,0.009,0.],0.112,10);
+                    self.add(Prim::pipe(q.at(0.,0.006,0.),q.at(0.,0.062,0.),0.113,0.105,0.003),10);
+                    self.add(Prim::torus(q.at(0.,0.061,0.),q.q,0.111,0.006,PI),5);
+                }
+                let cup=q.on(0.182,0.,-0.028,0.);
+                self.add(Prim::pipe(cup.p,cup.at(0.,0.102,0.),0.046,0.04,0.002),ZINC);
+                self.bar(cup,[0.,0.,0.],[0.,0.007,0.],0.043,ZINC);
+                self.add(Prim::torus(cup.at(0.049,0.052,0.),cup.q*Quat::from_rotation_x(FRAC_PI_2),0.032,0.005,PI),ZINC);
+            }
         }
     }
 
@@ -90,7 +134,55 @@ impl Build<'_> {
         self.bx(a,[0.,h+0.08,-0.335],[x,0.087,0.023],WOOD);
         let v = a.on(self.r.range(0.29,0.68)*x,h,0.279,0.);
         self.bx(v,[0.,0.012,0.],[0.098,0.015,0.093],IRON);
-        if self.r.chance(1.-loss*0.6) {
+        // A vise is secured through its sole. When salvaged, the bolts
+        // leave the pattern of the missing feet in the plate.
+        let present=self.r.chance(1.-loss*0.6);
+        for k in [-1.,1.] {for m in [-1.,1.] {
+            let q=v.on(k*0.074,0.,m*0.067,0.);
+            if present {
+                self.bar(q,[0.,0.024,0.],[0.,0.045,0.],0.014,GRIP)
+            }else{
+                self.out.add(Prim::pipe(q.at(0.,-0.049,0.),q.at(0.,0.049,0.),0.013,0.,0.002)
+                    .carve().mat(8).seed(self.key).layer(9));
+            }
+        }}
+        // The rack is through-bolted to the backboard, clear of wall
+        // vents and cross doors. Missing tools leave paired pegs.
+        let mut tools=Rng::new(&[self.key,h.to_bits(),86]);
+        let rack=a.on(-x*0.46,h,-0.306,0.);
+        let width=(x*0.48).min(0.62);
+        for k in [-1.,1.] {
+            self.bx(rack,[k*(width-0.046),0.36,0.],[0.026,0.36,0.024],5);
+            self.bx(rack,[k*(width-0.046),0.126,0.024],[0.053,0.091,0.022],IRON);
+        }
+        for j in 0..3 {
+            self.bx(rack,[0.,0.329+j as f32*0.146,0.031],[width,0.071,0.014],WOOD);
+        }
+        let n=(width*12.).floor() as i32;
+        for i in 0..n {
+            let u=width*((2*i+1) as f32/n as f32-1.);
+            let y=0.596;
+            let q=rack.on(u,y,0.049,0.);
+            for k in [-1.,1.] {
+                self.bar(q,[k*0.022,0.,-0.012],[k*0.022,0.009,0.072],0.007,GRIP);
+            }
+            if tools.chance(loss*0.77) {continue}
+            let reach=tools.range(0.21,0.36);
+            if (i as u32+self.key%3)%3==0 {
+                self.bar(q,[0.,-reach,0.031],[0.,0.046,0.031],0.014,WOOD);
+                self.bx(q,[0.,0.027,0.031],[0.063,0.023,0.022],IRON);
+            }else{
+                self.add(Prim::torus(q.at(0.,0.012,0.031),q.q*Quat::from_rotation_x(FRAC_PI_2),0.029,0.009,PI),IRON);
+                self.bx(q,[0.,-reach*0.5,0.031],[0.014,reach*0.5-0.013,0.007],GRIP);
+                self.add(Prim::torus(q.at(0.,-reach,0.031),q.q*Quat::from_rotation_x(FRAC_PI_2),0.031,0.012,2.48),IRON);
+            }
+        }
+        for j in 0..tools.int(2,6) {
+            let q=a.on(tools.range(-0.7,-0.16)*x,h+0.012,tools.range(-0.12,0.21),j as f32*2.4);
+            self.bar(q,[0.,0.,0.],[0.,0.,0.067],0.009,IRON);
+            self.bar(q,[0.,0.,0.],[0.,0.,0.013],0.015,GRIP);
+        }
+        if present {
             let gap = self.r.range(0.014,0.094);
             for z in [0.,gap+0.053] {
                 self.bx(v,[0.,0.084,z],[0.057,0.071,0.026],5);

@@ -128,7 +128,7 @@ pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>
                 last=0.;
                 side=!side;
                 if let Some(f)=floor.sure_of(&b.need()) {
-                    let t=crate::sound::Trod{at:b.feet+dir.cross(glam::Vec3::Y)*if side{0.09}else{-0.09},
+                    let t=crate::sound::Trod{knee:None,at:b.feet+dir.cross(glam::Vec3::Y)*if side{0.09}else{-0.09},
                         up:glam::Vec3::Y,ahead:dir,left:side,gait:crate::sound::Gait::Walk,
                         speed:speed as f32,ground:crate::sound::Ground::Sand,wade:0.};
                     if matches!(d.footing(t.at,&works),crate::sound::Ground::Sand|crate::sound::Ground::Gravel) {
