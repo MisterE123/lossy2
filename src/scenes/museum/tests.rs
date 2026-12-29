@@ -10,9 +10,10 @@ fn addresses_and_destinations() {
     let m = Museum::default();
     let views = m.views(7);
     let names: HashSet<_> = views.iter().map(|v| &v.0).collect();
-    assert_eq!(names.len(), LIST.len() * 20);
-    assert_eq!(m.spots(7).len(), LIST.len());
-    assert_eq!(m.goals().len(), LIST.len());
+    let extra = m.trial_views().len();
+    assert_eq!(names.len(), LIST.len() * 20 + extra);
+    assert_eq!(m.spots(7).len(), LIST.len() + extra);
+    assert_eq!(m.goals().len(), LIST.len() + extra);
     for (row, new) in rows(LIST).zip(rows(&larger).filter(|r| r.i != next)) {
         let mut seek = m.seeker(7, row.i).unwrap();
         let e = row.e;
@@ -159,14 +160,15 @@ fn objects_touch_their_mounts() {
                 assert!(o.prims.iter().any(|p| crate::sdf::prim(p, root).abs()<0.0001), "{what}");
                 let cast = o.prims.iter().find(|p| p.kind == Kind::Cast as u32).unwrap();
                 assert_eq!(cast.seed, row.recipe(s).key);
-                assert_eq!(cast.round, 1.);
+                assert!((1.0..=4.0).contains(&cast.round));
+                let (a, b) = (a * cast.round, b * cast.round);
                 assert!((root + a).cmpge(cast.lo).all() && (root + b).cmple(cast.hi).all());
                 check(root + a, root + b);
                 if hold == Hold::Stand {
                     assert_eq!(o.drips.len(), 1, "{what}");
                     let d = o.drips[0];
-                    assert!(d.tip.y>d.floor.y && (d.floor.y - root.y).abs() <= b.y + c.cell);
-                    assert_eq!(d.floor, root + Vec3::Y * mount.landing);
+                    assert!(d.tip.y>d.floor.y && (d.floor.y - root.y).abs() <= b.y + c.cell * cast.round);
+                    assert_eq!(d.floor, root + Vec3::Y * (mount.landing * cast.round));
                     assert!(c.landing_distance.abs() < c.cell || d.floor == root, "{what}");
                 }
             }

@@ -242,7 +242,7 @@ impl Drip {
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
 pub const SIGHTS: usize = 2000;
-#[derive(Default, Clone)] pub struct Plan { pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
+#[derive(Default, Clone)] pub struct Plan { pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
     pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
     pub sets: Vec<Set>, /// for the finder: what was built, where, and how big

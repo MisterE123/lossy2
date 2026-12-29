@@ -25,6 +25,8 @@ pub(in crate::scenes) fn cutting(kind: u32, seed: u32, at: Vec3) -> Alive {
         bed.green(&light, hash(&[seed, trial]));
         for mut q in bed.o.tufts.drain(..) {
             if q.kind != kind { continue; }
+            if trial < 24 && ((kind == 0 && q.par.x < 0.53) || (kind == 2 && q.par.x < 0.37)
+                || (kind == 3 && q.par.x < 0.091)) { continue; }
             // Retain the exact offsets of green() from the floor or wall.
             let wall = matches!(kind, 2|3);
             if wall {
@@ -72,10 +74,13 @@ pub(in crate::scenes) enum Section {Walkway, Rail, Lamp}
 /// beyond the cut. The deck, posts, fittings and glass all come from lay_path.
 pub(in crate::scenes) fn section(which: Section, seed: u32, at: Vec3, o: &mut Plan) {
     use Section::*;
-    for i in 0..256 {
+    for i in 0..2048 {
         let key = hash(&[seed, i, 0x565]);
         let k = kit(key);
         if k.deck == 0 || k.wide>0.69 || k.post>1.83 { continue; }
+        // Slender cable strands and 6 mm flanges vanish between samples.
+        // Ask for a whole, heavy wooden handrail from the same path kit.
+        if which == Rail && (k.rail != super::Rail::Timber || k.bar < 0.041) { continue; }
         let (mid, half) = match which { Walkway => (0.91, 0.90), Lamp => (2.10, 0.84), Rail => (2.5 * k.post, 0.5 * k.post + 0.15) };
         let y = match k.deck { 1 => 0.16, 2 => 0.14, _ => 0.37 };
         let p = Path { key, pts: [0., mid - half, mid + half, 11.].map(|s| (at + vec3(s - mid, y, 0.), k.wide, s)).to_vec(),
@@ -88,6 +93,17 @@ pub(in crate::scenes) fn section(which: Section, seed: u32, at: Vec3, o: &mut Pl
         part.prims.retain(|v| v.op == 0 && v.lo.x >= at.x - half - 0.09 && v.hi.x <= at.x + half + 0.09);
         if which == Rail && !part.prims.iter().any(|v| v.pos.y>at.y + y + 0.6 && v.hi.x - v.lo.x>0.9) { continue; }
         if which == Lamp && !part.prims.iter().any(|v| v.mat == LENS) { continue; }
+        if which == Rail {
+            // Keep both rails continuous at the hall's sampling pitch.
+            // The cave's middle board is only 24 mm thick.
+            for v in &mut part.prims {
+                if v.mat == WOOD && v.pos.y > at.y + y + 0.22 && v.size.z > 0.55 {
+                    v.size.x = v.size.x.max(0.042);
+                    v.size.y = v.size.y.max(0.039);
+                    *v = v.fit();
+                }
+            }
+        }
         if which == Lamp { o.lights.extend(part.lights); }
         o.prims.extend(part.prims);
         return;

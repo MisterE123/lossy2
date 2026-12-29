@@ -14,6 +14,7 @@ pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// surveys run beside the game: with few hands, so that the game keeps its pace
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
+    fn revision(&self) -> u64 { 0 }
     fn id(&self) -> &'static str; fn title(&self) -> &'static str; fn env(&self) -> Env { Env::default() }
     /// eye position and yaw (0 looks toward -z, positive turns left) of the first view
     fn spawn(&self, seed: u32) -> (Vec3, f32);

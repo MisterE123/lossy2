@@ -7,12 +7,13 @@ use ::forms::base::{Hold, Why};
 use std::{collections::HashSet, sync::{Mutex, OnceLock}};
 use Soil::*;
 mod catalogue;
+mod gallery;
 use catalogue::{Entry, LIST};
 
 #[derive(Default)]
-pub struct Museum { off: Mutex<HashSet<(usize, u32)>> }
+pub struct Museum { directory: Mutex<crate::lvt::Directory>, off: Mutex<HashSet<(usize, u32)>> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Room { Formations, Coverings, Grounds, Plants, Ice, Show }
+enum Room { Formations, Coverings, Grounds, Plants, Ice, Show, Trials }
 #[derive(Clone, Copy, Debug)]
 enum Soil { Sand, Mud, Cracked, Cobbles, Breakdown, Litter }
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +49,15 @@ fn rows(list: &[Entry]) -> impl Iterator<Item = Row> + '_ {
 impl Row {
     fn at(self, s: u32) -> Vec3 { vec3(self.e.room as usize as f32 * WING + (s as f32 - 3.) * PITCH, 0., -(self.number as f32) * STEP) }
 
+    fn width(self) -> f32 {
+        match self.e.piece {
+            Piece::Form(Hold::Wall, ..) | Piece::Plant(2 | 3) | Piece::Arrow => 0.65,
+            Piece::Form(..) => 0.84,
+            _ => 1.065,
+        }
+    }
+
+    #[cfg(test)]
     fn label(self, s: u32) -> Vec3 { self.at(s) + vec3(0., 0.697, 1.04) }
 
     fn switch(self, s: u32) -> Vec3 { self.at(s) + vec3(0.58, 0.78, 0.942) }
@@ -55,9 +65,9 @@ impl Row {
     fn view(self, s: u32, d: f32) -> (Vec3, f32, f32) {
         use Piece::*;
         let (y, z, tilt) = match self.e.piece {
-            Form(Hold::Hang, h, _) => (ROOF - h, 0., -0.22),
-            Form(Hold::Stand, h, _) => (TOP + 0.172 + h, 0., 0.32),
-            Form(Hold::Wall, h, _) => (WALL, h, 0.09),
+            Form(Hold::Hang, h, _) => (ROOF - (h * 2.5).min(0.42), 0., -0.22),
+            Form(Hold::Stand, h, _) => (TOP + 0.172 + h * 2.2, 0., 0.32),
+            Form(Hold::Wall, h, _) => (WALL, h * 2., 0.09),
             Arrow => (WALL, 0., 0.09),
             Coat(_) => (WALL, 0.14, 0.07),
             Bed(_)|Film|Plant(6) => (1.04, 0.12, 0.82),
@@ -111,18 +121,24 @@ fn skylight(o: &mut Plan, at: Vec3) {
 }
 
 fn frame(o: &mut Plan, row: Row, s: u32, on: bool) {
-    let p = row.at(s);
+    plinth(o, row.at(s), row.width(), row.i, Some((row.switch(s), on)));
+}
+
+fn plinth(o: &mut Plan, p: Vec3, w: f32, page: usize, switch: Option<(Vec3, bool)>) {
     // Recessed plinth, wood apron, cast top, angled reading ledge.
-    block(o, p + Vec3::Y * 0.11, vec3(0.88, 0.11, 0.72), STEEL);
-    block(o, p + Vec3::Y * 0.49, vec3(1.00, 0.32, 0.881), OAK);
-    block(o, p + Vec3::Y * 0.828, vec3(1.065, 0.032, 0.928), STEEL);
+    block(o, p + Vec3::Y * 0.11, vec3(w - 0.16, 0.11, 0.72), STEEL);
+    block(o, p + Vec3::Y * 0.49, vec3(w - 0.06, 0.32, 0.881), OAK);
+    block(o, p + Vec3::Y * 0.828, vec3(w, 0.032, 0.928), STEEL);
     let q = Quat::from_rotation_x(-0.57);
-    let l = row.label(s);
+    let l = p + vec3(0., 0.697, 1.04);
     o.add(Prim::cuboid(l - q * Vec3::Z * 0.055, q, vec3(0.477, 0.188, 0.046), 0.009).mat(OAK).layer(5));
     block(o, p + vec3(0., 0.64, 0.925), vec3(0.412, 0.075, 0.079), STEEL);
-    o.add(Prim::cuboid(l, q, vec3(0.448, 0.168, 0.012), 0.004).mat(PAPER).seed(row.i as u32).layer(6));
-    block(o, row.switch(s) - Vec3::Z * 0.03, vec3(0.058, 0.076, 0.042), STEEL);
-    block(o, row.switch(s) + Vec3::Z * 0.018, vec3(0.029, 0.041, 0.014), SWITCH);
+    o.add(Prim::cuboid(l, q, vec3(0.448, 0.168, 0.012), 0.004).mat(PAPER).seed(page as u32).layer(6));
+    let on = switch.is_none_or(|(_, on)| on);
+    if let Some((button, _)) = switch {
+        block(o, button - Vec3::Z * 0.03, vec3(0.058, 0.076, 0.042), STEEL);
+        block(o, button + Vec3::Z * 0.018, vec3(0.029, 0.041, 0.014), SWITCH);
+    }
     let lum = p + vec3(-0.55, 3.55, 1.26);
     block(o, lum + Vec3::Y * 0.59, vec3(0.019, 0.53, 0.019), STEEL);
     block(o, lum + Vec3::Y * 0.062, vec3(0.33, 0.079, 0.119), STEEL);
@@ -135,15 +151,17 @@ fn frame(o: &mut Plan, row: Row, s: u32, on: bool) {
 }
 
 fn back(o: &mut Plan, p: Vec3, face: f32, mat: u32) {
-    block(o, p + vec3(0., 1.62, face - 0.24), vec3(0.855, 0.76, 0.24), mat);
+    // A short specimen panel at eye height, carried on a foot.
+    block(o, p + vec3(0., 1.10, -0.14), vec3(0.22, 0.24, 0.11), STEEL);
+    block(o, p + vec3(0., WALL, face - 0.14), vec3(0.405, 0.36, 0.14), mat);
 }
 
 fn roof(o: &mut Plan, p: Vec3) {
-    for x in [-0.86, 0.86] {
+    for x in [-0.738, 0.738] {
         block(o, p + vec3(x, 1.65, -0.43), vec3(0.044, 0.79, 0.055), STEEL);
         block(o, p + vec3(x, 2.34, -0.02), vec3(0.046, 0.082, 0.58), STEEL);
     }
-    block(o, p + vec3(0., ROOF + 0.11, 0.), vec3(0.83, 0.11, 0.55), WET);
+    block(o, p + vec3(0., ROOF + 0.11, 0.), vec3(0.72, 0.11, 0.55), WET);
 }
 
 fn bed(o: &mut Plan, at: Vec3, m: u32, s: u32, coat: Option<&str>) {
@@ -194,6 +212,7 @@ struct Mount {
     lo: Vec3,
     hi: Vec3,
     landing: f32,
+    scale: f32,
     #[cfg(test)]
     sample: tests::Sample,
 }
@@ -209,9 +228,25 @@ fn measure(row: Row, s: u32, recipe: &Recipe) -> Mount {
             y = hi.y;
             while y > 0. && b.dist(Vec3::Y * y) > 0. { y -= b.cell * 0.5; }
         }
+        // Use the occupied span, not the empty padding around the grid.
+        // Long dripstones can grow to case scale. Tiny crystals stay small.
+        let (mut lo, mut end) = (Vec3::MAX, Vec3::MIN);
+        for (i, &d) in b.d.iter().enumerate() {
+            if d >= 0. { continue; }
+            let p = b.place(i % b.n[0], i / b.n[0] % b.n[1], i / b.n[0] / b.n[1]);
+            lo = lo.min(p);
+            end = end.max(p);
+        }
+        let edge = lo.abs().max(end.abs());
+        let (target, limit) = match b.hold {
+            Hold::Hang => (0.91, vec3(0.68, 1.02, 0.52)),
+            Hold::Stand => (0.80, vec3(0.59, 0.91, 0.55)),
+            Hold::Wall => (0.48, vec3(0.37, 0.33, 0.36)),
+        };
+        let scale = (target / (end - lo).max_element()).min((limit / edge).min_element()).clamp(1., 4.);
         let landing = y.max(0.);
         Mount {
-            lo: b.lo, hi, landing,
+            lo: b.lo, hi, landing, scale,
             #[cfg(test)]
             sample: tests::sample(&b, landing),
         }
@@ -230,16 +265,16 @@ fn exhibit(o: &mut Plan, row: Row, s: u32) {
                 Hold::Hang => roof(o, p),
                 Hold::Stand => {
                     roof(o, p);
-                    block(o, base + Vec3::Y * 0.086, vec3(0.83, 0.086, 0.68), WET);
+                    block(o, base + Vec3::Y * 0.086, vec3(0.65, 0.086, 0.61), WET);
                 },
                 Hold::Wall => back(o, p, 0., LIME)
             }
             let root = row.mount(s);
             let recipe = row.recipe(s);
             let b = measure(row, s, &recipe);
-            o.add(Prim::cast(recipe.key, root, Q, 1., b.lo, b.hi).mat(6).layer(6));
+            o.add(Prim::cast(recipe.key, root, Q, b.scale, b.lo, b.hi).mat(6).layer(6));
             o.bodies.push(recipe);
-            if hold == Hold::Stand { loans::drip(o, s, p + Vec3::Y * ROOF, root + Vec3::Y * b.landing); }
+            if hold == Hold::Stand { loans::drip(o, s, p + Vec3::Y * ROOF, root + Vec3::Y * (b.landing * b.scale)); }
         },
         Coat(name) => {
             let strength = 0.73 + 0.051 * s as f32;
@@ -302,6 +337,12 @@ fn ink(o: &mut Plan, row: Row) {
 }
 
 impl Scene for Museum {
+    fn revision(&self) -> u64 {
+        let mut d = self.directory.lock().unwrap();
+        d.refresh();
+        d.revision
+    }
+
     fn id(&self) -> &'static str { "museum" }
 
     fn title(&self) -> &'static str { "The Museum" }
@@ -326,7 +367,8 @@ impl Scene for Museum {
     fn plan(&self, _: u32, a: &Aabb, o: &mut Plan) {
         map(o);
         let off = self.off.lock().unwrap().clone();
-        let end = rows(LIST).map(|r| r.at(3).x).fold(0., f32::max);
+        self.gallery(a, o);
+        let end = gallery::X;
         cut(o, vec3(end * 0.5, 1.85, 11.), vec3(end * 0.5 + HALF, 1.85, 2.35));
         for j in -1..=(end/6.) as i32 + 1 {
             let p = vec3(j as f32 * 6., 3.48, 11.);
@@ -387,9 +429,13 @@ impl Scene for Museum {
         None
     }
 
-    fn goals(&self) -> Vec<(String, String)> { rows(LIST).map(|r| (format!("{:?}", r.e.room), r.e.name.into())).collect() }
+    fn goals(&self) -> Vec<(String, String)> { rows(LIST).map(|r| (format!("{:?}", r.e.room), r.e.name.into())).chain(self.trial_views().into_iter().map(|v| ("Trials".into(), v.0))).collect() }
 
     fn seeker(&self, _: u32, k: usize) -> Option<Seek> {
+        if k >= LIST.len() {
+            let v = self.trial_views().into_iter().nth(k - LIST.len())?;
+            return Some(Box::new(move |go| go().then(|| v.clone())));
+        }
         let row = rows(LIST).nth(k)?;
         let mut s = 0;
         Some(Box::new(move |go| {
@@ -401,7 +447,7 @@ impl Scene for Museum {
     }
 
     fn spots(&self, _: u32) -> Vec<(String, Vec3, f32, f32)> {
-        rows(LIST).map(|row| { let (p, y, t) = row.view(3, 2.); (row.e.name.into(), p, y, t) }).collect()
+        rows(LIST).map(|row| { let (p, y, t) = row.view(3, 2.); (row.e.name.into(), p, y, t) }).chain(self.trial_views()).collect()
     }
 
     fn views(&self, _: u32) -> Vec<(String, Vec3, f32, f32)> {
@@ -410,6 +456,7 @@ impl Scene for Museum {
             let (p, y, t) = row.view(s, d);
             v.push((format!("{}-{s}-{d}", row.e.slug), p, y, t));
         } } }
+        v.extend(self.trial_views());
         v
     }
 }
