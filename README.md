@@ -24,9 +24,9 @@ This is a game, and nothing in it teaches caving. Real caving can be very danger
 
 ## Where it stands
 
-At present all work goes into **The Caves**: endless limestone caves with rivers, lakes and springs that flow and flood, mazes, shafts, lava tubes, gypsum and marble caves, ice, forgotten show caves. Everything stands where a cause put it: water, cracks, time.
+At present all work goes into **Grottos**: endless limestone caves with rivers, lakes and springs that flow and flood, mazes, shafts, lava tubes, gypsum and marble caves, ice, forgotten show caves. Everything stands where a cause put it: water, cracks, time.
 
-The other places in the list (The Undercity, Rooms of Darkness, The Poolrooms, The Shore, The Rig, The Lot, The High Meadow, More Forest Than Fits, The Trailer Park, The School, The Play Castle, The Library, The House of Stairs) are early sketches and will be made anew.
+The other places in the list (The Underworks, The Rooms, The Pools, The Brack, Mines of the Sea, The Expanse, Childhood: The Garden, 100 Acres, Home, School, Play, The Books, The House) are early sketches and will be made anew.
 
 This is work in progress. Expect rough edges. What is known to be wrong stands in the [issues](https://github.com/MisterE123/lossy2/issues), what is new in [CHANGES.md](CHANGES.md).
 
@@ -42,22 +42,22 @@ Each level is endless and made by rule. Between them there are ways that go to t
 
 | Level | Leads to |
 |---|---|
-| **The Caves** | The Shore, The Complex, The Night Aquarium, The Rig, The Undercity, More Forest Than Fits, The High Meadow, The House of Stairs, The Library, Rooms of Darkness |
-| **The Shore** | The Caves, The Night Aquarium, The Rig, The Undercity |
-| **The Complex** | The Caves, The Rig, The Poolrooms, The Lot, More Forest Than Fits, The School, The Library |
-| **The Night Aquarium** | The Caves, The Shore, The Rig, The Poolrooms, The Play Castle, The School |
-| **The Rig** | The Caves, The Shore, The Complex, The Night Aquarium |
-| **The Poolrooms** | The Complex, The Night Aquarium, The Undercity, The House of Stairs, The Play Castle |
-| **The Undercity** | The Caves, The Shore, The Poolrooms, The Lot, The High Meadow |
-| **The Lot** | The Complex, The Undercity, The High Meadow, The Play Castle, The Trailer Park |
-| **More Forest Than Fits** | The Caves, The Complex, The Library, The Trailer Park |
-| **The High Meadow** | The Caves, The Undercity, The Lot, The Trailer Park |
-| **The House of Stairs** | The Caves, The Poolrooms, The Library, Rooms of Darkness |
-| **The Play Castle** | The Night Aquarium, The Poolrooms, The Lot, The School |
-| **The School** | The Complex, The Night Aquarium, The Play Castle, The Library, Rooms of Darkness |
-| **The Library** | The Caves, The Complex, More Forest Than Fits, The House of Stairs, The School |
-| **The Trailer Park** | The Lot, More Forest Than Fits, The High Meadow |
-| **Rooms of Darkness** | The Caves, The House of Stairs, The School |
+| **Grottos** | The Brack, The Complex, Aquarius, Mines of the Sea, The Underworks, 100 Acres, Childhood: The Garden, The House, The Books, The Rooms |
+| **The Brack** | Grottos, Aquarius, Mines of the Sea, The Underworks |
+| **The Complex** | Grottos, Mines of the Sea, The Pools, The Expanse, 100 Acres, School, The Books |
+| **Aquarius** | Grottos, The Brack, Mines of the Sea, The Pools, Play, School |
+| **Mines of the Sea** | Grottos, The Brack, The Complex, Aquarius |
+| **The Pools** | The Complex, Aquarius, The Underworks, The House, Play |
+| **The Underworks** | Grottos, The Brack, The Pools, The Expanse, Childhood: The Garden |
+| **The Expanse** | The Complex, The Underworks, Childhood: The Garden, Play, Home |
+| **100 Acres** | Grottos, The Complex, The Books, Home |
+| **Childhood: The Garden** | Grottos, The Underworks, The Expanse, Home |
+| **The House** | Grottos, The Pools, The Books, The Rooms |
+| **Play** | Aquarius, The Pools, The Expanse, School |
+| **School** | The Complex, Aquarius, Play, The Books, The Rooms |
+| **The Books** | Grottos, The Complex, 100 Acres, The House, School |
+| **Home** | The Expanse, 100 Acres, Childhood: The Garden |
+| **The Rooms** | Grottos, The House, School |
 
 ### Dangers that belong to the place
 
@@ -75,9 +75,9 @@ Most levels have no monsters, and nothing hunts you. A place has its rules, and 
 
 ### In this order
 
-1. **The Caves** (playable now), with the open sea ringed by sea caves coming in the next version.
+1. **Grottos** (playable now), with the open sea ringed by sea caves coming in the next version.
 2. Better springs, white water, ice, flowstone, plants and cave life; the new body and climbing.
-3. **The Complex** and **The Night Aquarium**, both begun, and the first way between levels: a mine.
+3. **The Complex** and **Aquarius**, both begun, and the first way between levels: a mine.
 4. The other levels, one after the other, and with them what there is to find.
 
 ### Spoilers
@@ -115,6 +115,7 @@ Every push is built and tested by GitHub. `tools/card_tests.txt` names the tests
 | F | torch |
 | V | survival (on your own feet) or creative (fly where you look, through rock too; Space up, C down) |
 | F5, F9 | set a checkpoint; the list of all of them (also in the Esc menu) |
+| F6, F7 | name the spot where you stand; the list of your named places. Only creative mode can go to one |
 | Page Up, Page Down, 1 to 9, 0 | go to another place |
 | M, minus, equals | sound off, softer, louder |
 | Esc or Tab | list of places |

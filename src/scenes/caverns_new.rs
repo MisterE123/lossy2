@@ -57,8 +57,8 @@ fn geology(seed: u32, a: &Aabb) -> Vec<u32> {
     let hi = (a.hi * 0.5).ceil().as_ivec3() + 1;
     let size = hi - lo + 1;
     let lands = Lands::near(seed, (a.lo + a.hi) * 0.5, size.x.max(size.z) as f32 + CG);
-    let mut map = Vec::with_capacity(4 + (size.x * size.z) as usize);
-    map.extend([lo.x as u32, lo.z as u32, size.x as u32, size.z as u32]);
+    let mut map = Vec::with_capacity(5 + (size.x * size.z) as usize);
+    map.extend([lo.x as u32, lo.z as u32, size.x as u32, size.z as u32, seed]);
     for z in lo.z..=hi.z {
         for x in lo.x..=hi.x {
             map.push(column_rock(&lands, vec3(x as f32 * 2.0, 0.0, z as f32 * 2.0)));
@@ -84,11 +84,20 @@ fn on_bed(p: Vec3) -> bool { p.y <= glacier_bed(p) + 0.35 }
 /// reach the ice. The lens closes into the wall at both ends.
 fn undercut(v: &mut Vec<Prim>, p: Vec3, across: Vec3, w: f32, len: f32) {
     let reach = wide(p, 6.0, 0x1d0);
-    if reach.abs() < 0.29 || w < 0.55 { return; }
+    if reach.abs() < 0.22 || w < 0.55 { return; }
     let q = p + across * (w - 0.12) * reach.signum();
     let bed = glacier_bed(q);
-    if (bed - p.y).abs() > 0.26 { return; }
-    let h = (0.13 + 0.45 * (reach.abs() - 0.29)).min(0.34);
+    if (bed - p.y).abs() > 0.38 { return; }
+    let h = (0.15 + 0.50 * (reach.abs() - 0.22)).min(0.38);
+    // A bank of till in the lee of the lip. Leave the thread of the stream open.
+    if w > 1.15 && p.y < bed + 0.12 {
+        let side = across * reach.signum();
+        let mid = p + side * (w * 0.76);
+        let top = (bed - p.y + 0.09).clamp(0.12, 0.33);
+        v.push(Prim::ellipsoid(mid - 0.24 * Vec3::Y, yawq(facing(across)),
+            vec3((len * 0.56).clamp(0.63, 2.1), 0.24 + top, (w * 0.37).min(0.95)))
+            .mat(COBBLE).tag(2.0, -12.12).layer(L_FILL).blend(0.12));
+    }
     let at = vec3(q.x, bed + h * 0.55, q.z);
     v.push(Prim::ellipsoid(at, yawq(facing(across)), vec3((len * 0.62).clamp(0.65, 2.7), h, 0.48 + h))
         .mat(ICE).carve().layer(L_DUG).blend(0.12));
@@ -112,12 +121,56 @@ fn joint_cave(v: &mut Vec<Prim>, a: &Pt, b: &Pt, mat: u32, key: u32, r: &mut Rng
     let m = (a.p + b.p) * 0.5; let turn = yawq(facing(flat(d))); let notch = (lake + 0.5 + 0.16 * w).min(h * 0.8); let e = 0.3f32; let hh = (notch + e) * 0.5; let round = w.min(hh) * 0.6; let half = l * 0.5 + (0.3 * w).clamp(0.3, 1.6); let slope = Quat::from_rotation_x(-steep(a.p, b.p).atan());
     v.push(Prim::cuboid(m + Vec3::Y * (notch - e) * 0.5, turn * slope, vec3(w, hh, half + round * 0.3), round).mat(mat).carve().blend(0.32));
     let roof = turn * Quat::from_rotation_x(-((b.p.y + b.h - a.p.y - a.h) / flat(d).length().max(0.05)).atan().clamp(-0.6, 0.6)); let foot = notch - (0.25 * w).min(notch * 0.4);
+    // A drowned joint opens below a resistant bed. Where its roof has
+    // broken away, a narrower fracture continues above one shoulder.
+    // Keep the run of the passage clear below the spring of the roof.
+    if lake > 0.25 && w > 1.05 && up > 0.86 {
+        let side = if hash(&[key, 0x3f6]) & 1 == 0 { -1.0 } else { 1.0 };
+        let dir = flat(d).normalize_or(Vec3::Z);
+        let lip = CoastRock::parting(m + Vec3::Y * h);
+        let cap = (lip.y - m.y).clamp(h - 0.2 * up, h + 0.24);
+        let bed = CoastRock::bed(lip, dir);
+        let mut wear = Rng::new(&[key, a.p.x.to_bits(), a.p.z.to_bits(), 0x3f7]);
+        let low = up < 1.9 * w;
+        let seat = if low { (foot + 0.70 * (cap - foot)).max(lake + 0.75) }
+                   else { foot + 0.39 * (cap - foot) };
+        let shoulder = m + Vec3::Y * seat;
+        let half_h = (seat - foot).max(0.24) * 0.5 + 0.12;
+        let wide = w * wear.range(0.76, 0.94);
+        v.push(Prim::cuboid(shoulder - bed * Vec3::Y * half_h, bed,
+            vec3(wide, half_h, half), 0.14).mat(mat).carve().blend(0.16));
+        let high = (cap - seat).max(0.25);
+        let slit = if low { w * wear.range(0.19, 0.49) } else { 0.32 * w };
+        let axis = roof * Quat::from_rotation_z(-side * (0.21 * w / up).min(0.21));
+        let at = shoulder + turn * Vec3::X * (side * w * 0.17);
+        let size = vec3(slit, high * 0.5 + 0.18, half);
+        v.push(Prim::cuboid(at + axis * Vec3::Y * (high * 0.5 - 0.12), axis,
+            size, 0.11).mat(mat).carve().blend(0.12));
+        // Rock plucked from the upper wall leaves an angular recess.
+        let chip = shoulder - turn * Vec3::X * (side * wide);
+        let reach = (0.27 * w).min(0.95);
+        v.push(Prim::block(chip, bed, vec3(reach, (up * 0.17).min(0.86), half * 0.69),
+            4, wear.u(), 0.08).mat(mat).carve().blend(0.10));
+        // The trough stays free. A rounded block roots into the floor
+        // at the wall, even where the passage meets the deeper basin.
+        if w > 1.85 && lake > 0.75 {
+            let radius = (w * wear.range(0.12, 0.22)).min(0.87);
+            let bank = m + turn * Vec3::X * (side * (w - radius * 0.64));
+            let crown = (0.61 * lake + radius * 0.54).min(lake + 0.12);
+            let depth = (MIDST + 0.7 - lake).max(0.9);
+            let half_block = 0.5 * (depth + crown);
+            v.push(Prim::cuboid(bank + Vec3::Y * (crown - half_block), turn,
+                vec3(radius, half_block, radius * 1.27), radius * 0.86)
+                .mat(mat).layer(L_SKIN).blend(0.12));
+        }
+        return;
+    }
     if up < 1.9 * w { v.push(Prim::vault(m + Vec3::Y * foot, roof, w * 0.94, 0.05, h - foot, half).mat(mat).carve().blend(0.35)); return; }
     let tilt = ((hash(&[key, 0x3f5]) % 1000) as f32 / 1000.0 - 0.5) * 0.34; let lean = Quat::from_rotation_z(tilt); let across = roof * lean; for side in [0.0f32, std::f32::consts::PI] { let k = r.range(0.80, 1.0); let top = r.range(0.86, 1.0);
         /* the flare over the water, and the slit that goes on up from it: together the hollow curve of a cleft */ for (wide, from, to) in [(0.92 * k, foot, foot + (h - foot) * 0.46 * top), (0.46 * k, foot, foot + (h - foot) * top)] { let half_ = vec3(w * wide * 0.5 + 0.06, (to - from) * 0.5, half); /* its upright face lies in the middle, a hand over it, so that the two halves join */ let c = m + Vec3::Y * from + across * Vec3::Y * half_.y; v.push(Prim::prism(c + across * Quat::from_rotation_y(side) * Vec3::X * (half_.x - 0.12), across * Quat::from_rotation_y(side), half_, (0.03 * w).clamp(0.04, 0.16)).mat(mat).carve().blend(0.16)); } }
     /* a block that fell out of one of the faces, along the beds */ if r.chance(0.45) { let s = if r.chance(0.5) { 1.0 } else { -1.0 }; let t = r.range(0.12, 0.5); let e = vec3(w * r.range(0.15, 0.32), (up * r.range(0.05, 0.11)).min(0.9), l * r.range(0.15, 0.4)); scar(v, m + Vec3::Y * (foot + (h - foot) * t) + across * Vec3::X * s * w * 0.75 * (1.0 - t).powf(1.5), across, e, 2, mat); }
 }
-fn body_piece(seed: u32, pc: &Piece, rooms: &[&Hall], lands: &Lands, o: &mut Plan) {
+fn body_piece(seed: u32, pc: &Piece, discharge: &[(Vec3, i8)], rooms: &[&Hall], lands: &Lands, o: &mut Plan) {
     let mut r = Rng::new(&[seed, pc.key, 0x501]); let v = &mut o.prims; let c = lands.at(pc.pts[pc.pts.len() / 2].p).a; let rm = walls(&c); let ks = knots(&pc.pts); let ps: Vec<Pt> = ks.iter().map(|k| { let mut q = pc.pts[*k]; /* where a stream runs it has carried off all but the largest */ if q.water > 0.0 && q.lake > 0.03 { q.pile *= 0.35; } q }).collect(); let lava = c.kind == Prov::Lava;
     // a point that hangs in the air of a hall has no floor of its own there
     let air = |p: Vec3| rooms.iter().any(|h| p.y > h.p.y + 1.0 && p.y < h.p.y + h.h && flat(p - h.p).length() < h.r * 0.9);
@@ -143,17 +196,134 @@ fn body_piece(seed: u32, pc: &Piece, rooms: &[&Hall], lands: &Lands, o: &mut Pla
     if !lava && rm != ICE { for q in ps.windows(2) { let (a, b) = (&q[0], &q[1]); let w = (a.w + b.w) * 0.5; if w < 0.9 || steep(a.p, b.p).abs() > 0.5 || !r.chance(0.6) || air(a.p) { continue; } let p = a.p.lerp(b.p, r.f()); let sd = flat(b.p - a.p).normalize_or(Vec3::X).cross(Vec3::Y) * if r.chance(0.5) { 1.0 } else { -1.0 }; let hy = r.range(0.8, 1.1); f.push(Prim::ellipsoid(p + sd * w * r.range(0.45, 0.9) - Vec3::Y * (hy - r.range(0.05, 0.10 + 0.12 * w.min(3.0))), yawq(facing(sd) + r.range(-0.5, 0.5)), vec3(w * r.range(0.35, 0.7), hy, w * r.range(0.7, 1.5))).mat(floor_of(&c, p)).layer(L_FILL).blend(0.35)); } }
     v.extend(f);
     // the bed a stream has cut into the floor, as wide as its water, with banks that feet can climb
-    { for (k, q) in pc.pts.windows(2).enumerate() { let (a, b) = (&q[0], &q[1]); if !(pc.runs[k] || pc.runs[k + 1]) || a.lake <= 0.0 || b.lake <= 0.0 || a.water <= 0.0 || b.water <= 0.0 { continue; } /* down a steep place it runs over the steps as they are: the floors there stand over the line, and a bed would be a tunnel under them */ let fall = steep(a.p, b.p).abs(); if fall > RAPID { continue; } let bed = |q: &Pt| { let w = (q.water * 0.5).max(0.3); if w > q.w * 0.85 { q.w * 0.97 } else { w } }; let (wa, wb) = (bed(a), bed(b)); let deep = |q: &Pt, run: bool| if run { /* the sand rounds it off again, and a stream stands a hand under its banks: with less it ran dry wherever the ground was a little high */ (q.lake.clamp(0.08, 0.38) + 0.20) * /* shallow over the bars, deeper between them */ if q.lake > 0.05 { (1.05 + 1.1 * gn(q.p / 4.3 + 2.9)).clamp(0.55, 1.7) } else { 0.8 } } else { 0.18 }; let d = (deep(a, pc.runs[k]) + deep(b, pc.runs[k + 1])) * 0.5; let d = d.min((wa + wb) * 0.40); /* from wall to wall it must not climb the walls; a narrower one has slopes for banks */ let full = wa > a.w * 0.9 && wb > b.w * 0.9; let (rise, half, k) = if full { (0.35, 1.35, 1.0) } else { (1.2, 2.2, 1.19) }; let up = Vec3::Y * rise * d; let dig = |up: Vec3| Prim::bezier(a.p + up, (a.p + b.p) * 0.5 + up, b.p + up, wa * k, wb * k, half * d / ((wa + wb) * 0.5 * k)).mat(if lava { LAVA } else if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.12); v.push(dig(up)); /* a hollow the eddies ground out, now under the one bank, now under the other */ if fall < 0.25 && !lava && a.lake.min(b.lake) > 0.05 { let m = (a.p + b.p) * 0.5; let e = gn(m / 5.1 + 11.3); if e > 0.18 { let w = (wa + wb) * 0.5; let t = flat(b.p - a.p).normalize_or(Vec3::X); let side = t.cross(Vec3::Y) * w * 0.35 * if gn(m / 6.0 + 4.4) > 0.0 { 1.0 } else { -1.0 }; let h = (0.16 + 0.5 * e).min(0.38) * (w / 0.6).min(1.0); let y = d * 0.5; v.push(Prim::ellipsoid(m + side - Vec3::Y * (d - y), yawq(facing(t)), vec3(w * 0.62, y + h, w * (1.0 + e))).mat(if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.14)); } } if fall > 0.08 { v.push(dig(up + Vec3::Y * (half * d * 0.9).min(a.h.min(b.h) * 0.4))); } } }
+    { for (k, q) in pc.pts.windows(2).enumerate() { let (a, b) = (&q[0], &q[1]); if !(pc.runs[k] || pc.runs[k + 1]) || a.lake <= 0.0 || b.lake <= 0.0 || a.water <= 0.0 || b.water <= 0.0 { continue; } /* down a steep place it runs over the steps as they are: the floors there stand over the line, and a bed would be a tunnel under them */ let fall = steep(a.p, b.p).abs(); if fall > RAPID { continue; } let bed = |q: &Pt| { let w = (q.water * 0.5).max(0.3); if w > q.w * 0.85 { q.w * 0.97 } else { w } }; let (wa, wb) = (bed(a), bed(b)); let deep = |q: &Pt, run: bool| if run { /* the sand rounds it off again, and a stream stands a hand under its banks: with less it ran dry wherever the ground was a little high */ (q.lake.clamp(0.08, 0.38) + 0.20) * /* shallow over the bars, deeper between them */ if q.lake > 0.05 { (1.05 + 1.1 * gn(q.p / 4.3 + 2.9)).clamp(0.55, 1.7) } else { 0.8 } } else { 0.18 }; let d = (deep(a, pc.runs[k]) + deep(b, pc.runs[k + 1])) * 0.5; let d = d.min((wa + wb) * 0.40); /* from wall to wall it must not climb the walls; a narrower one has slopes for banks */ let full = wa > a.w * 0.9 && wb > b.w * 0.9; let runs = pc.runs[k] && pc.runs[k + 1]; let rate = discharge[k].0.length().max(discharge[k + 1].0.length()); let (rise, half, k) = if full { (0.35, 1.35, 1.0) } else { (1.2, 2.2, 1.19) }; let up = Vec3::Y * rise * d; let dig = |up: Vec3| Prim::bezier(a.p + up, (a.p + b.p) * 0.5 + up, b.p + up, wa * k, wb * k, half * d / ((wa + wb) * 0.5 * k)).mat(if lava { LAVA } else if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.12); let channel = dig(up);
+    // Keep the lip rooted. At an opening in a hall or on a wall
+    // there need not be ground under the line of the course.
+    if runs && rm != ICE && rate > 0.0 && fall <= 0.5 &&
+        !air(a.p) && !air(b.p) && !air(a.p.lerp(b.p, 0.5)) {
+        riffle(v, a, b, wa.min(wb), d, rm, channel.mat, rate);
+    }
+    v.push(channel); /* a hollow the eddies ground out, now under the one bank, now under the other */ if fall < 0.25 && !lava && a.lake.min(b.lake) > 0.05 { let m = (a.p + b.p) * 0.5; let e = gn(m / 5.1 + 11.3); if e > 0.18 { let w = (wa + wb) * 0.5; let t = flat(b.p - a.p).normalize_or(Vec3::X); let side = t.cross(Vec3::Y) * w * 0.35 * if gn(m / 6.0 + 4.4) > 0.0 { 1.0 } else { -1.0 }; let h = (0.16 + 0.5 * e).min(0.38) * (w / 0.6).min(1.0); let y = d * 0.5; v.push(Prim::ellipsoid(m + side - Vec3::Y * (d - y), yawq(facing(t)), vec3(w * 0.62, y + h, w * (1.0 + e))).mat(if rm == ICE { ICE } else { COBBLE }).carve().layer(L_DUG).blend(0.14)); } } if fall > 0.08 { v.push(dig(up + Vec3::Y * (half * d * 0.9).min(a.h.min(b.h) * 0.4))); } } }
+}
+/// A resistant bedding plane leaves a sill. The jet scours the softer bed
+/// below it. Both cuts overlap the main channel, the shoulders stay rooted
+/// in its floor. Use a separate draw so that dry features keep their keys.
+fn riffle(v: &mut Vec<Prim>, a: &Pt, b: &Pt, width: f32, depth: f32, rock: u32, bed: u32, rate: f32) {
+    let (a, b) = if a.p.y > b.p.y { (a, b) } else { (b, a) };
+    let run = flat(b.p - a.p);
+    let len = run.length();
+    let drop = a.p.y - b.p.y;
+    if len < 0.75 || drop < 0.10 || drop < 0.085 * len || depth < 0.12 { return; }
+    let mut r = Rng::new(&[a.p.x.to_bits(), a.p.z.to_bits(), a.p.y.to_bits(), a.stone as u32, 0xafd]);
+    let dir = run / len;
+    let side = dir.cross(Vec3::Y);
+    let soluble = matches!(rock, MARB | LIME | SHAFT);
+    let capacity = FAST / 1.3 * (2.0 * width) * a.lake.min(b.lake).max(0.05);
+    let flow = (rate.min(capacity) * 5.0).sqrt().min(2.0);
+    let layer = strata::strata(a.p.lerp(b.p, 0.5));
+    let pitch = (0.18 + 0.10 * flow + 0.12 * (layer.hi - layer.lo).min(1.2)).max(0.2);
+    let count = (drop / pitch).round().clamp(1.0, (len / 0.85).clamp(1.0, 4.0)) as usize;
+    let spacing = len / count as f32;
+    let fall = (drop / count as f32).min(depth * 0.85);
+    for i in 0..count {
+        let u = (i as f32 + r.range(0.22, 0.46)) / count as f32;
+        let foot = a.p.lerp(b.p, u) - Vec3::Y * depth;
+        let hand = if r.chance(0.5) { 1.0 } else { -1.0 };
+        let yaw = yawq(facing(dir) + r.range(-0.32, 0.32));
+        let h = (fall * r.range(0.45, 0.9) + layer.r * 0.45).clamp(0.03, (depth * 0.55).min(0.22));
+        let w = width.min(1.2);
+        let lip = foot + side * hand * w * 0.38;
+        let sizes = vec3(w * r.range(0.42, 0.72), h + 0.19, (spacing * 0.19).min(0.34));
+        let at = lip - Vec3::Y * 0.16;
+        v.push(if soluble {
+            Prim::ellipsoid(at, yaw, sizes).mat(bed).layer(L_GROWN).blend(0.065)
+        } else {
+            broken(hash(&[foot.x.to_bits(), foot.z.to_bits()]), at, yaw, sizes).mat(bed)
+        });
+        let throat = foot - side * hand * w * 0.24;
+        let end = a.p.lerp(b.p, u + 0.38 / count as f32) - Vec3::Y * depth;
+        let scour = (h * (0.55 + 0.42 * flow)).min(0.24);
+        let radius = (w * (0.4 + 0.12 * flow)).min(spacing * 0.39);
+        v.push(Prim::ellipsoid(end + Vec3::Y * 0.09, yaw, vec3(radius, 0.11 + scour, radius * 1.18))
+            .mat(bed).carve().layer(L_DUG).blend(0.08));
+        if soluble {
+            let y = Vec3::Y * 0.08;
+            v.push(Prim::bezier(throat + y, throat.lerp(end, 0.55) + y - side * hand * w * 0.17,
+                end + y, radius * 0.48, radius * 0.81, (0.12 + scour * 0.48) / radius)
+                .mat(bed).carve().layer(L_DUG).blend(0.06));
+        }
+    }
 }
 /// one hollow of a room, and the ground in it, which reaches just under the foot of its walls and no further: a floor that ran on would hang in the air of the next way
 fn hollow(o: &mut Vec<Prim>, p: Vec3, rx: f32, rz: f32, h: f32, yaw: f32, mat: u32, bed: u32) { let b = h * 0.62; o.push(Prim::ellipsoid(p + Vec3::Y * (h - b), yawq(yaw), vec3(rx, b, rz)).mat(mat).carve().blend(0.7)); let (l, s, ax) = if rx > rz { (rx, rz, yawq(yaw) * Vec3::X) } else { (rz, rx, yawq(yaw) * Vec3::Z) }; let t = 0.6 + (h * 0.08).min(0.8); let r = s * 0.85 + 0.35; let n = ((l - s) / (s * 0.8)).ceil().clamp(0.0, 4.0) as i32; for i in 0..=n { let u = if n == 0 { 0.0 } else { i as f32 / n as f32 * 2.0 - 1.0 }; let c = p + ax * (l - s) * 0.85 * u; let q = Quat::from_rotation_x(0.03 * gn(c * 0.31)) * Quat::from_rotation_z(0.03 * gn(c * 0.27 + 5.0)); o.push(Prim::cylinder(c - Vec3::Y * t, q, r, t, 0.0, 0.05).mat(bed).layer(L_FILL).blend(0.16).ledge(0.26)); } }
 /// does the pool at this point go on level, or is it a running stream?
 fn still(p: &Pt, v: &[Pt]) -> bool { let l = p.p.y + p.lake; v.iter().any(|q| q.p != p.p && q.lake > 0.03 && (q.p.y + q.lake - l).abs() < 0.02 && q.p.distance(p.p) < 5.0) }
+// Rain enlarges the joint furthest where beds are soft. Keep the
+// partings in step with the stratigraphic column through the shaft.
+// Each step is one continuous cut, with a corner broken back at the lip.
+fn daylight_joint(v: &mut Vec<Prim>, base: Vec3, high: f32, width: f32, yaw: f32, rock: u32, key: u32) {
+    let mut r = Rng::new(&[key, 0x732c]);
+    let q = yawq(yaw);
+    let ax = q * Vec3::X;
+    let az = q * Vec3::Z;
+    let up = Vec3::Y;
+    let side = if r.chance(0.5) { -1.0 } else { 1.0 };
+    let mut y = 0.0;
+    for i in 0..13 {
+        let p = base + up * (y + 0.06);
+        let z = strata::height(p);
+        let bed = strata::bed(z);
+        // Group the thinner beds together. Their smaller steps are in rock().
+        let above = strata::bed(z + (high / 15.0).max(0.45));
+        let next = y + above.hi - z + 0.06;
+        let end = if i < 12 && next < high - 0.6 { next } else { high };
+        let u = (end + y) * 0.5 / high;
+        let lip = if end >= high { 1.0 } else { 0.0 };
+        let bite = (0.09 - 1.4 * (above.r + bed.r)).clamp(-0.11, 0.28);
+        let wide = width * (1.11 + 0.08 * (1.0 - u) - 0.13 * lip) + bite;
+        let short = width * (0.83 - 0.19 * u - 0.06 * lip) + bite;
+        let mid = base + up * (y + end) * 0.5
+            + ax * (side * width * (0.10 * u + 0.10 * lip) + r.about(0.0, 0.11))
+            + az * (0.12 * width * (u - 0.5) + r.about(0.0, 0.09));
+        let half = vec3(wide, (end - y) * 0.5 + 0.12, short);
+        let turn = yawq(yaw + 0.09 * (above.h - 0.5));
+        v.push(Prim::cuboid(mid, turn, half, (0.15 * width).min(half.y * 0.83)).mat(rock).carve().blend(0.11));
+        if end >= high { break; }
+        y = end;
+    }
+    // Frost has taken one corner back as far as the sky.
+    let notch = base + side * ax * width * 0.64 - az * width * 0.31;
+    v.push(Prim::rod(notch + up * high * 0.71, notch + up * (high - width * 0.39),
+        width * 0.35, width * 0.51).mat(rock).carve().blend(0.17));
+    // One fracture crossing the main joint. It ends below the overhang.
+    v.push(Prim::cuboid(base + up * high * 0.55 + ax * side * width * 0.37,
+        yawq(yaw + side * 0.32), vec3(0.31 * width, high * 0.38, width * 1.06), 0.18)
+        .mat(rock).carve().blend(0.16));
+    for j in 0..(width * 3.5).clamp(6.0, 22.0) as i32 {
+        let face = if j % 2 == 0 { az } else { -az };
+        let radius = r.range(0.085, 0.31);
+        let at = base + ax * width * r.range(-0.94, 0.97) + face * width * r.range(0.68, 0.84);
+        let a = at + up * high * r.range(0.06, 0.36);
+        let b = at + up * (high * r.range(0.72, 0.99) - radius);
+        v.push(Prim::rod(a, b, radius, radius * 0.77).mat(rock).carve().blend(0.055));
+    }
+}
 fn body_chamber(seed: u32, c: &Chamber, lands: &Lands, o: &mut Plan, heaps: &mut Vec<Heap>) {
     let h = &c.h; let mut r = Rng::new(&[seed, c.key, 0x510]); let k = lands.at(h.p).a; let rm = walls(&k); let v = &mut o.prims; let q = yawq(c.yaw); let ax = q * Vec3::X; let az = q * Vec3::Z; let day = h.mouth > NO_BODY;
     if matches!(h.why, Why::Shaft | Why::Sink) { // water fell here: plumb walls, one shaft cut into the next as the drip moved
-        let n = if h.r > 2.0 { r.int(2, 4) } else { 1 }; for i in 0..n { let w = h.r * if i == 0 { 1.0 } else { r.range(0.4, 0.75) }; let p = h.p + if i == 0 { Vec3::ZERO } else { r.dir2() * h.r * r.range(0.5, 0.95) }; let top = if i == 0 { h.h } else { h.h * r.range(0.25, 0.9) }; let steps = ((top / 9.0) as i32).clamp(1, 7); let mut a = p + Vec3::Y * (w * 0.6); let mut wa = w * r.range(1.0, 1.25); for s in 1..=steps { let y = w * 0.6 + (top - w * 1.4).max(0.4) * s as f32 / steps as f32; let b = p + Vec3::Y * y + r.dir2() * w * r.range(0.0, 0.25) * (s < steps || !day) as i32 as f32; let wb = w * r.range(0.85, 1.15); v.push(Prim::rod(a, b, wa, wb).mat(if rm == LIME { SHAFT } else { rm }).carve().blend(0.3)); a = b; wa = wb; }
-            let m = (w * r.range(3.0, 4.4)) as i32; for j in 0..m { let t = (j as f32 + r.range(-0.3, 0.3)) / m as f32 * 6.283; let d = vec3(t.cos(), 0.0, t.sin()); let e = r.range(0.2, 0.5); v.push(Prim::rod(p + d * w * 0.96 + Vec3::Y * r.range(0.2, 1.4), p + d * w * r.range(0.8, 1.0) + Vec3::Y * top.min(30.0) * r.range(0.5, 0.95), e, e * 0.6).mat(if rm == LIME { SHAFT } else { rm }).carve().blend(0.16)); } }
+        let n = if h.r > 2.0 { r.int(2, 4) } else { 1 }; for i in 0..n { let w = h.r * if i == 0 { 1.0 } else { r.range(0.4, 0.75) }; let p = h.p + if i == 0 { Vec3::ZERO } else { r.dir2() * h.r * r.range(0.5, 0.95) }; let top = if i == 0 { h.h } else { h.h * r.range(0.25, 0.9) }; let steps = ((top / 9.0) as i32).clamp(1, 7); let mut a = p + Vec3::Y * (w * 0.6); let mut wa = w * r.range(1.0, 1.25); for s in 1..=steps { let y = w * 0.6 + (top - w * 1.4).max(0.4) * s as f32 / steps as f32; let b = p + Vec3::Y * y + r.dir2() * w * r.range(0.0, 0.25) * (s < steps || !day) as i32 as f32; let wb = w * r.range(0.85, 1.15);
+            // Keep the basal plunge pool wide enough for the incoming passages.
+            if !day || i != 0 || (s == 1 && steps > 1) {
+                v.push(Prim::rod(a, b, wa, wb).mat(if rm == LIME { SHAFT } else { rm }).carve().blend(0.3));
+            } a = b; wa = wb; }
+            let m = (w * r.range(3.0, 4.4)) as i32;
+            if day && i == 0 {
+                daylight_joint(v, p, top, w.min(9.0), c.yaw, if rm == LIME { SHAFT } else { rm }, seed ^ c.key);
+                // The next hollow and the talus retain their own random sequence.
+                for _ in 0..m { for _ in 0..5 { r.f(); } }
+                continue;
+            }
+            for j in 0..m { let t = (j as f32 + r.range(-0.3, 0.3)) / m as f32 * 6.283; let d = vec3(t.cos(), 0.0, t.sin()); let e = r.range(0.2, 0.5); v.push(Prim::rod(p + d * w * 0.96 + Vec3::Y * r.range(0.2, 1.4), p + d * w * r.range(0.8, 1.0) + Vec3::Y * top.min(30.0) * r.range(0.5, 0.95), e, e * 0.6).mat(if rm == LIME { SHAFT } else { rm }).carve().blend(0.16)); } }
         let t = 0.5; let w = h.r * 1.5; v.push(Prim::ellipsoid(h.p - Vec3::Y * t, Q, vec3(w, t, w)).mat(if rm == LIME { COBBLE } else { c.bed }).layer(L_FILL).blend(0.3));
     } else { // a room is where several hollows met. Where they lie and how large each is follows no plan but the noise of the rock
         let (a, b) = (h.r * h.long.max(1.0), h.r); let big = h.r > 9.0; let n = (4.0 + (a * b).sqrt() * 0.55).min(13.0) as i32; hollow(v, h.p, a * 0.86, b * 0.86, h.h * 0.9, c.yaw - PI * 0.5 * 0.0, rm, c.bed);
@@ -162,9 +332,37 @@ fn body_chamber(seed: u32, c: &Chamber, lands: &Lands, o: &mut Plan, heaps: &mut
         if matches!(h.why, Why::Fell | Why::Giant | Why::Sky | Why::Through) && !matches!(rm, LAVA | ICE) { // flat planes, square bites, and what fell from them
             let jaw = |r: &mut Rng| facing(if r.chance(0.5) { J1 } else { J2 }); let s = (h.r / 5.0).clamp(0.5, 3.6); for _ in 0..if big { 11 } else { 6 } { let hi = r.chance(0.65); let d = r.dir2(); let d = ax * d.x * a + az * d.z * b; let j = jaw(&mut r); let p = h.p + d * if hi { r.range(0.0, 0.7) } else { r.range(0.65, 0.9) } + Vec3::Y * h.h * if hi { r.range(0.78, 0.97) } else { r.range(0.35, 0.7) }; let q = Quat::from_euler(glam::EulerRot::YXZ, j + r.about(0.0, 0.1), r.about(0.045, 0.03), r.about(0.07, 0.03)); let e = vec3(r.range(0.8, 2.0), r.range(0.25, 0.6), r.range(0.7, 1.7)) * s; scar(v, p, q, e, if hi { 3 } else { 1 }, rm); }
             let away = { let s: Vec3 = c.ways.iter().map(|w| flat(*w)).sum(); if s.length() > 0.2 { -s.normalize() } else { ax } }; for i in 0..if big { 5 } else { 2 } { let d = if i == 0 { away * h.r * 0.35 } else { let d = r.dir2(); (ax * d.x * a + az * d.z * b) * r.range(0.2, 0.65) }; let w = h.r.min(26.0) * if i == 0 { 0.5 } else { r.range(0.2, 0.36) }; let p = h.p + d; let dn = (w * 0.42).min(3.0); let up = w * r.range(0.24, 0.38); pile(v, p, r.f() * 6.0, (w, w * r.range(0.62, 0.95)), up, dn, (0.0, h.p.y), (w * 0.22).clamp(0.9, 2.8), since(Some(&c.why), p)); heaps.push(Heap { c: p - Vec3::Y * w * 0.12, w, h: w * 0.60 + 0.5, n: -(if i == 0 { 24 } else { 9 }) }); } }
-        if day { let p = h.p + Vec3::Y * (h.h * 0.55).min(h.h - 6.0); let w = h.mouth; v.push(Prim::rod(p, h.p + Vec3::Y * (h.h - 1.0), w * 1.3, w).mat(SHAFT).carve().blend(1.2)); } }
+        if day { let p = h.p + Vec3::Y * (h.h * 0.55).min(h.h - 6.0); let w = h.mouth; daylight_joint(v, p, h.p.y + h.h - p.y, w.min(9.0), c.yaw, if rm == LIME { SHAFT } else { rm }, seed ^ c.key); } }
+    // A sink lacks the breakdown heaps of a wide hall. Reuse their rubble
+    // profile, with the separate fallen blocks below instead of a block grid.
+    if day && matches!(h.why, Why::Shaft | Why::Sink) && rm != ICE {
+        let w = h.mouth.min(6.0);
+        let up = (0.19 * w).min((h.h - NO_CLIMB - 2.0) * 0.6);
+        if up > 0.18 {
+            let at = h.p + r.dir2() * (0.13 * w);
+            pile(v, at, c.yaw, (w * 0.90, w * 0.73), up, w * 0.30,
+                (0.0, h.p.y), 0.20, 0.42 * since(Some(&c.why), at));
+        }
+    }
     // the day: one sees it, and it is out of reach
-    if day { let t = h.p + Vec3::Y * h.h; let w = h.mouth.min(9.0); v.push(Prim::ellipsoid(t + Vec3::Y * 1.2, Q, vec3(w * 1.7, 2.0, w * 1.7)).mat(GLOW).layer(L_FILL)); v.push(Prim::ellipsoid(vec3(h.p.x, h.p.y + 1.5, h.p.z), Q, vec3(w * 2.6 + 1.0, h.h.min(12.0), w * 2.6 + 1.0)).mat(MOSS).paint().layer(L_MARK)); let mut l = Light::spot(t - Vec3::Y * 1.4, vec3(0.03, -1.0, 0.05), 34.0, w * 0.6, vec3(620.0, 700.0, 760.0) * (w / 4.5).powi(2).clamp(0.15, 2.0)); l.reach = h.h + 5.0; o.lights.push(l); }
+    if day { let t = h.p + Vec3::Y * h.h; let w = h.mouth.min(9.0); v.push(Prim::ellipsoid(t + Vec3::Y * 1.2, Q, vec3(w * 1.7, 2.0, w * 1.7)).mat(GLOW).layer(L_FILL)); o.lights.push(skylight(t, w, h.h));
+        if h.h > NO_CLIMB + 4.0 {
+            // Fractured beds protrude from the underside of the rim.
+            let mut lip = Rng::new(&[seed, c.key, 0x718]);
+            let count = (w * 3.8).ceil() as i32;
+            for i in 0..count {
+                let a = 2.0 * PI * (i as f32 + lip.about(0.0, 0.36)) / count as f32;
+                let radial = vec3(a.sin(), 0.0, a.cos());
+                let e = vec3(lip.range(0.07, 0.20) * w, lip.range(0.23, 0.64), lip.range(0.14, 0.29) * w);
+                let edge_r = (0.75 / radial.dot(az).abs().max(0.68)).min(1.02);
+                let at = t + radial * w * edge_r * lip.range(0.91, 1.13) - Vec3::Y * lip.range(0.56, 0.94);
+                let rot = yawq(a + lip.about(0.0, 0.64)) * Quat::from_rotation_x(lip.about(0.0, 0.48));
+                let mut edge = broken(lip.u(), at, rot, e);
+                edge.round = 0.064;
+                v.push(edge.mat(rm).layer(L_SKIN).blend(0.14));
+            }
+        }
+    }
 }
 /// everything the map says about one region, as solids
 fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
@@ -178,7 +376,7 @@ fn net_feats(seed: u32, i: i32, j: i32) -> Arc<Vec<Arc<Feat>>> {
     for (ri, r) in n.runs.iter().enumerate() { let v: Vec<Pt> = r.pts.iter().map(|q| { let mut q = *q; /* nobody can turn sideways yet: where a caver would squeeze through, one may just walk (docs/LATER.md) */ if q.go() != Go::Shut { q.w = q.w.max(0.37); let free = q.h - q.pile; if free < 0.75 { q.h += 0.75 - free; } } q }).collect();
         // The floor at a bend is shared by the two stretches, even where we cut the way in pieces.
         let hangs: Vec<bool> = (0..v.len()).map(|x| hung(ri, x)).collect();
-        let mut a = 0; let mut k = 0; while a + 1 < v.len() { let mut b = a + 1; let mut l = 0.0; while b < v.len() { l += v[b].p.distance(v[b - 1].p); if l > (v[a].w * 1.7).max(14.0) && v.len() - b > 3 { break; } b += 1; } let b = b.min(v.len() - 1); let pc = Piece { key: hash(&[r.key, k, 0x520]), cave: r.cave, stage: r.stage, prov: lands.at(v[(a + b) / 2].p).a.kind, pts: (a..=b).map(|k| { let mut q = v[k]; if n.stand[ri][k].is_none() && n.thin[ri][k] { q.lake = 0.0; } q }).collect(), has: r.has[a..=b].to_vec(), why: n.whys.get(ri).map(|w| w[a..=b].to_vec()).unwrap_or_default(), first: a == 0, last: b + 1 == v.len(), runs: (a..=b).map(|k| n.line[ri][k].is_some()).collect() }; let mid = v[(a + b) / 2].p; let near: Vec<&Hall> = n.halls.iter().filter(|h| flat(h.p - mid).length() < h.r * h.long.max(1.0) + 24.0).collect(); let mut body = Plan::default(); body_piece(seed, &pc, &near, &lands, &mut body);
+        let mut a = 0; let mut k = 0; while a + 1 < v.len() { let mut b = a + 1; let mut l = 0.0; while b < v.len() { l += v[b].p.distance(v[b - 1].p); if l > (v[a].w * 1.7).max(14.0) && v.len() - b > 3 { break; } b += 1; } let b = b.min(v.len() - 1); let pc = Piece { key: hash(&[r.key, k, 0x520]), cave: r.cave, stage: r.stage, prov: lands.at(v[(a + b) / 2].p).a.kind, pts: (a..=b).map(|k| { let mut q = v[k]; if n.stand[ri][k].is_none() && n.thin[ri][k] { q.lake = 0.0; } q }).collect(), has: r.has[a..=b].to_vec(), why: n.whys.get(ri).map(|w| w[a..=b].to_vec()).unwrap_or_default(), first: a == 0, last: b + 1 == v.len(), runs: (a..=b).map(|k| n.line[ri][k].is_some()).collect() }; let mid = v[(a + b) / 2].p; let near: Vec<&Hall> = n.halls.iter().filter(|h| flat(h.p - mid).length() < h.r * h.long.max(1.0) + 24.0).collect(); let mut body = Plan::default(); body_piece(seed, &pc, &n.go[ri][a..=b], &near, &lands, &mut body);
             for x in a..b { if !hangs[x] && !hangs[x + 1] || steep(v[x].p, v[x + 1].p).abs() > 1.1 { continue; } let (p, q) = (&v[x], &v[x + 1]); let w = (p.w + q.w) * 0.44; let lo = p.pile.max(q.pile) + 0.35; let hh = ((p.h + q.h) * 0.47 - lo) * 0.5; if hh < 0.2 { continue; } let d = q.p - p.p; let up = Vec3::Y * (lo + hh); /* one tube from bend to bend: a box for each left cusps where two of them met */ body.prims.push(Prim::bezier(p.p + up, (p.p + q.p) * 0.5 + up, q.p + up, w, w, hh / w)/* a wide fillet: what rock is left between it and the way beside it, thinner than some 15 cm, goes too. It would hang there as a splinter */ .mat(walls(&lands.at(p.p).a)).carve().layer(L_DUG).blend(0.34)); }
             cleared(&mut body); if !matches!(pc.prov, Prov::Ice | Prov::Lava) { for t in &tours[ri] { let k = lands.at(mid).a; lay_path(t, a, b, walls(&k), floor_of(&k, mid), &mut body); } } put(pc.key, What::P(pc), body, vec![]); a = b; k += 1; } }
     // Keep the stretches of running water in their old order. Only these can get in the way of a heap.
@@ -312,8 +510,32 @@ impl Dress {
     }
     fn lava_piece(&mut self, e: &Piece) { let len = e.len(); for _ in 0..(len / 2.5) as i32 { let (q, d) = e.at(self.r.f()); let o = q.p + d.cross(Vec3::Y) * q.w * self.r.range(-0.7, 0.7) + Vec3::Y * (q.pile + (q.h - q.pile) * 0.5); for _ in 0..self.r.int(6, 16) { let p = o + self.r.dir2() * self.r.range(0.05, 0.7); let d0 = self.f.d(p); if d0 < 0.12 { continue; } let Some(c) = self.f.roof_from(p, d0) else { continue }; if self.full(c) { break; } let l = self.r.range(0.03, 0.13); let s = self.r.u(); self.add(Prim::rod(c + Vec3::Y * 0.05, c - Vec3::Y * l, 0.020 + l * 0.12, 0.006).mat(LAVA).seed(s).tag(1.0, 0.0).layer(L_GROWN).blend(0.05)); } } for _ in 0..(len / 9.0) as i32 + 1 { let (q, _) = e.at(self.r.f()); let n = self.r.int(3, 8) + (q.pile * 8.0) as i32; let c = q.p + self.r.dir2() * q.w * 0.6 + Vec3::Y * q.pile; self.fallen(c, 0.9 + q.pile, n, 0.4 + 0.3 * q.pile.min(1.5), 0.05, 0.4); } }
     fn chamber(&mut self, n: &Chamber) {
-        let h = &n.h; let k = n.cover; let a = h.r * h.long.max(1.0); let (ax, az) = (yawq(n.yaw) * Vec3::X, yawq(n.yaw) * Vec3::Z); if matches!(h.why, Why::Shaft | Why::Sink) { self.stones(h.p, h.r * 0.8, 16); if h.mouth > NO_BODY { self.green(h.p, h.mouth, h.h); self.fallen(h.p, h.r * 0.8, 10, 0.6, 0.08, 0.5); } return; }
-        if h.mouth > NO_BODY { self.green(h.p, h.mouth, h.h); }
+        let h = &n.h; let k = n.cover; let a = h.r * h.long.max(1.0); let (ax, az) = (yawq(n.yaw) * Vec3::X, yawq(n.yaw) * Vec3::Z);
+        if matches!(h.why, Why::Shaft | Why::Sink) {
+            if h.mouth <= NO_BODY {
+                self.stones(h.p, h.r * 0.8, 16);
+                return;
+            }
+            // A fall sorts by travel. Use the actual, possibly scoured floor,
+            // and stop after eight settled slabs, including their split beds.
+            let w = h.mouth.min(6.0);
+            let first = self.o.prims.len();
+            for _ in 0..32 {
+                if self.o.prims.len() - first >= 8 { break; }
+                let u = self.r.f();
+                let s = (0.17 + 0.50 * u * u) * (w * 0.25).min(1.0);
+                let p = h.p + self.r.dir2() * (w * (0.12 + 0.38 * self.r.f() + 0.42 * u));
+                let Some(at) = self.f.floor(p + Vec3::Y * 2.6) else { continue };
+                if at.y < h.p.y - 0.5 || at.y + 1.7 > h.p.y + h.h - NO_CLIMB { continue; }
+                if s > 0.40 && !self.clear(at, s) { continue; }
+                self.rock(at, s, self.r.range(0.28, 0.61), 0.22);
+            }
+            for _ in 0..7 {
+                let at = h.p + self.r.dir2() * (w * self.r.range(0.40, 1.10));
+                self.stones(at, w * 0.14, 5);
+            }
+            return;
+        }
         let lava = self.stone_is_lava(n); let fell = matches!(h.why, Why::Fell | Why::Giant | Why::Sky | Why::Through); let m = if fell { (2.0 + h.r * 0.5) as i32 } else { 1 }; for i in 0..m.min(11) { let d = self.r.dir2(); let c = h.p + (ax * d.x * a + az * d.z * h.r) * self.r.range(0.2, 0.8); let (q, b) = (self.r.int(7, 15), if i < 3 && fell { self.r.range(0.25, 0.42) * h.r.min(9.0) * 0.8 } else { self.r.range(0.4, 0.9) }); self.fallen(c, (h.r * 0.35).min(6.0), q, b.min(3.2), 0.10, 0.65); }
         if lava || k <= 0.03 { return; }
         self.why = n.why;
@@ -324,9 +546,221 @@ impl Dress {
         if n.live && h.h > 5.0 && k > 0.3 { for _ in 0..(k * 6.0 * (h.r / 8.0).min(2.5)) as i32 { let d = self.r.dir2(); let p = h.p + (ax * d.x * a + az * d.z * h.r) * self.r.range(0.3, 0.9) + Vec3::Y * 2.5; let d0 = self.f.d(p); if d0 < 0.4 { continue; } let Some(f) = self.f.floor_from(p, d0) else { continue }; let u = self.r.f(); let hh = (h.h * (0.2 + 0.45 * u * u)).min(10.0); let r = hh * self.r.range(0.10, 0.17); if self.clear(f, 1.2 + r) { let from = self.o.prims.len(); self.stand(f, hh, r); if self.o.prims.len() > from { let big = self.why[cause(b'a')].max(150.0); self.grow(if h.h > 9.0 && self.r.chance(0.5) { "Palm trunk" } else { "Columnar stalagmite" }, &[(b'h', h.h), (b'q', -0.4), (b'a', big)], f, yawq(self.r.f() * 6.0), (hh / 2.4).clamp(0.8, 2.6), from); } self.skin(f, Q, vec3(1.0 + 3.0 * r, 0.8, 1.0 + 3.0 * r), 0.85); self.keep.push((f, r * 2.0)); } } }
     }
     fn stone_is_lava(&self, n: &Chamber) -> bool { n.bed == LAVA || n.bed == ICE }
-    /// under a hole to the day: ferns where the light falls, and dust in the beam
-    fn green(&mut self, c: Vec3, w: f32, high: f32) { let n = (w * w * 9.0).clamp(20.0, 260.0) as i32; for i in 0..n { let u = self.r.f(); let p = c + self.r.dir2() * (0.6 + w * 2.0 * u) + Vec3::Y * 1.5; let d0 = self.f.d(p); if d0 < 0.1 { continue; } let Some(f) = self.f.floor_from(p, d0) else { continue }; if self.f.n(f).y < 0.35 { continue; } let s = self.r.about(0.5, 0.18).clamp(0.16, 1.0) * (1.1 - 0.5 * u); let k = self.r.range(0.7, 1.25); let id = self.r.u(); self.o.tufts.push(Alive { pos: f - Vec3::Y * 0.02, kind: 0, size: Vec3::splat(s * 1.4), count: if i % 3 == 0 { 320 } else { 200 }, color: vec3(0.055, 0.095, 0.028) * k, seed: id, par: vec4(s, 0.0, 0.0, 30.0) }); }
-        let id = self.r.u(); let reach = high.min(30.0); self.o.alive.push(Alive { pos: c + Vec3::Y * reach, kind: 1, size: vec3(w * 2.2, reach + 2.0, w * 2.2), count: 700, color: vec3(0.80, 0.92, 1.0), seed: id % 4096, par: vec4(w * 0.8, reach, w * 0.6, 1.0) }); }
+    // Stubs clasp the bare rock as well. Only moss needs a stable wet bed.
+    fn cushion(&mut self, lamp: &Light, at: Vec3, seed: u32, crown: bool, used: &mut u32, cap: u32) {
+        let n = self.f.n(at);
+        let (light, drip) = disc_sky(lamp, at, n);
+        let wet = seep_water(at, drip);
+        let stable = !self.f.who(at, &|_| false).1.is_some_and(|p| p.mat == MUD);
+        let side = n.cross(Vec3::ONE).normalize_or(Vec3::Z);
+        let p = at + 0.06 * n;
+        let hollow = 2.0 * self.f.d(p) - self.f.d(p - side * 0.085) - self.f.d(p + side * 0.085);
+        let shade = 1.0 - ramp_day(0.01, 0.08, light);
+        let vigor = if stable { ramp_day(0.00045, 0.003, light) *
+            ramp_day(0.22, 0.65, wet + 0.13 * shade + 2.8 * hollow) } else { 0.0 };
+        let mut r = Rng::new(&[seed, 0x5a1]);
+        if !crown && !r.chance(0.83 * vigor) { return; }
+        let radius = r.range(0.024, 0.054) + 0.022 * vigor;
+        let stems = (vigor * (72.0 + radius * 1450.0) * if cap < 4500 { 0.52 } else { 1.0 }) as u32;
+        let count = (stems + if crown { 22 } else { 0 }).min(cap.saturating_sub(*used));
+        if count < 22 { return; }
+        self.o.tufts.push(Alive { pos: at + n * 0.009, kind: if crown { 5 } else { 6 },
+            size: Vec3::splat(0.16), count, seed: r.u(),
+            color: vec3(0.03, 0.056, 0.008).lerp(vec3(0.008, 0.029, 0.013), r.f()),
+            par: vec4(radius, n.y, n.x.atan2(n.z), 4.0) });
+        *used += count;
+    }
+
+    // Each trial is keyed independently. Leaf litter settles on gentler slopes,
+    // but only damp pockets with an unobstructed view support a crown.
+    fn green(&mut self, lamp: &Light, key: u32) {
+        let high = lamp.reach - 5.0;
+        let top = lamp.pos + Vec3::Y * 1.4;
+        let c = top - Vec3::Y * high;
+        let w = lamp.radius / 0.6;
+        let mut crowns = Vec::new();
+        let first = self.o.tufts.len();
+        // Bound full-density leaves by the area subtended from the foot.
+        // Reserve part of this allowance for small ferns on the walls.
+        let budget = (11.0 * high * high).clamp(2800.0, 24000.0) as u32;
+        let cap = (27.0 * (high - 6.0).powi(2) + 315.0 * (high - 18.0).max(0.0)).clamp(3200.0, 22200.0) as u32;
+        let budget = budget.min(cap * 3 / 4);
+        let mut used = 0;
+        let trials = (w * w * 6.0).clamp(24.0, 190.0) as u32;
+        for i in 0..trials {
+            let id = hash(&[self.seed, key, 0x6ea, i]);
+            let mut r = Rng::new(&[id]);
+            let p = c + r.dir2() * (w * 1.26 * r.f().sqrt()) + Vec3::Y * 3.4;
+            let Some(f) = self.f.floor(p) else { continue };
+            if f.y < c.y - 1.2 || self.keep.iter().any(|(a, b)| a.distance(f) < *b) { continue; }
+            let n = self.f.n(f);
+            if n.y < 0.58 { continue; }
+            let (light, drip) = disc_sky(lamp, f, n);
+            if light < 0.001 { continue; }
+            let wet = seep_water(f, drip);
+            let vigor = ramp_day(0.006, 0.026, light) * ramp_day(0.19, 0.72, wet);
+            let s = r.range(0.35, 0.65) * (0.86 + 0.17 * vigor);
+            // A mature crown needs about three square metres of catchment.
+            let fern = !self.ice && crowns.len() < (0.78 * w * w).ceil() as usize && r.chance(0.58 * vigor)
+                && crowns.iter().all(|a: &Vec3| a.distance(f) > 0.54 + 0.32 * s);
+            if !fern && (n.y < 0.74 || !r.chance(0.88 - 0.36 * drip)) { continue; }
+            let ray = lamp.pos - (f + n * 0.06);
+            if fern && self.f.cast(f + n * 0.06, ray.normalize(), ray.length() - 0.6).is_some() { continue; }
+            if fern {
+                let fronds = r.int(6, 12) as u32 + (vigor * 2.0) as u32;
+                let pairs = r.int(15, 22) as u32;
+                let cost = fronds * (12 + 2 * pairs);
+                if used + cost > budget * 2 / 3 { continue; }
+                used += cost;
+                crowns.push(f);
+                let color = vec3(0.010, 0.033, 0.017).lerp(vec3(0.040, 0.085, 0.048), r.f()) * r.range(0.58, 1.08);
+                self.o.tufts.push(Alive { pos: f - Vec3::Y * 0.018, kind: 0,
+                    size: Vec3::splat(s * 1.5), count: cost, color, seed: id,
+                    par: vec4(s, fronds as f32, wet, 17.0) });
+            } else {
+                if drip > 0.82 && wet > 0.63 { continue; }
+                // A forked root or twig, then one or two folded leaves.
+                let cost = 4 + 12 * r.int(1, 2) as u32;
+                if used + cost > budget * 2 / 3 { continue; }
+                used += cost;
+                self.o.tufts.push(Alive { pos: f + n * 0.024, kind: 1,
+                    size: Vec3::splat(0.66), count: cost,
+                    color: vec3(0.14, 0.069, 0.025) * (1.0 - 0.55 * wet), seed: id,
+                    par: vec4(r.range(0.55, 1.2), n.x, n.z, 12.0) });
+            }
+        }
+        // Probe radially from the open shaft. Select damp recesses and small
+        // shelves, including those underneath the lip, independently of the
+        // order in which the surrounding drawing boxes reach the player.
+        if !self.ice {
+            let mut sites = Vec::new();
+            let limit = (0.60 * w * w).ceil() as usize;
+            for i in 0..(w * high * 1.8).clamp(40.0, 240.0) as u32 {
+                if sites.len() >= limit { break; }
+                let id = hash(&[self.seed, key, 0xc157, i]);
+                let mut r = Rng::new(&[id]);
+                let radial = r.dir2();
+                let below = r.range(1.2, high.max(2.5) - 0.8);
+                let start = top - Vec3::Y * below;
+                if self.f.d(start) < 0.35 { continue; }
+                let Some(f) = self.f.cast(start, radial, w * 2.25) else { continue };
+                let n = self.f.n(f);
+                if n.dot(radial) > -0.48 || n.y < -0.48 || n.y > 0.78 { continue; }
+                let (light, drip) = disc_sky(lamp, f, n);
+                let wet = seep_water(f, drip);
+                if wet < 0.35 || light < 0.001 { continue; }
+                let up = Vec3::Y.reject_from_normalized(n).normalize();
+                let side = up.cross(n);
+                let crack = [up, side].iter().map(|&a| {
+                    let p = f + n * 0.065;
+                    2.0 * self.f.d(p) - self.f.d(p + a * 0.12) - self.f.d(p - a * 0.12)
+                }).fold(0.0f32, f32::max);
+                let ledge = ramp_day(-0.03, 0.32, n.y);
+                let nook = ramp_day(0.0, 0.025, crack);
+                if !r.chance((0.12 + 0.88 * nook.max(ledge)) * wet * ramp_day(0.001, 0.003, light)) { continue; }
+                if sites.iter().any(|p: &Vec3| p.distance(f) < 0.33) { continue; }
+                let hanging = r.chance((0.41 + 0.45 * ledge) * ramp_day(0.0025, 0.008, light));
+                let (kind, size, hue, count, pairs) = if hanging {
+                    (2, r.range(0.24, 0.49), vec3(0.052, 0.103, 0.012), r.int(4, 9), r.int(12, 18))
+                } else {
+                    (3, r.range(0.055, 0.108), vec3(0.026, 0.068, 0.025), r.int(5, 10), r.int(15, 23))
+                };
+                let cost = (count * (12 + 2 * pairs)) as u32;
+                if used + cost + 240 > budget { continue; }
+                used += cost;
+                sites.push(f);
+                self.o.tufts.push(Alive { pos: f + n * 0.036, kind,
+                    size: Vec3::splat(size * 1.25), count: cost,
+                    color: hue * r.range(0.66, 1.14), seed: id,
+                    par: vec4(size, count as f32, n.x.atan2(n.z), if hanging { 12.0 } else { 6.0 }) });
+            }
+        }
+        // Short root bundles hang from actual rock, never from empty sky.
+        if !self.ice && high > NO_CLIMB + 4.0 {
+            for i in 0..(w * 2.6) as u32 {
+                let id = hash(&[self.seed, key, 0xb077, i]);
+                let mut r = Rng::new(&[id]);
+                let dir = r.dir2();
+                let p = top - Vec3::Y * r.range(1.22, 1.84);
+                let Some(at) = self.f.cast(p, dir, 1.4 * w) else { continue };
+                let n = self.f.n(at);
+                let (light, drip) = disc_sky(lamp, at, n);
+                if light < 0.005 || seep_water(at, drip) < 0.18 { continue; }
+                if used + 24 > budget { break; }
+                used += 24;
+                self.o.tufts.push(Alive { pos: at - n * 0.014, kind: 4,
+                    size: Vec3::splat(1.5), count: 24, seed: id,
+                    color: vec3(0.035, 0.014, 0.006),
+                    par: vec4(r.range(0.48, 1.36), -dir.x, -dir.z, 36.0) });
+            }
+        }
+        if !self.ice {
+            // Each site gets one rhizome. Young neighbours must find their
+            // own patch of damp ground, including the lee of fallen blocks.
+            let end = self.o.tufts.len();
+            for i in first..end {
+                let q = self.o.tufts[i];
+                if q.kind != 0 || used + 400 > cap { continue; }
+                let mut r = Rng::new(&[q.seed, 0xbad]);
+                if !r.chance(0.48) { continue; }
+                for _ in 0..5 {
+                    let p = q.pos + r.dir2() * r.range(0.20, 0.47);
+                    let Some(f) = self.f.floor(p + Vec3::Y * 0.37) else { continue };
+                    let n = self.f.n(f);
+                    let (light, drip) = disc_sky(lamp, f, n);
+                    let wet = seep_water(f, drip);
+                    if n.y < 0.61 || light < 0.006 || wet < 0.29 || drip > 0.8 ||
+                        (f.y - p.y).abs() > 0.24 || crowns.iter().any(|a| a.distance(f) < 0.18) { continue; }
+                    if self.f.who(f, &|_| false).1.is_some_and(|h| h.mat == MUD || h.mat == BLOCK) { continue; }
+                    let size = r.range(0.17, 0.29);
+                    let count = 6 * 42;
+                    self.o.tufts.push(Alive { pos: f - Vec3::Y * 0.018, size: Vec3::splat(size * 1.6),
+                        count, seed: r.u(), color: q.color * 1.28, par: vec4(size, 6.0, wet, 9.0), ..q });
+                    used += count;
+                    crowns.push(f);
+                    break;
+                }
+            }
+            let end = self.o.tufts.len();
+            for i in first..end {
+                let q = self.o.tufts[i];
+                if q.kind == 4 || q.kind == 1 { continue; }
+                let at = if q.kind == 0 { q.pos + Vec3::Y * 0.031 } else { q.pos };
+                self.cushion(lamp, at, q.seed, true, &mut used, cap);
+                // Windblown leaves lodge behind the stipe bases. Scatter
+                // from a nearby floor hit so they follow the foot of a block.
+                if q.kind == 0 && used + 28 + 22 * ((end - i) as u32) < cap {
+                    let mut r = Rng::new(&[q.seed, 0x7a1]);
+                    let p = at + r.dir2() * 0.13 + Vec3::Y * 0.24;
+                    let Some(g) = self.f.floor(p) else { continue };
+                    let n = self.f.n(g);
+                    if n.y < 0.65 || at.distance(g) > 0.24 || disc_sky(lamp, g, n).1 > 0.78 { continue; }
+                    self.o.tufts.push(Alive { pos: g + n * 0.024, kind: 1, seed: r.u(), count: 28,
+                        size: Vec3::splat(0.48), color: vec3(0.073, 0.027, 0.009),
+                        par: vec4(r.range(0.52, 0.89), n.x, n.z, 6.0) });
+                    used += 28;
+                }
+            }
+            // Sample in groups. The signed distance at opposite edges
+            // separates the sheltered foot of a stone from its convex top.
+            for i in first..end {
+                let q = self.o.tufts[i];
+                if q.kind == 4 || used + 64 > cap { continue; }
+                let mut r = Rng::new(&[q.seed, 0x71]);
+                let normal = self.f.n(q.pos);
+                for j in 0..3 {
+                    let ray = vec3(r.about(0.0, 1.0), r.about(0.0, 1.0), r.about(0.0, 1.0))
+                        .reject_from_normalized(normal).normalize_or(Vec3::X);
+                    let p = q.pos + ray * r.range(0.052, if q.kind == 1 { 0.37 } else { 0.14 });
+                    let Some(f) = self.f.cast(p + normal * 0.13, -normal, 0.23) else { continue };
+                    self.cushion(lamp, f, hash(&[q.seed, j]), false, &mut used, cap);
+                }
+            }
+        }
+        self.o.alive.push(Alive { pos: top, kind: 1, size: vec3(w * 1.45, high + 1.0, w * 1.45),
+            count: 192, color: vec3(0.80, 0.92, 1.0), seed: key,
+            par: vec4(w, high, 1.25, 1.0) });
+    }
 }
 /// everything in the new map near a place, with the distance to it
 fn all_points(seed: u32, c: Vec3, half: f32) -> Vec<(Arc<Net>, usize, usize)> { let f = |v: f32| (v / REG).floor() as i32; let m = 120.0; let mut o = vec![]; let v: Vec<(i32, i32)> = (f(c.z - half - m)..=f(c.z + half + m)).flat_map(|j| (f(c.x - half - m)..=f(c.x + half + m)).map(move |i| (i, j))).collect(); let ns: Vec<Arc<Net>> = std::thread::scope(|s| { let h: Vec<_> = v.iter().map(|q| s.spawn(move || net(seed, q.0, q.1))).collect(); h.into_iter().filter_map(|h| h.join().ok()).collect() }); for n in ns { for (a, r) in n.runs.iter().enumerate() { for (b, p) in r.pts.iter().enumerate() { if (p.p.x - c.x).abs() < half && (p.p.z - c.z).abs() < half { o.push((n.clone(), a, b)); } } } } o }
@@ -467,6 +901,108 @@ impl Scene for Caves {
 }
 
 #[cfg(test)] mod looks { use super::*;
+    // Exercise the assembled light shader, including the same half-float
+    // round trip as the history buffer. No scene or render loop needed.
+    #[test]
+    fn glacier_optics() {
+        let (gpu, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None);
+        let mut src = crate::gpu::compose("shade", &Caves.source(),
+            &["@", "field.wgsl", "wave.wgsl", "shade.wgsl"], true);
+        let taa = crate::gpu::shader("taa.wgsl");
+        src.push_str(&taa[taa.find("fn throughIce(").unwrap()..taa.find("@fragment fn taa(").unwrap()]);
+        src.push_str(r#"
+@group(0) @binding(31) var<storage, read_write> answers: array<f32>;
+@compute @workgroup_size(1) fn optics_test() {
+  let n = vec3f(0.0,1.0,0.0);
+  let d = vec3f(0.6,-0.8,0.0);
+  let face = crossing(vec3f(0.0),d,1.0,n,27u,1.0,1.31);
+  let a = splitRay(face,d);
+  let exit = crossing(face.p,a.through,0.1,-n,27u,1.31,1.0);
+  let b = splitRay(exit,a.through);
+  answers[0] = splitRay(face,-n).fresnel;
+  answers[1] = a.through.x;
+  answers[2] = distance(d,b.through);
+  answers[3] = splitRay(exit,vec3f(0.8,-0.6,0.0)).fresnel;
+  let dim = transmission(iceTakes(0.0),2.0);
+  answers[4] = dim.x;
+  answers[5] = dim.z;
+  let s = Clast(vec3f(0.0),vec3f(0.1,0.08,0.05),vec2f(1.0,0.0),vec3f(0.15),0u);
+  let cut = stoneCut(s,vec3f(0.0,0.0,0.3),vec3f(0.0,0.0,-1.0));
+  answers[6] = cut.enter;
+  answers[7] = cut.leave;
+  for (var i = 0u; i < 8u; i++) {
+    let dist_ = f32(i) + 0.117;
+    let v = rememberedRay(dist_,i & 4u,(i & 2u) != 0u,select(n,-n,(i & 1u) == 0u));
+    answers[8u+i] = historyDepth(unpack2x16float(pack2x16float(vec2f(v,0.0))).x);
+  }
+  answers[16] = historyDepth(-0.031);
+}
+"#);
+        let shader = gpu.compute(&src, "optics_test").unwrap();
+        let out = gpu.zeros(17 * 4, wgpu::BufferUsages::STORAGE);
+        let group = gpu.dev.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None, layout: &shader.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry { binding: 31, resource: out.as_entire_binding() }],
+        });
+        let mut enc = gpu.dev.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&shader);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        gpu.queue.submit([enc.finish()]);
+        let bytes = gpu.read(&out);
+        let x = bytemuck::cast_slice::<_, f32>(&bytes);
+        // The second facet trims the near end of the 5 cm radius.
+        let want = [0.01801, 0.6 / 1.31, 0.0, 1.0, (-0.424f32).exp(), (-0.032f32).exp(), 0.30 - 0.05 * 0.56 / 0.57, 0.35];
+        for (i, v) in want.into_iter().enumerate() { assert!((x[i] - v).abs() < 0.0001, "{i}: {x:?}"); }
+        for i in 0..8 { assert!((x[i+8] - (i as f32 + 0.117)).abs() < 0.006, "{x:?}"); }
+        assert_eq!(x[16], 0.031);
+    }
+
+    // Repeatable wall survey. Each line of sight has room for both
+    // camera distances, and a second eye ten centimetres to the right.
+    #[test]
+    fn glacier_sights() {
+        let s = 7 | GAME;
+        let lands = Lands::near(s, Vec3::ZERO, 2200.0);
+        let c = lands.v.iter().filter(|c| c.rock() == Prov::Ice)
+            .min_by_key(|c| c.c.length() as i32).unwrap();
+        let mut pts: Vec<_> = all_points(s, c.c, 215.0).into_iter()
+            .map(|(n, a, b)| n.runs[a].pts[b])
+            .filter(|q| q.h > 2.1 && q.w > 0.95 && lands.at(q.p).a.rock() == Prov::Ice).collect();
+        let mut rng = Rng::new(&[s, 0xc1ea]);
+        for (i, low) in [true, false, true].into_iter().enumerate() {
+            let mut got = false;
+            for _ in 0..160 {
+                let j = rng.u() as usize % pts.len();
+                let q = pts.swap_remove(j);
+                if (q.p.y < glacier_bed(q.p) + 0.7) != low { continue; }
+                let p = q.p + Vec3::Y * if low { 1.06 } else { 1.52 };
+                let f = field(s, p - Vec3::splat(13.0), p + Vec3::splat(13.0));
+                if f.d(p) < 0.35 { continue; }
+                for _ in 0..32 {
+                    let d = (rng.dir2() - Vec3::Y * if low { 0.07 } else { -0.08 }).normalize();
+                    let Some(wall) = f.cast(p,d,10.0) else { continue };
+                    let high = wall.y - glacier_bed(wall);
+                    if p.distance(wall) < 4.05 || high < 0.23 || low && high > 1.45 ||
+                        -f.n(wall).dot(d) < 0.46 || lands.at(wall).a.rock() != Prov::Ice { continue; }
+                    let side = d.cross(Vec3::Y).normalize();
+                    if (1..=10).any(|j| f.d(wall - d * (0.4 * j as f32)) < 0.16) { continue; }
+                    for (r, x) in [(0.8,0.0),(4.0,0.0),(0.8,0.1)] {
+                        let eye = wall - d * r + side * x;
+                        println!("SIGHT {i} {high:.2} {:.4},{:.4},{:.4} {:.5} {:.5}",eye.x,eye.y,eye.z,(-d.x).atan2(-d.z),d.y.asin());
+                    }
+                    pts.retain(|t| t.p.distance(p) > 16.0);
+                    got = true;
+                    break;
+                }
+                if got { break; }
+            }
+            assert!(got);
+        }
+    }
     /// Sample intersections with parallel lines. A patch da covers
     /// |nx| da on the yz plane and |nz| da on xy, so undo that bias.
     /// Use the actual shader on those hits, including cuts added by pools_in.
@@ -577,4 +1113,165 @@ impl Scene for Caves {
     /// how much grows where, for looking: POS=x,y,z of a place, or the most grown over places
     #[test] fn covers() { let e = |k: &str| std::env::var(k).ok(); let seed = e("SEED").and_then(|v| v.parse().ok()).unwrap_or(7u32) | GAME; let v = all_points(seed, Vec3::ZERO, 330.0); let g = &forms().1; let mut w: Vec<(f32, &(Arc<Net>, usize, usize))> = if let Some(p) = e("POS") { let q: Vec<f32> = p.split(',').map(|x| x.parse().unwrap()).collect(); let c = vec3(q[0], q[1], q[2]); v.iter().map(|q| (-q.0.runs[q.1].pts[q.2].p.distance(c), q)).collect() } else { v.iter().filter(|q| { let p = &q.0.runs[q.1].pts[q.2]; p.go() == Go::Walk && p.w > 1.0 && p.lake < 0.3 && !q.0.halls.iter().any(|h| flat(h.p - p.p).length() < h.r * h.long.max(1.0)) }).map(|q| (q.0.runs[q.1].pts[q.2].cover, q)).collect() }; w.sort_by(|a, b| b.0.total_cmp(&a.0)); let mut last = vec![]; let mut hist = [0; 10]; for q in &v { hist[(q.0.runs[q.1].pts[q.2].cover * 9.99) as usize] += 1; } println!("cover, tenths: {hist:?}");
         for (_, q) in w { let r = &q.0.runs[q.1]; let p = &r.pts[q.2]; if last.iter().any(|l: &Vec3| l.distance(p.p) < 6.0) { continue; } last.push(p.p); if last.len() > 14 { break; } let y = &q.0.whys[q.1][q.2]; println!("{:.1} cover {:.2} grow {:.2} w {:.1} h {:.1} pile {:.1} lake {:.1} old {:.1} stage {} {:?} q {:.2} now {:.2} a {:.0} d {:.2}: {}", p.p, p.cover, p.grow, p.w, p.h, p.pile, p.lake, p.old, r.stage, r.prov, y[cause(b'q')], y[cause(b'N')], y[cause(b'a')], y[cause(b'd')], r.has[q.2].iter().map(|h| format!("{} {:.1}", g[h.0 as usize].name.chars().take(18).collect::<String>(), h.1)).collect::<Vec<_>>().join(", ")); } }
+}
+
+// The existing shadow-casting spot doubles as the description of the opening.
+// Keep its centre just below the lip, inside the air. The disc is at the lip.
+fn skylight(top: Vec3, radius: f32, height: f32) -> Light {
+    let mut l = Light::spot(top - Vec3::Y * 1.4, Vec3::NEG_Y, 91.0, radius * 0.6,
+        vec3(7.8, 9.1, 10.5) * radius.min(7.0).powi(2));
+    l.seed = Light::SKY;
+    l.reach = height + 5.0;
+    l
+}
+
+fn seep_water(p: Vec3, drip: f32) -> f32 {
+    let seep = gn(p * vec3(1.7, 0.18, 1.7) + 7.0);
+    (0.32 + 0.54 * drip + 0.65 * seep).clamp(0.0, 1.0)
+}
+
+fn ramp_day(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+// Projected solid angle / pi. Exact on axis, foreshortened off axis.
+// Looking obliquely up the throat clips the far rim. Mirror of discSky.
+fn disc_sky(l: &Light, p: Vec3, n: Vec3) -> (f32, f32) {
+    let v = l.pos + Vec3::Y * 1.4 - p;
+    let r = l.radius / 0.6;
+    let d = v.length().max(0.01);
+    let side = flat(v).length();
+    let down = v.y.max(0.0);
+    let rim = (side - 0.65 * r) / (0.28 * down + 0.6 * r);
+    let throat = 1.0 - ramp_day(0.12, 1.28, rim);
+    let floor = 1.0 - ramp_day(l.reach - 4.0, l.reach, l.pos.distance(p));
+    // A nearby disc subtends appreciable sky even at grazing incidence.
+    let disc = r * r / (d * d + r * r) * ((down + r * 0.28) / d).min(1.0);
+    let light = disc * throat * floor * ramp_day(0.0, 0.6, down) * (n.dot(v) / d + 0.12).clamp(0.0, 1.0);
+    let drip = (side - r) / (0.22 + 0.025 * down);
+    (light, 1.0 / (1.0 + drip * drip))
+}
+
+#[cfg(test)]
+mod daylight_tests {
+    use super::*;
+
+    #[test]
+    fn disc_projection() {
+        let lamp = skylight(Vec3::Y * 30.0, 5.0, 30.0);
+        let at = |p, n| disc_sky(&lamp, p, n).0;
+        let axis = at(Vec3::ZERO, Vec3::Y);
+        assert!((axis - 25.0 / 925.0).abs() < 1e-6);
+        assert!(at(Vec3::Y * 15.0, Vec3::Y) > 3.0 * axis);
+        assert_eq!(at(Vec3::ZERO, -Vec3::Y), 0.0);
+        assert_eq!(at(-Vec3::Y * 7.0, Vec3::Y), 0.0);
+        assert_eq!(at(Vec3::Y * 31.0, Vec3::NEG_Y), 0.0);
+        let mut prev = axis;
+        for i in 1..250 {
+            let light = at(Vec3::X * (i as f32 * 0.1), Vec3::Y);
+            assert!(light <= prev + 1e-6);
+            prev = light;
+        }
+        assert_eq!(prev, 0.0);
+        let p = Vec3::X * 5.0;
+        assert!(at(p, -Vec3::X) > at(p, Vec3::X));
+        assert!(disc_sky(&lamp, p, Vec3::Y).1 > disc_sky(&lamp, Vec3::ZERO, Vec3::Y).1);
+        let other = Light::point(p, 1.0, Vec3::ONE);
+        assert_eq!(Light::sky_span(&[other]), 0);
+        assert_eq!(Light::sky_span(&[other, lamp, other, lamp]), (4 << 16) | 1);
+    }
+
+    #[test]
+    fn daylight_shaders() {
+        let own = Caverns.source();
+        for (stage, parts) in [
+            ("gen", vec!["@", "field.wgsl", "pack.wgsl", "gen.wgsl"]),
+            ("shade", vec!["@", "field.wgsl", "wave.wgsl", "shade.wgsl"]),
+            ("alive", vec!["@", "field.wgsl", "alive.wgsl"]),
+            ("trace", vec!["@", "trace.wgsl"]),
+            ("forms", vec!["@", "field.wgsl", "wave.wgsl", "shade.wgsl"]),
+        ] {
+            // The forms bench also assembles cover.wgsl.
+            let src = match stage {
+                "trace" => {
+                    let trace = format!("var<private> FOOT_: f32 = 0.004;\n{own}");
+                    crate::gpu::compose(stage, &trace, &parts, true).replace("fld.", "u.")
+                }
+                "forms" => {
+                    let bench = crate::scenes::get("forms").unwrap().source();
+                    crate::gpu::compose("shade", &bench, &parts, true)
+                }
+                _ => crate::gpu::compose(stage, &own, &parts, true),
+            };
+            use wgpu::naga::{front::wgsl, valid::*};
+            let m = wgsl::parse_str(&src).unwrap_or_else(|e| panic!("{stage}: {}", e.emit_to_string(&src)));
+            Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&m)
+                .unwrap_or_else(|e| panic!("{stage}: {}", e.emit_to_string(&src)));
+        }
+    }
+
+    #[test]
+    fn opening_budgets() {
+        // Full-density blades before the paint was removed, without the 700 motes.
+        let seed = 7 | GAME;
+        for (at, old) in [(vec3(119.52, 26.26, 51.82), 35840),
+                          (vec3(328.43, 39.47, 214.15), 4080),
+                          (vec3(395.68, 22.46, 325.19), 3400)] {
+            let f = feats(seed, &Aabb::around(at, Vec3::ONE)).into_iter().find(|f|
+                matches!(&f.what, What::C(c) if c.h.p.distance(at) < 0.1)).unwrap();
+            let lamps: Vec<_> = f.body.lights.iter().filter(|l| l.seed == Light::SKY).collect();
+            assert_eq!(lamps.len(), 1);
+            assert!(f.body.prims.iter().all(|p| p.mat != 29));
+            let d = dressed(seed, &f);
+            for q in d.tufts.iter().filter(|q| q.kind == 1) {
+                assert!(matches!(q.count, 16 | 28));
+                if std::env::var_os("FERNS").is_some() {
+                    println!("litter {:.3} {:.3} {} {}", q.pos, q.par, q.count, q.seed);
+                }
+            }
+            let blades: u32 = d.tufts.iter().map(|q| q.count).sum();
+            let motes: u32 = d.alive.iter().filter(|q| q.kind == 1).map(|q| q.count).sum();
+            let mut wall = [0; 2];
+            for q in d.tufts.iter().filter(|q| matches!(q.kind, 2 | 3)) {
+                let pairs = (q.count / q.par.y as u32 - 12) / 2;
+                let (length, range) = if q.kind == 2 { (0.20..=0.50, 12..=18) }
+                    else { (0.05..=0.11, 15..=30) };
+                assert!(length.contains(&q.par.x) && range.contains(&pairs));
+                wall[(q.kind - 2) as usize] += 1;
+                if std::env::var_os("FERNS").is_some() {
+                    println!("wall {} {:.3} {:.3} {:.3}", q.kind, q.pos, q.par.x, q.par.z);
+                }
+            }
+            if old == 35840 { assert!(wall.iter().all(|&count| count > 0)); }
+            let mut crowns = 0;
+            for q in d.tufts.iter().filter(|q| q.kind == 0) {
+                crowns += 1;
+                if std::env::var_os("FERNS").is_some() {
+                    println!("wood {:.3} {:.3} {}", q.pos, q.par.x, q.par.y);
+                }
+                assert!(q.par.z > 0.19);
+                assert!((6.0..=14.0).contains(&q.par.y));
+                assert!(disc_sky(lamps[0], q.pos + Vec3::Y * 0.018, Vec3::Y).0 > 0.005);
+                assert!((42..=56).contains(&(q.count / q.par.y as u32)));
+            }
+            let cushions = d.tufts.iter().filter(|q| q.kind == 5 || q.kind == 6).count();
+            if old == 35840 {
+                assert!(cushions >= crowns);
+                let eye = vec3(116.42, 28.31, 56.91);
+                let foot = field(seed, eye - 4.0, eye + 4.0);
+                assert!(foot.d(eye) > 0.20, "the lower shaft swallowed the approach");
+                assert!(d.tufts.iter().any(|q| q.kind == 0 && q.par.x < 0.30));
+            }
+            for q in d.tufts.iter().filter(|q| q.kind == 6) {
+                let u = (1.0 - q.par.y * q.par.y).max(0.0).sqrt();
+                let n = vec3(q.par.z.sin() * u, q.par.y, q.par.z.cos() * u);
+                let (light, _) = disc_sky(lamps[0], q.pos - n * 0.009, n);
+                assert!(light > 0.00044 && q.count >= 22);
+            }
+            let slabs = d.prims.iter().filter(|p| p.mat == BLOCK).count();
+            println!("{at:.2}: {slabs} loose stones, {crowns} crowns, {cushions} cushions or root clumps, {blades} quads incl litter and roots, wall {wall:?}, {motes} motes");
+            assert!(crowns > 0 && blades <= old && motes <= 700);
+        }
+    }
 }

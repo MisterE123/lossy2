@@ -13,11 +13,33 @@ struct Fld { org: vec4i, dim: vec4u, cnt: vec4u, amb: vec4f, more: vec4u } // mo
 fn celled(w: Water) -> bool { return w.mask.z > 0u; }
 // how far a place lies behind the shore of a round water (mask.z 0): under 0 out on it. Its table (plan.rs, Plan::sea): the middle, then half widths by angle
 fn seaOff(w: Water, q: vec2f) -> f32 { let o = w.mask.x - 1u; let v = q - vec2f(bitcast<f32>(idx[o]), bitcast<f32>(idx[o + 1u])); let a = (atan2(v.y, v.x) / 6.2831853 + 1.0) * f32(w.mask.y); let i = u32(a); return length(v) - mix(bitcast<f32>(idx[o + 2u + i % w.mask.y]), bitcast<f32>(idx[o + 2u + (i + 1u) % w.mask.y]), fract(a)); }
+fn waitingForFlood(w: Water, cell: u32) -> bool {
+  return (w.mask.w >> 31u) != 0u && f32(cell >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 8191u) * 0.001;
+}
 // the water cell over a place (plan.rs, wet_cell): 0 where this water does not reach
-fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (!celled(w)) { return select(0u, 0x3ff8000u, w.mask.x == 0u || seaOff(w, q) < 12.0); } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
+fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (!celled(w)) { return select(0u, 0x3ff8000u, w.mask.x == 0u || seaOff(w, q) < 12.0); } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if (waitingForFlood(w, v)) { return v & 0xffffu; } return v; }
 fn wetTop(c: u32) -> bool { return (c >> 24u & 1u) == 1u; }
 fn wetIn(c: u32) -> bool { return (c >> 25u & 1u) == 1u; }
-// water that only runs over the rock, as a film: it has no depth of its own (`pond` in caverns_water.rs)
+// Sloping sheets keep the air and the film behind the current (pond).
+fn wetLoad(w: Water, c: vec2i) -> u32 {
+  if (!celled(w) || (w.mask.w & 0xffffu) == 0u || any(c < vec2i(0)) || any(c >= vec2i(w.mask.yz))) { return 0u; }
+  let i = w.mask.x - 1u + u32(c.x) + w.mask.y * u32(c.y);
+  if (waitingForFlood(w, idx[i])) { return 0u; }
+  return idx[i + 2u * w.mask.y * w.mask.z];
+}
+// Physical bottom and surface of a film, independently of the buried
+// height used to join a pool to its bank. Shared by ground and light.
+fn filmColumn(w: Water, c: u32, bits: u32) -> vec2f {
+  let left = select(0.0, w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 8191u) * 0.001, (w.mask.w >> 31u) == 1u);
+  let full = w.level + left + f32(c & 65535u) * 0.001 - 32.768 + f32(bitcast<i32>(bits << 14u) >> 26u) * 0.05;
+  return vec2f(full - f32((bits >> 18u) & 127u) * 0.01, full - left * f32(bits >> 25u) / 64.0);
+}
+fn gasDepth(bits: u32) -> vec2f {
+  let d = vec2f(f32(bits & 63u), f32((bits >> 6u) & 63u)) / 63.0;
+  return d * d * 0.085;
+}
+// The hidden surface used to meet the bank has zero encoded depth.
+// A physical film can still run over it at a different height.
 fn wetFilm(w: Water, c: u32) -> bool { return wetIn(c) && (c >> 16u & select(255u, 15u, (w.mask.w >> 31u) == 1u)) == 0u; }
 fn wetMurk(w: Water, q: vec2f) -> f32 { if (!celled(w) || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
 fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let i = w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y); let v = idx[i]; if (v == 0u) { return 0.0; } let y = f32(v & 0xffffu) * 0.001 - 32.768; if ((w.mask.w >> 31u) == 0u) { return y; } /* a flood does not rise by the same everywhere (Water::up in plan.rs) */ return y + (w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) * f32(bitcast<i32>(idx[i + w.mask.y * w.mask.z]) >> 24u) / 127.0; }
@@ -57,7 +79,8 @@ var<private> flS_: u32; var<private> flG_: vec4f;
 fn floorOn(k: u32, win: i32, p: vec3f, d: f32, e: f32) { let on = prims[k].par.w <= -9.5; if (prims[k].op == 0u) { if (!on) { return; } if (e < flr_.y) { flk_ = k; } if (e < flr_.x) { flS_ = k; flG_ = digE_; } flr_ = min(flr_, vec2f(e)); }
   else { /* what is dug out later took the stones with it */ if (flD_ > 1e2) { flD_ = d; } if (-e > flr_.x) { flS_ = k; flG_ = digE_; } flr_ = max(flr_, vec2f(-e, select(0.25, 0.0, on) - e)); if (!on) { return; } /* on the bottom of a stream's bed there are stones, on its rim none: sand and silt creep over them from the sides in tongues, and lie on the bottom in patches. Along one depth the rim of the stones was a line as smooth as the bed */ let g = max(d, -e); var in_ = -e - flD_; if (abs(g) < 0.5 && in_ > -0.2 && in_ < 0.4) { in_ += 0.11 * gn(vec3f(p.x, 7.0, p.z) * 1.3) + 0.08 * gn(vec3f(p.x, 3.0, p.z) * 4.1) - 0.03; } let s = g + 0.25 * (1.0 - smoothstep(0.0, 0.18, in_)); if (s < flr_.y) { flk_ = k; } /* where a bed only runs on through a hollow that was there before, the hollow's own ground is the floor */ if (g < flr_.x) { flS_ = select(k, u32(max(win, 0)), d > -e); flG_ = select(digE_, vec4f(0.0, 0.0, 0.0, -1.0), d > -e); } flr_ = min(flr_, vec2f(g, s)); }
   let w = max(0.5 - abs(e), 0.0); let f = -10.0 - prims[k].par.w; flw_ += w * w * vec3f(fract(f), select(0.0, 1.0, f >= 1.99), 1.0); }
-fn strewnOn(p: vec3f, d: f32) -> f32 { if (flr_.y > 0.55 || flw_.z <= 0.0) { return flr_.y - 0.24; } /* stones lie where they can lie: on a face steeper than some 35 degrees they would be drawn out into long pegs, there the bare rock is seen */ let lv = levelOf(prims[flS_], p, flG_); /* and that limit is no line either: sand has slid down over them here more, there less, and lies in patches on the bottom */ let sand = max(0.07 + 0.24 * gn(vec3f(p.x, 5.0, p.z) * 1.6) + 0.14 * gn(vec3f(p.x, 9.0, p.z) * 4.7), 0.0); let off = 0.25 * smoothstep(0.84, 0.72, lv.x - sand); return strewn(p, select(flr_.y, flr_.y / lv.y, flr_.y > 0.0) + off - clamp(flr_.x - d, 0.0, 0.0625), flw_.x / flw_.z, flw_.y / flw_.z); }
+fn strewnOn(p: vec3f, d: f32) -> f32 { if (flr_.y > 0.55 || flw_.z <= 0.0) { return flr_.y - 0.24; } /* stones lie where they can lie: on a face steeper than some 35 degrees they would be drawn out into long pegs, there the bare rock is seen */ let lv = levelOf(prims[flS_], p, flG_); /* and that limit is no line either: sand has slid down over them here more, there less, and lies in patches on the bottom */ let sand = max(0.07 + 0.24 * gn(vec3f(p.x, 5.0, p.z) * 1.6) + 0.14 * gn(vec3f(p.x, 9.0, p.z) * 4.7), 0.0); let till = flw_.y > 0.9 * flw_.z && flw_.x < 0.13 * flw_.z;
+  let off = 0.25 * select(smoothstep(0.84, 0.72, lv.x - sand), smoothstep(0.80, 0.59, lv.x - 0.37 * sand), till); return strewn(p, select(flr_.y, flr_.y / lv.y, flr_.y > 0.0) + off - clamp(flr_.x - d, 0.0, 0.0625), flw_.x / flw_.z, flw_.y / flw_.z); }
 fn mixOn(k: u32, p: vec3f, d: f32, e: f32) { let o = select(d - e, -e - d, prims[k].op == 1u); lap_ = 0.0; if (o <= -1.10) { return; } let ice = prims[k].mat == 27u;
   if (ice != (mixI_ > 0.5) && o < 1.10 && d > -1.0) { lap_ = select(-1.0, 1.0, ice) * clamp(1.7 * gn(p * 0.75 + 5.0) + 0.8 * gn(p * 2.3 + 9.0), -0.80, 0.80); }
   mixI_ = mix(mixI_, select(0.0, 1.0, ice), smoothstep(-0.30, 0.30, o + lap_)); if (o <= -0.30) { return; } let t = smoothstep(-0.30, 0.30, o); let i = ice || prims[k].mat == 26u; mixA_ = mix(mixA_, select(1.0, 1.0 - 0.7 * clamp(prims[k].par.w, 0.0, 1.0), i), t); }

@@ -5,12 +5,32 @@ use title::{Deck,Screen};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 /// the places in their order: id, name, one line
 pub const PLACES: [(&str, &str, &str); 17] = [
-    ("caves", "The Caves", "Ways as water found them, and what grew there since"), ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"), ("bunker", "The Complex", "Concrete and rock, left in a hurry"), ("sewers", "The Undercity", "Sewers, and below them the catacombs"), ("dark", "Rooms of Darkness", "Someone's rooms, without the someone"),
-    ("aquarium", "The Night Aquarium", "After closing time; the jellyfish are awake"), ("pools", "The Poolrooms", "Warm water, tiled for nobody"), ("beach", "The Shore", "Surf on one side, jungle on the other"), ("rig", "The Rig", "Platforms joined by bridges, in fog"),
-    ("lot", "The Lot", "The cars are parked neatly. Some upside down"), ("meadow", "The High Meadow", "Before the sun gets through"), ("forest", "More Forest Than Fits", "The same oak, again, but changed"), ("trailer", "The Trailer Park", "Blue hour. A kitchen light is on"),
-    ("school", "The School", "Closed for years, and still too long"), ("playcastle", "The Play Castle", "It grew when you did"), ("library", "The Library", "Every book was read by someone"), ("castle", "The House of Stairs", "Walk up the curve of the floor")];
-const KEYS: [(&str, &str); 20] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
-#[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Begin, Resume(usize), Title, Tune, Apply, Place(usize), Louder(f32), Checkpoints, Spots, /// jump to one of the spots of this place
+    ("caves", "Grottos", "Memories of water and time"),
+    ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"),
+    ("bunker", "The Complex", "Preservations of a past"),
+    ("sewers", "The Underworks", "All that best forgotten"),
+    ("dark", "The Rooms", ""),
+    ("aquarium", "Aquarius", "Wonders of the deep"),
+    ("pools", "The Pools", "Softly falls the light"),
+    ("beach", "The Brack", "Cracks between Sea and Land"),
+    ("rig", "Mines of the Sea", ""),
+    ("lot", "The Expanse", ""),
+    ("meadow", "Childhood: The Garden", "Meadow Memories"),
+    ("forest", "100 Acres", "A lament of forests which never were"),
+    ("trailer", "Home", ""),
+    ("school", "School", ""),
+    ("playcastle", "Play", ""),
+    ("library", "The Books", "Remembrance of all there was"),
+    ("castle", "The House", "Memories of space")];
+/// What the place is called on the glass
+pub fn name(id: &str) -> &str { PLACES.iter().find(|p| p.0 == id).map_or(id, |p| p.1) }
+/// Coming into a place: nothing but "Falling" in the dark, then the place itself without a word, and only when one has been there for a while what it is called. Seconds since the dark lifted
+const NAMED: f32 = 3.0; const RISE: f32 = 1.2; const LEAVES: f32 = 9.0; const GONE: f32 = 10.8;
+/// how plainly the name stands there
+fn named(t: f32) -> f32 { ((t - NAMED) / RISE).min((GONE - t) / (GONE - LEAVES)).clamp(0.0, 1.0) }
+const KEYS: [(&str, &str); 22] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F6", "name the spot where you stand"), ("F7", "places you have named; creative mode goes there"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
+#[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Begin, Resume(usize), Title, Tune, Apply, Place(usize), Louder(f32), Checkpoints, Spots, /// the list of named places; a name has been typed; one of them is to be forgotten
+    Places, Named, Forget(usize), /// jump to one of the spots of this place
     Spot(usize), Credits, Quit, Close }
 #[derive(PartialEq, Clone, Copy)] enum Page { Shut, List, Spots, Credits }
 struct Sheet { w: usize, h: usize, px: Vec<u8> }
@@ -26,6 +46,8 @@ struct Glass { pipe: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, ub: wg
 pub struct Menu { pub deck: Deck, page: Page, scroll: f32, mouse: (f32, f32), rows: Vec<(f32, f32, f32, f32, usize)>, face: FontRef<'static>, slant: FontRef<'static>, glass: Option<Glass>, srgb: bool, tex: Option<(wgpu::Texture, wgpu::BindGroup, (u32, u32))>, drawn: String,
     /// seconds since the place was entered; what is said of the volume and for how long
     since: f32, said: f32, /// a few words about what is before him: large, small, how plainly
+    /// the name being typed for a spot; the list is that of the named places
+    pub naming: Option<String>, pub own: bool,
     word: Option<(String, String, f32)>, volume: f32, place: String, going: bool, veil: f32, /// the veil has begun to lift: it never comes back before the next journey
     lifted: bool, /// how long one waits in the dark at most for the place to be there
     pub patience: f32, dark: f32, late: f32, /// by the clock on the wall: while a place is made a picture may take longer than the tenth of a second that the game counts for it
@@ -33,7 +55,9 @@ pub struct Menu { pub deck: Deck, page: Page, scroll: f32, mouse: (f32, f32), ro
     spots: Vec<String>, spot: usize, now: Option<usize>, /// said over the list of spots, if not the usual words
     over: Option<String>, /// how far the sight has closed in for want of air (life.rs)
     pub faint: f32, /// the name of what he jumped to
-    title: Option<String>, told: Option<String>, slip: Option<(wgpu::Texture, wgpu::BindGroup, wgpu::Buffer, (u32, u32))>, slipped: String }
+    title: Option<String>, /// one is on the way into another place, or has just come: what it is called comes late
+    falls: bool, /// for how long one has been falling, by the clock on the wall
+    fell: f32, told: Option<String>, slip: Option<(wgpu::Texture, wgpu::BindGroup, wgpu::Buffer, (u32, u32))>, slipped: String }
 const INK: [f32; 3] = [0.93, 0.91, 0.86]; const DIM: [f32; 3] = [0.62, 0.60, 0.56]; const WARM: [f32; 3] = [0.96, 0.80, 0.52];
 impl Menu {
     pub fn new(g: &Gpu, format: wgpu::TextureFormat) -> Self {
@@ -45,17 +69,26 @@ impl Menu {
         Self::paper(Some(glass),format!("{format:?}").ends_with("Srgb"))
     }
     fn paper(glass:Option<Glass>,srgb:bool)->Self {
-        Menu { deck: Deck::new(), page: Page::Shut, scroll: 0.0, mouse: (0.0, 0.0), rows: vec![], face: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap(), slant: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed-Italic.ttf")).unwrap(), glass, srgb, tex: None, drawn: String::new(), since: 0.0, said: 0.0, word: None, volume: 1.0, place: String::new(), going: false, veil: 1.0, lifted: false, patience: 3.0, dark: 0.0, late: 0.0, wall: std::time::Instant::now(), spots: vec![], spot: 0, now: None, over: None, faint: 0.0, title: None, told: None, slip: None, slipped: String::new() }
+        Menu { naming: None, own: false, deck: Deck::new(), page: Page::Shut, scroll: 0.0, mouse: (0.0, 0.0), rows: vec![], face: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap(), slant: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed-Italic.ttf")).unwrap(), glass, srgb, tex: None, drawn: String::new(), since: 0.0, said: 0.0, word: None, volume: 1.0, place: String::new(), going: false, veil: 1.0, lifted: false, patience: 3.0, dark: 0.0, late: 0.0, wall: std::time::Instant::now(), spots: vec![], spot: 0, now: None, over: None, faint: 0.0, title: None, falls: false, fell: 0.0, told: None, slip: None, slipped: String::new() }
     }
     pub fn is_open(&self) -> bool { self.page != Page::Shut }
     pub fn open(&mut self) { self.root(Screen::Pause); }
     pub fn root(&mut self,p:Screen) { self.deck.root(p); self.page=Page::List; self.dirty(); }
     pub fn dirty(&mut self) { self.rows.clear(); self.drawn.clear(); }
-    pub fn editing(&self)->bool { self.page==Page::List && self.deck.editing }
+    pub fn editing(&self)->bool { self.page==Page::Spots && self.naming.is_some() || self.page==Page::List && self.deck.editing }
     pub fn input(&mut self,c:winit::keyboard::KeyCode,text:&str,ctrl:bool)->Pick {
         use winit::keyboard::KeyCode::*;
         self.dirty();
         if self.page==Page::List { return self.deck.key(c,text,ctrl); }
+        if self.page==Page::Spots { if let Some(t)=&mut self.naming {
+            match c {
+                Escape|Tab=>self.naming=None, Enter|NumpadEnter=>if !t.trim().is_empty() { return Pick::Named; },
+                Backspace=>{ t.pop(); } Delete=>t.clear(),
+                KeyV if ctrl=>if let Some(v)=title::clipboard(None) { self.insert(&v); },
+                _ if !ctrl=>self.insert(text), _=>{}
+            }
+            return Pick::None;
+        } if self.own && c==Delete { return Pick::Forget(self.spot); } }
         match c {
             Escape|Tab=>self.back(), ArrowUp|KeyW=>self.step(-1), ArrowDown|KeyS=>self.step(1),
             ArrowLeft=>self.step(-20), ArrowRight=>self.step(20),
@@ -64,7 +97,9 @@ impl Menu {
         }
         Pick::None
     }
-    pub fn open_spots(&mut self) { if self.page==Page::Shut { self.deck.root(Screen::Pause); } self.dirty(); self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
+    /// what is typed goes into the line that is being written
+    pub fn insert(&mut self,t:&str) { if let Some(n)=&mut self.naming { n.extend(t.chars().filter(|c|!c.is_control())); while n.chars().count()>40 { n.pop(); } } else { self.deck.insert(t); } self.dirty(); }
+    pub fn open_spots(&mut self) { self.naming=None;  if self.page==Page::Shut { self.deck.root(Screen::Pause); } self.dirty(); self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
     /// What stands in the list, which of it is where he jumped last, and what is said over it. fresh: another list than before; else the same one has grown, and the hand stays on what it was on
     pub fn list(&mut self, v: Vec<String>, now: Option<usize>, over: Option<String>, fresh: bool) { self.now = now; self.over = over; if fresh { self.spots = v; self.spot = now.unwrap_or(0); self.drawn.clear(); } else if v != self.spots { let word = |s: &String| s.split("   ").next().unwrap_or("").to_string(); if let Some(k) = self.spots.get(self.spot).map(word) { self.spot = v.iter().position(|q| word(q) == k).unwrap_or(0); } self.spots = v; self.drawn.clear(); } }
     /// a word in the corner for a moment
@@ -74,17 +109,22 @@ impl Menu {
     /// nothing is seen yet but the name of the place
     pub fn veiled(&self) -> bool { !self.lifted }
     /// he has jumped somewhere: its name, and the veil until there is something to see
-    pub fn leap(&mut self, name: &str) { self.title = Some(name.into()); self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; self.drawn.clear(); }
+    pub fn leap(&mut self, name: &str) { self.falls = false; self.title = Some(name.into()); self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; self.drawn.clear(); }
     /// what he jumped to last
     pub fn here(&self) -> Option<&str> { self.title.as_deref() }
     pub fn shut(&mut self) { self.page = Page::Shut; }
     /// escape: from the credits back to the list, from the list back into the place
     pub fn back(&mut self) { self.page = if self.page == Page::Credits || self.page == Page::Spots { Page::List } else { Page::Shut }; }
     pub fn credits(&mut self) { self.dirty(); self.page = Page::Credits; self.scroll = 0.0; }
-    pub fn go(&mut self, id: &str) { self.place = id.into(); self.title = None; self.spots.clear(); self.now = None; self.going = true; self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; }
+    /// into a place; `falls`: from elsewhere, not only the same place made anew
+    pub fn go(&mut self, id: &str, falls: bool) { self.falls = falls; self.fell = 0.0; self.drawn.clear(); self.place = id.into(); self.title = None; self.spots.clear(); self.now = None; self.going = true; self.lifted = false; self.dark = 0.0; self.veil = 1.0; self.since = 0.0; self.page = Page::Shut; }
+    /// "Falling" can be read: now the long work may begin that stops the pictures
+    pub fn read(&self) -> bool { !self.falls || self.fell > 0.8 }
     pub fn there(&mut self) { self.going = false; self.since = 0.0; }
     pub fn whisper(&mut self, w: Option<(String, String, f32)>) { self.word = w; }
     pub fn volume(&mut self, v: f32) { self.volume = v; self.told = None; self.said = 1.8; }
+    /// at the very start nobody has asked how loud it is
+    pub fn hush(&mut self) { self.said = 0.0; }
     pub fn wheel(&mut self, d: f32) { if self.page == Page::Credits { self.scroll = (self.scroll - d * 60.0).max(0.0); } else if self.is_open() { self.step(if d > 0.0 { -1 } else { 1 }); } }
     pub fn step(&mut self,d:i32) {
         match self.page {
@@ -106,7 +146,7 @@ impl Menu {
     pub fn click(&mut self)->Pick {
         let hit=self.hit(); self.dirty();
         if self.page==Page::Credits { self.back(); }
-        else if self.page==Page::Spots { if let Some((k,_))=hit { return Pick::Spot(k); } self.back(); }
+        else if self.page==Page::Spots { if self.naming.is_some() { return Pick::None; } if let Some((k,_))=hit { return Pick::Spot(k); } self.back(); }
         else if let Some((k,d))=hit { self.deck.at=k; return self.deck.take(d,false); }
         else { self.deck.editing=false; }
         Pick::None
@@ -124,20 +164,33 @@ impl Menu {
             let foot = h as f32 - 54.0 * u; s.wash(0.0, foot, w as f32, h as f32, [0.012; 3], |_| 1.0); s.text(&i, "Wheel or arrow keys to read on. Esc to go back.", x, h as f32 - 20.0 * u, 17.0 * u, DIM, 1.0); return s;
         }
         if self.page == Page::Spots {
-            s.wash(0.0, 0.0, w as f32, h as f32, [0.010; 3], |x| 0.88 - 0.30 * x); let x = 90.0 * u; let name = PLACES.iter().find(|p| p.0 == self.place).map(|p| p.1).unwrap_or(""); s.text(&f, name, x, 96.0 * u, 40.0 * u, INK, 1.0); s.text(&i, if let Some(o) = &self.over { o.as_str() } else if self.spots.is_empty() { "Still looking for spots worth a visit. A few seconds." } else { "Jump to a spot. While walking, [ and ] take you to the previous and the next one." }, x, 130.0 * u, 20.0 * u, DIM, 1.0);
+            s.wash(0.0, 0.0, w as f32, h as f32, [0.010; 3], |x| 0.88 - 0.30 * x); let x = 90.0 * u; let name = PLACES.iter().find(|p| p.0 == self.place).map(|p| p.1).unwrap_or(""); s.text(&f, name, x, 96.0 * u, 40.0 * u, INK, 1.0); let asked = self.naming.as_ref().map(|t| format!("What is this spot called?   {t}_      Enter keeps it, Esc does not.")); s.text(&i, if let Some(t) = &asked { t.as_str() } else if let Some(o) = &self.over { o.as_str() } else if self.spots.is_empty() { "Still looking for spots worth a visit. A few seconds." } else { "Jump to a spot. While walking, [ and ] take you to the previous and the next one." }, x, 130.0 * u, 20.0 * u, DIM, 1.0);
             let (per, wide) = (20usize, 350.0 * u); let first = (self.spot / per).saturating_sub(3) * per; for (k, t) in self.spots.iter().enumerate().skip(first).take(per * 4) { let (c, l) = ((k - first) / per, k % per); let (px, y) = (x + c as f32 * wide, 185.0 * u + l as f32 * 32.0 * u); let on = k == self.spot; self.rows.push((px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, k)); if on { s.wash(px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, WARM, |t| 0.16 * (1.0 - t)); } let mut z = 20.0 * u; while width(&f, t, z) > wide - 44.0 * u && z > 11.0 * u { z -= 1.0; } s.text(&f, &title::fit(&f,t,z,wide-44.0*u,false), px, y, z, if on || self.now == Some(k) { WARM } else { INK }, 1.0); }
             if self.spots.len() > per * 4 { s.text(&i, "Arrow keys or wheel for more", x, h as f32 - 30.0 * u, 17.0 * u, DIM, 1.0); } return s;
         }
         if self.page == Page::List { self.deck.paint(&mut s,&f,&i,u,self.volume,&mut self.rows); return s; }
-        let p = PLACES.iter().find(|p| p.0 == self.place); if self.going || self.since < 7.0 { if let Some(p) = p { let z = 44.0 * u; s.text(&f, p.1, (w as f32 - width(&f, p.1, z)) * 0.5, h as f32 * 0.44, z, INK, 1.0); let spot = self.title.as_ref(); let t = if self.going { "gathering what is left of it" } else if let Some(t) = spot { t.as_str() } else { p.2 }; s.text(&i, t, (w as f32 - width(&i, t, 21.0 * u)) * 0.5, h as f32 * 0.44 + 44.0 * u, 21.0 * u, DIM, 1.0); let t = if spot.is_some() { "[ and ]: previous and next spot     T: all spots here     Esc: all places and keys" } else { "Esc: all places and keys     Page Down: next place     T: spots in this place     F: torch" }; s.text(&f, t, (w as f32 - width(&f, t, 17.0 * u)) * 0.5, h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); } }
+        let mid = |s: &mut Sheet, f: &FontRef, t: &str, y: f32, z: f32, c: [f32; 3], a: f32| { s.text(f, t, (w as f32 - width(f, t, z)) * 0.5, y, z, c, a); };
+        let soft = |s: &mut Sheet, f: &FontRef, t: &str, y: f32, z: f32, c: [f32; 3], a: f32| { let x = (w as f32 - width(f, t, z)) * 0.5; for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5), (1.5, 1.5)] { s.text(f, t, x + dx * u, y + dy * u, z, [0.0; 3], 0.35 * a); } s.text(f, t, x, y, z, c, a); };
+        let y = h as f32 * 0.44; let place = PLACES.iter().find(|p| p.0 == self.place);
+        if self.falls {
+            if !self.lifted || self.since < NAMED { mid(&mut s, &f, "Falling", y, 44.0 * u, INK, 1.0); }
+            else if let Some(p) = place {
+                // the title stands on whatever rock is there: a shadow without an edge behind it
+                let half = (width(&f, p.1, 52.0 * u).max(width(&i, p.2, 24.0 * u)) * 0.5 + 150.0 * u).min(w as f32 * 0.5); let (mx, my, deep) = (w as f32 * 0.5, y + 12.0 * u, 150.0 * u);
+                let mut t = my - deep; while t < my + deep { let v = 1.0 - ((t + 1.0 - my) / deep).powi(2); let v = v.max(0.0).powi(2); s.wash(mx - half, t, mx + half, t + 2.0, [0.0; 3], |x| { let q = 1.0 - (x * 2.0 - 1.0).powi(2); 0.62 * v * q * q }); t += 2.0; }
+                soft(&mut s, &f, p.1, y, 52.0 * u, INK, 1.0); soft(&mut s, &i, p.2, y + 48.0 * u, 24.0 * u, INK, 0.9); soft(&mut s, &f, "Esc: all places and keys     T: spots in this place     F: torch", h as f32 - 60.0 * u, 17.0 * u, INK, 0.75); }
+        } else if self.since < 7.0 { if let Some(p) = place {
+            mid(&mut s, &f, p.1, y, 44.0 * u, INK, 1.0); mid(&mut s, &i, self.title.as_deref().unwrap_or(p.2), y + 44.0 * u, 21.0 * u, DIM, 1.0);
+            mid(&mut s, &f, "[ and ]: previous and next spot     T: all spots here     Esc: all places and keys", h as f32 - 60.0 * u, 17.0 * u, INK, 0.75);
+        } }
         if let Some((a, b, _)) = &self.word { if self.since >= 7.0 || self.lifted && self.since > 3.0 && !self.going { let y = h as f32 * 0.80; let mut mid = |s: &mut Sheet, f: &FontRef, t: &str, y: f32, z: f32, c: [f32; 3], a: f32| { let mut z = z; while width(f, t, z) > w as f32 * 0.8 && z > 8.0 { z *= 0.95; } let x = (w as f32 - width(f, t, z)) * 0.5; s.text(f, t, x + 1.2 * u, y + 1.2 * u, z, [0.0; 3], 0.75 * a); s.text(f, t, x, y, z, c, a); }; if a.is_empty() { mid(&mut s, &i, b, h as f32 - 22.0 * u, 17.0 * u, INK, 0.9); } else { mid(&mut s, &i, a, y, 25.0 * u, INK, 0.92); mid(&mut s, &f, b, y + 27.0 * u, 16.0 * u, DIM, 1.0); mid(&mut s, &i, "E: take it", y + 56.0 * u, 15.0 * u, DIM, 0.85); } } }
         if self.said > 0.0 { let t = if let Some(t) = &self.told { t.clone() } else if self.volume <= 0.0 { "Sound off".to_string() } else { format!("Sound {:.0} %", self.volume * 100.0) }; s.text(&f, &t, w as f32 - width(&f, &t, 20.0 * u) - 40.0 * u, 50.0 * u, 20.0 * u, INK, 0.9); } s
     }
     /// waiting: pieces still being made (the veil lifts when there is something to see)
     pub fn draw(&mut self, g: &Gpu, view: &wgpu::TextureView, size: (u32, u32), dt: f32, waiting: usize, clear: bool) {
-        self.since += dt; let real = self.wall.elapsed().as_secs_f32().min(3.0); self.wall = std::time::Instant::now(); self.dark = if self.lifted || self.going { self.late = 0.0; 0.0 } else { self.late += real; self.dark + real }; self.said = (self.said - dt).max(0.0); if !self.going && !self.lifted && self.since > 0.6 && (waiting <= 12 || self.dark > self.patience) { self.lifted = true; self.since = 1.0; if std::env::var("PROF").is_ok() { println!("PROF title: dark for {:.1} s, {waiting} still waiting", self.late); } } let held = !self.lifted; if held { /* the name stays until there is something to see */ self.since = self.since.min(2.5); self.veil = 1.0; } else { self.veil = (self.veil - dt / 1.2).max(0.0); }
-        let show = if self.is_open() || self.said > 0.0 || held { 1.0 } else { (1.0 - (self.since - 4.5) / 1.8).clamp(0.0, 1.0).max(self.word.as_ref().map(|w| w.2).unwrap_or(0.0)) }; if show <= 0.0 && self.veil <= 0.0 && self.faint <= 0.0 && !clear { return; }
-        let key = format!("{:?} {} {:?} {:?} {} {} {} {} {} {} {}", self.over, self.spot, self.now, size, self.page as u8, self.deck.at, self.scroll, self.place, self.going, self.said > 0.0, (self.volume * 100.0).round()) + if self.since < 3.0 { "a" } else if self.since < 7.0 { "c" } else { "b" } + &self.word.as_ref().map(|w| format!("{}|{}", w.0, w.1)).unwrap_or_default(); if key != self.drawn || self.tex.is_none() { self.drawn = key; let s = self.sheet(size.0 as usize, size.1 as usize); if self.tex.as_ref().map(|t| t.2 != size).unwrap_or(true) { let t = g.dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: if self.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, texture_binding_view_dimension: None, view_formats: &[] }); let b = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.glass.as_ref().unwrap().layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.create_view(&Default::default())) }, wgpu::BindGroupEntry { binding: 1, resource: self.glass.as_ref().unwrap().ub.as_entire_binding() }] }); self.tex = Some((t, b, size)); }
+        self.since += dt; let real = self.wall.elapsed().as_secs_f32().min(3.0); self.wall = std::time::Instant::now(); self.dark = if self.lifted || self.going { self.late = 0.0; 0.0 } else { self.late += real; self.dark + real }; self.said = (self.said - dt).max(0.0); if !self.going && !self.lifted && self.since > 0.6 && (waiting <= 12 || self.dark > self.patience) { self.lifted = true; self.since = if self.falls { 0.0 } else { 1.0 }; if std::env::var("PROF").is_ok() { println!("PROF title: dark for {:.1} s, {waiting} still waiting", self.late); } } if self.falls { self.fell += real; if self.lifted && self.since > GONE { self.falls = false; } } let held = !self.lifted; if held { /* the name stays until there is something to see */ self.since = self.since.min(2.5); self.veil = 1.0; } else { self.veil = (self.veil - dt / 1.2).max(0.0); }
+        let show = if self.is_open() || self.said > 0.0 || held && !self.falls { 1.0 } else { let t = self.since; (if !self.falls { (1.0 - (t - 4.5) / 1.8).clamp(0.0, 1.0) } else if held { (self.fell / 0.8).min(1.0) } else if t < NAMED { (1.0 - t).max(0.0) } else { named(t) }).max(self.word.as_ref().map(|w| w.2).unwrap_or(0.0)) }; if show <= 0.0 && self.veil <= 0.0 && self.faint <= 0.0 && !clear { return; }
+        let key = format!("{:?} {} {:?} {:?} {} {} {} {} {} {} {}", self.over, self.spot, self.now, size, self.page as u8, self.deck.at, self.scroll, self.place, self.going, self.said > 0.0, (self.volume * 100.0).round()) + if self.falls { if !self.lifted || self.since < NAMED { "f" } else { "n" } } else if self.since < 3.0 { "a" } else if self.since < 7.0 { "c" } else { "b" } + &self.word.as_ref().map(|w| format!("{}|{}", w.0, w.1)).unwrap_or_default(); if key != self.drawn || self.tex.is_none() { self.drawn = key; let s = self.sheet(size.0 as usize, size.1 as usize); if self.tex.as_ref().map(|t| t.2 != size).unwrap_or(true) { let t = g.dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: if self.srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, texture_binding_view_dimension: None, view_formats: &[] }); let b = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.glass.as_ref().unwrap().layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&t.create_view(&Default::default())) }, wgpu::BindGroupEntry { binding: 1, resource: self.glass.as_ref().unwrap().ub.as_entire_binding() }] }); self.tex = Some((t, b, size)); }
             g.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &self.tex.as_ref().unwrap().0, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, &s.px, wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: None }, wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 }); }
         g.queue.write_buffer(&self.glass.as_ref().unwrap().ub, 0, bytemuck::cast_slice(&[show, self.veil, self.faint, 0.0])); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut p = e.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None, multiview_mask: None }); p.set_pipeline(&self.glass.as_ref().unwrap().pipe); p.set_bind_group(0, &self.tex.as_ref().unwrap().1, &[]); p.draw(0..3, 0..1); } crate::timeline::send(g, e, "menu");
     }
@@ -162,16 +215,24 @@ impl Menu {
             }
             m.deck.worlds.clear();
             m.root(Title); m.deck.caving=Some(title::Caving::First); save("Caving",m.sheet(w,h));
+            m.page=Page::Shut; m.deck.caving=None; m.go("caves",true); save("Falling",m.sheet(w,h)); m.there(); m.lifted=true; m.since=5.0; save("Named",m.sheet(w,h)); m.falls=false; m.lifted=false;
             for (label,p) in [("First",Title),("Pause",Pause),("New",New),("Places",Places),("Keys",Keys),("Worlds",Worlds),("Title",Title),("Picture",Picture)] {
                 if p==Worlds {
                     for (k,id) in ["caverns","caves","forest","library"].into_iter().enumerate() {
                         let stand=crate::stay::Stand::eye(glam::Vec3::ZERO,0.0,0.0);
                         m.deck.worlds.push(crate::saves::Point { auto:false, mode:crate::mode::Mode::Creative, word:String::new(), id:id.into(), seed:1073741823-k as u32,
-                            stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true });
+                            stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true, name:String::new(), gone:false });
                     }
                 }
                 m.root(p); save(label,m.sheet(w,h));
             }
         }
+    }
+    /// the name comes three seconds after the place, stays long enough to be read twice, and goes
+    #[test] fn a_name_comes_late() {
+        assert!(named(0.0)==0.0 && named(2.99)==0.0 && named(3.6)>0.4 && named(4.2)>0.999 && named(9.0)>0.999 && named(10.0)<0.5 && named(GONE)==0.0);
+        assert!(crate::scenes::all().iter().all(|s| crate::scenes::BENCHES.contains(&s.id()) || PLACES.iter().any(|p| p.0==s.id())));
+        let mut m=Menu::paper(None,true); m.go("caves",true); assert!(!m.read() && m.veiled()); m.fell=1.0; assert!(m.read());
+        m.go("caves",false); assert!(m.read()); m.go("caves",true); m.leap("The big hall"); assert!(!m.falls && m.here()==Some("The big hall"));
     }
 }
