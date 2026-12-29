@@ -91,7 +91,9 @@ fn make_edge(a: Node, b: Node, seed: u32, flow: f32) -> Edge {
 /// the shader's own chance (h33) and its two families of joints: where the cracks are drawn, the water comes through
 fn h33(p: Vec3) -> Vec3 { let k = |v: f32| (v.floor() as i32 + 1048576) as u32; let mut v = [k(p.x), k(p.y), k(p.z)].map(|x| x.wrapping_mul(1664525).wrapping_add(1013904223)); for r in 0..2 { v[0] = v[0].wrapping_add(v[1].wrapping_mul(v[2])); v[1] = v[1].wrapping_add(v[2].wrapping_mul(v[0])); v[2] = v[2].wrapping_add(v[0].wrapping_mul(v[1])); if r == 0 { for x in &mut v { *x ^= *x >> 16; } } } vec3((v[0] >> 8) as f32, (v[1] >> 8) as f32, (v[2] >> 8) as f32) / 16777216.0 }
 /// the nearest crack of family k: how far off it lies, and which way that is
-fn joint_at(p: Vec3, k: usize) -> (f32, Vec3) { let t = 0.75 + k as f32 * 1.31; let n = vec3(t.cos(), 0.10 - 0.22 * k as f32, t.sin()).normalize(); let g = breaking(p, LIME, 0.0).spacing[k]; let w = p + 0.06 * vec3(gn(p * 1.3), 0.0, gn(rot3(p) * 1.3 + 21.0)); let s = w.dot(n) / g; let i = s.floor(); let mut best = 99f32; for j in -1..=1 { let c = i + j as f32; let d = (s - c - h33(vec3(c, k as f32, 5.0)).x) * g; if d.abs() < best.abs() { best = d; } } (best, n) }
+// The long water-bearing fissures fix the seep outlets. Keep their
+// spacing independent of the shorter partings used to break a bed.
+fn joint_at(p: Vec3, k: usize) -> (f32, Vec3) { let t = 0.75 + k as f32 * 1.31; let n = vec3(t.cos(), 0.10 - 0.22 * k as f32, t.sin()).normalize(); let g = 1.9 + 0.9 * k as f32; let w = p + 0.06 * vec3(gn(p * 1.3), 0.0, gn(rot3(p) * 1.3 + 21.0)); let s = w.dot(n) / g; let i = s.floor(); let mut best = 99f32; for j in -1..=1 { let c = i + j as f32; let d = (s - c - h33(vec3(c, k as f32, 5.0)).x) * g; if d.abs() < best.abs() { best = d; } } (best, n) }
 fn crack_dir(seed: u32, key: u32) -> (Vec3, f32) { let mut r = Rng::new(&[seed, key, 72]); (if r.chance(0.55) { J1 } else { J2 }, r.range(9.0, 19.0)) }
 /// one crack in a maze: straight, closing at both ends, its floor level with all the others, so that wherever two cross one can go either way
 fn crack(p: Vec3, key: u32, net: u8, seed: u32, k: Prov) -> Edge {

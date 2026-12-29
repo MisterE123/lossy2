@@ -139,7 +139,7 @@ fn impact(ps: &mut [Prim]) {
             p.blend = (0.12*p.size.min_element()).clamp(0.006,0.026);
             // Leave the cooling prism its own polygon.
             if mode != 4 {
-                p.par.x = (3 + (p.seed >> 8) % 3) as f32;
+                p.par.x = (3 + (p.seed >> 8) % 3) as f32 + p.par.x.fract();
             }
         }
     }

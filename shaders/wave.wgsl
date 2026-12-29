@@ -7,6 +7,9 @@ const WD = 0.08;
 const SILT = 65536u;
 // and behind those the current that the plan has worked out for each (the map's water on its way from spring to outlet): along x and z (m/s), and 1 where the rock lies on the water, so that no slope of the surface can drive it; and for which height of the walker the water here was chosen (wu.at.x then)
 const DRIFT = 131072u;
+// After pressure and the eight impact rings, the last wet contact in
+// each vertical line. Height, time, film depth and world key.
+const SKIN_AT = 327696u;
 // So much water clings to rough rock and does not flow (m)
 const FILM = 0.0005;
 const CN = 384;
@@ -59,7 +62,19 @@ fn wvBed(c: vec2i) -> vec4f {
 fn siltAt(at: vec3f) -> vec2f { let q = at.xz; let p = q / WD - 0.5; let c = vec2i(floor(p + 0.5)); if (wu.org.w == 0 || any(c <= wu.org.xy) || any(c >= wu.org.xy + WN - 1)) { return vec2f(0.0); } let f = p - vec2f(c); let wx = vec3f(0.5 * (0.5 - f.x) * (0.5 - f.x), 0.75 - f.x * f.x, 0.5 * (0.5 + f.x) * (0.5 + f.x)); let wz = vec3f(0.5 * (0.5 - f.y) * (0.5 - f.y), 0.75 - f.y * f.y, 0.5 * (0.5 + f.y) * (0.5 + f.y)); var o = vec3f(0.0);
   for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) { let k = c + vec2i(i, j); let b = wvBed(k); if (b.w > 0.5) { let m = wsa[wvAt(k) + SILT].xyz; let off = max(b.x - at.y, at.y - b.x - m.z); o += clamp((0.40 - off) * 4.0, 0.0, 1.0) * wx[i + 1] * wz[j + 1] * m; } } } return o.xy / max(o.z, 0.01); }
 // The rings of single drops, as slopes. A drop opens a crater with a rim (radius R = depth, no water added); when it falls shut, waves run out from it (Cauchy and Poisson, with weight g and skin T: w^2 = g k + T k^3). At the way r after the time t those waves are met whose groups go at r / t: a long one, held by weight, and a short one, held by the skin. None goes slower than 17.8 cm/s, where both are the same (4.4 cm long): there the ring stands out (Airy), and within it the water is calm again at once. k of both is fitted to better than 0.6 %. fine: what is shorter than this cannot be seen from here. Held against the whole integral: the steepest slope after 1 to 4 s is right to a sixth. rest: how high the water that is asked for stands: the ring runs on that water only on which the drop fell
-fn ringed(q: vec2f, rest: f32, deep: f32, fine: f32) -> vec2f { var o = vec2f(0.0); let G0 = 0.17826; let W3 = 5.516e-6; let T = 7.4e-5; for (var i = 0u; i < u32(wu.rain.x); i++) { let z = wu.rings[i]; if (abs(wu.ringy[i / 4u][i % 4u] - rest) > 0.3) { continue; } let w = q - z.xy; let r = length(w); let t = max(wu.at.z - z.z, 0.001); let wide = pow(0.5 * t * W3, 0.33333); let in_ = min((r - G0 * t) / wide, 0.0); if (in_ < -5.0 || r > 1.2 * t || r < 0.02) { continue; }
+fn ringed(q: vec2f, rest: f32, deep: f32, fine: f32) -> vec2f { var o = vec2f(0.0); let G0 = 0.17826; let W3 = 5.516e-6; let T = 7.4e-5; for (var i = 0u; i < u32(wu.rain.x) + select(0u,8u,wu.eye.w>0.5); i++) {
+    var z: vec4f;
+    var y: f32;
+    if (i < u32(wu.rain.x)) {
+      z = wu.rings[i];
+      y = wu.ringy[i / 4u][i % 4u];
+    } else {
+      let k = 327680u + 2u*(i-u32(wu.rain.x));
+      z = wsa[k];
+      y = wsa[k+1u].x;
+      if (z.w==0.0 || wu.at.z-z.z>2.0 || wu.at.z<z.z) { continue; }
+    }
+    if (abs(y - rest) > 0.3) { continue; } let w = q - z.xy; let r = length(w); let t = max(wu.at.z - z.z, 0.001); let wide = pow(0.5 * t * W3, 0.33333); let in_ = min((r - G0 * t) / wide, 0.0); if (in_ < -5.0 || r > 1.2 * t || r < 0.02) { continue; }
     let g = max(r / t, G0); let s = sqrt(max(1.0 - G0 * G0 / (g * g), 0.0)); let least = sqrt(2.0 * wide * W3 / t);
     let k = vec2f(2.45 / (g * g) * (1.8557 + s * (-2.3025 + s * (2.8012 + s * (-2.3439 + s * (1.2258 - 0.2365 * s))))), g * g / (2.25 * T) * (0.746 + s * (1.0869 + s * (-1.462 + s * (3.4092 + s * (-5.1451 + 2.3505 * s))))));
     let f = sqrt(k * (9.8 + T * k * k)); let bend = max(abs(3.0 * T * k - g * g) / f, vec2f(least)); let R2 = z.w * z.w;

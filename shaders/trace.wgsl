@@ -83,14 +83,15 @@ fn local(h0: Hit, p: vec3f) -> Hit { var h = h0; let k = bitcast<u32>(h0.lp.x); 
       h.tag = vec2f(-2.0-f32(h.seed)/255.0,prims[k].round);
       return h;
     }
-    // In a material hit the split bits are free after cutting the body.
+    // Once cut, a fragment needs only the mode, age and mineral film.
     if (prims[k].kind == 7u && h.mat == 5u && h.tag.x < 0.0) {
       let code = u32(-h.tag.x);
       let mode = code & 7u;
       let soft = select(select(0.0,0.14,mode == 1u),0.19,mode == 5u);
       let wear = prims[k].round/max(min(h.dim.x,min(h.dim.y,h.dim.z)),0.0001);
       let age = clamp((wear-soft-0.012)/0.105,0.0,1.0);
-      h.tag.x = -f32((code & ~7680u) | (u32(age*15.0+0.5)<<9u));
+      let tint = u32(max(0.0,fract(prims[k].par.x)-0.5)*262144.0);
+      h.tag.x = -f32(mode | (u32(age*15.0+0.5)<<3u) | (max(1u,tint)<<7u));
     }
     if (prims[k].kind == 9u) { h.lp = p - prims[k].pos; } else { h.lp = unrot(p - prims[k].pos, prims[k].rot); if (prims[k].kind == 0u && prims[k].par.z < 0.0) { /* the board that is here */ if (boardD(prims[k], h.lp) < 0.1) { h.lp = brdL_; h.dim = brdZ_; h.tag.x = brdI_; } } if (prims[k].kind == 1u && prims[k].par.z < -9.0) { /* a pile of blocks: the look goes by the one that is here */ let d = stackD(prims[k], p, h.lp); if (stkS_ != 0u) { h.lp = stkL_; h.dim = stkZ_; h.seed = stkS_; h.tag.y = stkZ_.x; } } if (prims[k].kind == 1u && prims[k].par.z < 0.0 && prims[k].par.z > -9.0 && prims[k].round > 0.0) { /* how much of a pile lies under mud here */ h.dim.x = -1.0 - pileSilt(prims[k], h.lp.xz, pileH(prims[k], h.lp.xz), lump(p)).x; } } if (stwS_ != 0u && prims[k].par.w <= -9.5) { /* one of the stones on the floor */ h.lp = stwL_ + p - stwP_; h.dim = stwZ_; h.seed = stwS_; h.tag = vec2f(select(1.0, 2.0, h.tag.x > 1.5 && h.tag.x < 2.5), -20.0); } } return h; }
 fn dist(p: vec3f) -> f32 { let h = map(p); if (abs(h.d) < 0.5 && (!based || more)) { return h.d + scene_macro(p, local(h, p)); } return h.d; }

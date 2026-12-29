@@ -24,6 +24,7 @@ impl Shape {
     /// points round and across one face, no further than `step` apart along the rim
     fn sole(&self, f: usize, step: f32) -> Vec<Vec3> { let v = &self.faces[f].1; let m = v.len(); let c = v.iter().copied().sum::<Vec3>() / m as f32; let mut o = vec![c]; for i in 0..m { let (a, b) = (v[i], v[(i + 1) % m]); let k = ((a.distance(b) / step).ceil() as i32).clamp(1, 24); for j in 0..k { let p = a.lerp(b, j as f32 / k as f32); o.push(p); if j == 0 { o.push(p.lerp(c, 0.5)); } } } o }
 }
+fn jointed(n: u32) -> &'static Vec<u32> { static S: OnceLock<HashMap<u32, Vec<u32>>> = OnceLock::new(); &S.get_or_init(|| (2..=5).map(|n| { let mut v = vec![]; let mut s = 1u32; while v.len() < 90 { let z = |i: u32| ((hash(&[s, i * 3 + 1]) >> 8) as f32 / 16777216.0 * 2.0 - 1.0).abs(); if (0..n).all(|i| z(i) < 0.30) { v.push(s); } s += 1; } (n, v) }).collect())[&n.clamp(2, 5)] }
 /// one heap of what fell from the roof: where, how wide, how high, how many large ones
 #[derive(Clone, Copy, Debug)] struct Heap { c: Vec3, w: f32, h: f32, n: i32 }
 
@@ -56,8 +57,37 @@ impl Dress {
     fn sure(&mut self) {
         let mut out = std::collections::HashSet::new(); let game = self.seed & GAME != 0; let mut last: Vec<Aabb> = vec![]; /* only what is this place's own can be taken away: the stones of the neighbours were looked at by them */ let name = |p: &Prim| (p.pos.to_array().map(f32::to_bits), p.seed); let own: std::collections::HashSet<_> = self.o.prims.iter().filter(|p| p.mat == BLOCK).map(name).collect(); let ours: Vec<usize> = (0..self.f.ps.len()).filter(|i| { let p = &self.f.ps[*i]; p.mat == BLOCK && p.layer == L_GROWN && p.op == 0 && (!game || own.contains(&name(p))) }).collect(); for round in 0..if game { 60 } else { 5 } { let mut more = vec![]; for &i in &ours { let p = &self.f.ps[i]; if game && round > 0 && !last.iter().any(|b| b.hits(p.lo, p.hi)) { continue; } if out.contains(&i) { continue; } if !firm(&self.f, p, &|k| k == i || out.contains(&k)) { more.push(i); } } if more.is_empty() { break; } last = more.iter().map(|i| Aabb { lo: self.f.ps[*i].lo, hi: self.f.ps[*i].hi }.grow(0.02)).collect(); out.extend(more); }
         let same = |a: &Prim, b: &Prim| a.pos == b.pos && a.size == b.size && a.seed == b.seed; let gone: Vec<Prim> = out.iter().map(|i| self.f.ps[*i]).collect(); self.o.prims.retain(|p| p.mat != BLOCK || !gone.iter().any(|g| same(g, p)));
-        let ps = &self.o.prims; let g: Vec<usize> = (0..ps.len()).filter(|i| ps[*i].op == 0 && ps[*i].layer >= L_GROWN && ps[*i].mat != BLOCK).collect(); let own = Field::new(g.iter().map(|i| ps[*i]).collect()); let mut root: Vec<usize> = (0..g.len()).collect(); let mut held = vec![false; g.len()]; fn top(r: &[usize], mut i: usize) -> usize { while r[i] != i { i = r[i]; } i }
-        for (i, p) in own.ps.iter().enumerate() { let mut dice = Rng::new(&[p.seed, i as u32, 88]); for k in 0..40 { let _ = k; let w = within(p, &mut dice); if crate::sdf::prim(p, w) > 0.0 { continue; } if !held[i] && self.f.but(w, &|k| out.contains(&k)) < -0.001 { held[i] = true; } for &j in own.near(w) { let j = j as usize; if j != i && crate::sdf::prim(&own.ps[j], w) < 0.0 { let (x, y) = (top(&root, i), top(&root, j)); root[x] = y; } } } }
+        // A detailed cast and its stand-in leave together if the rock
+        // under their anchor was just rejected. A set rooted in a flow
+        // front can already be clear of the original wall.
+        if !out.is_empty() && !self.ice && !self.lava {
+            self.o.sets.retain(|s| {
+                let p = s.pos;
+                !gone.iter().any(|b| p.cmpge(b.lo).all() && p.cmple(b.hi).all()) ||
+                    self.f.d(p) > 0.006 || self.f.but(p, &|k| out.contains(&k)) < 0.012
+            });
+        }
+        let ps = &self.o.prims; let g: Vec<usize> = (0..ps.len()).filter(|i| ps[*i].op == 0 && ps[*i].mat != BLOCK && (matches!(ps[*i].mat, FLOW | DRIP | CURTAIN) || ps[*i].layer >= L_GROWN)).collect(); let own = Field::new(g.iter().map(|i| ps[*i]).collect()); let mut root: Vec<usize> = (0..g.len()).collect(); let mut held = vec![false; g.len()]; fn top(r: &[usize], mut i: usize) -> usize { while r[i] != i { i = r[i]; } i }
+        for (i, p) in own.ps.iter().enumerate() {
+            let mut dice = Rng::new(&[p.seed, i as u32, 88]);
+            for _ in 0..40 {
+                let w = within(p, &mut dice);
+                if crate::sdf::prim(p, w) > 0.0 { continue; }
+                if !held[i] && self.f.but(w, &|k| out.contains(&k) || self.f.ps[k].mat == FLOW && same(p, &self.f.ps[k])) < -0.001 { held[i] = true; }
+                for &j in own.near(w) {
+                    // A cell can hold a whole cascade. Only overlapping
+                    // bounds need a distance test at this sample point.
+                    let j = j as usize;
+                    if i == j || held[i] && held[j] { continue; }
+                    let other = &own.ps[j];
+                    if w.cmplt(other.lo).any() || w.cmpgt(other.hi).any() { continue; }
+                    if crate::sdf::prim(other, w) < 0.0 {
+                        let (x, y) = (top(&root, i), top(&root, j));
+                        root[x] = y;
+                    }
+                }
+            }
+        }
         let mut ok = vec![false; g.len()]; for i in 0..g.len() { if held[i] { ok[top(&root, i)] = true; } } let lost: std::collections::HashSet<usize> = (0..g.len()).filter(|i| !ok[top(&root, *i)]).map(|i| g[i]).collect(); let mut i = 0; self.o.prims.retain(|_| { i += 1; !lost.contains(&(i - 1)) });
     }
     /// is this bit of ground mine to furnish? Where a room and its ways overlap only one of them does it
@@ -82,9 +112,51 @@ impl Dress {
         }
         false
     }
-    fn pebble(&mut self, at: Vec3, s: f32) -> bool { self.rock(at, s, 0.05) }
+    // On a bank without a roof fall the existing gravel is part of
+    // the bed on which the seeps were planned. Preserve its actual
+    // contact tests, including repeated attempts, on the shared dice.
+    fn pebble(&mut self, at: Vec3, s: f32) -> bool {
+        if !self.bank { return self.rock(at, s, 0.05); }
+        if self.full(at) || !self.mine(at) { return false; }
+        let h = vec3(s * self.r.range(0.9,1.4), s * self.r.range(0.4,0.75), s * self.r.range(0.7,1.05));
+        let k = if self.r.chance(0.5) { 0.002 } else { h.y * 0.22 };
+        let mut p = Prim::block(Vec3::ZERO, Q, h-k*0.7, self.r.int(4,7) as u32, self.r.u()%100_000, k);
+        let sh = shape(&p);
+        let Some(face) = sh.rest(None) else { return false };
+        let Some((pos,q)) = self.settle(&sh, face, at, self.r.f()*6.28, Vec3::ZERO, 0.62) else { return false };
+        p.pos = pos;
+        p.rot = Vec4::from_array(q.to_array());
+        self.both(p.mat(BLOCK).layer(L_GROWN).tag(if k>0.003 {1.0} else {0.0},s).fit());
+        true
+    }
+    // A single leaf of wall litter, too small to have split into beds.
+    fn bank_chip(&mut self, at: Vec3, s: f32, flat: f32) {
+        if self.full(at) || !self.mine(at) { return; }
+        let cuts = self.r.int(3,5) as u32;
+        let v = jointed(cuts);
+        let seed = v[self.r.u() as usize % v.len()];
+        let half = vec3(s*self.r.range(0.85,1.35),s*flat,s*self.r.range(0.65,1.0));
+        let round = (s*0.012).clamp(0.002,0.008);
+        let sh = shape(&Prim::block(Vec3::ZERO,Q,half,cuts,seed,round));
+        // The taper and offset of the next leaf precede the flip.
+        self.r.range(0.78,0.95);
+        self.r.dir2();
+        let up = if self.r.chance(0.5) {Vec3::Y} else {Vec3::NEG_Y};
+        let Some(face) = sh.rest(Some(up)) else {return};
+        for _ in 0..3 {
+            let yaw = self.r.f()*6.28;
+            let lean = self.r.dir2()*0.10*self.r.f();
+            let at = at+self.r.dir2()*s*0.4*self.r.f();
+            let Some((pos,q)) = self.settle(&sh,face,at,yaw,lean,0.72) else {continue};
+            let mut p = Prim::block(pos,q,half,cuts,seed,round).mat(BLOCK).layer(L_GROWN).blend(0.004);
+            p.par.w = s;
+            p.par.z = chips(half);
+            self.both(p);
+            break;
+        }
+    }
     /// what came down from the roof: the great slabs first, most of them at the foot; the smaller ones upon and between them; chips last, round the feet of the great
     fn heap(&mut self, h: Heap) { let game = self.seed & GAME != 0; /* n under 0: the pile brings its own blocks, only what rolled off and the small stuff is missing */ let own = h.n < 0; let h = Heap { n: h.n.abs(), ..h }; let many = if own { h.n + ((h.w * h.w * 0.6) as i32).min(60) } else if game { h.n + ((h.w * h.w * 1.7) as i32).min(190) } else { h.n }; let mut v: Vec<f32> = (0..many).map(|i| { let u = self.r.f(); if i >= h.n { return 0.20 * 7.0f32.powf(u * u) * (h.w / 6.0).clamp(0.6, 1.4); } (h.w * (0.05 + 0.20 * u * u * u)).clamp(0.16, if own { 0.8 } else { 2.3 }) }).collect(); v.sort_by(|a, b| b.total_cmp(a)); let mut feet = vec![]; for (i, s) in v.iter().enumerate() { let far = if i < v.len() / 4 { self.r.range(0.45, 1.05) } else { self.r.f().sqrt() * 1.1 }; let p = h.c + self.r.dir2() * h.w * far + Vec3::Y * (h.h + 0.4); if *s > if game { 0.5 } else { 0.3 } && !self.clear(p - Vec3::Y * h.h, if game { 0.3 } else { 0.55 } + s * 0.8) { continue; } let lean = if self.r.chance(0.3) { 0.28 } else { 0.08 }; let Some(g) = self.under(p.x, p.z, p.y) else { continue }; if self.rock(vec3(p.x, g, p.z), *s, lean) { feet.push((vec3(p.x, g, p.z), *s)); } } for (p, s) in feet { /* what splintered off when it struck lies round its foot, hundreds of plates and crumbs: a skirt of rubble */ if game && s > 0.40 && !self.ice { let o = self.r.dir2() * s * 0.25; let a = self.r.range(1.25, 1.75); let yaw = self.r.f() * 6.28; let thin = self.r.range(0.75, 1.0); let b = s * a * self.r.range(0.7, 0.95); /* it lies as the ground lies, and only where there is ground under all of it: laid level on the slope of a pile it stood out like a plate */ let c = p + o; let far = 0.78 * s * a; let hs: Vec<Option<f32>> = (0..8).map(|i| { let q = Vec2::from_angle(i as f32 * 0.7854) * far; self.under(c.x + q.x, c.z + q.y, c.y + 0.4 + 0.6 * s) }).collect(); let whole: Option<Vec<f32>> = hs.into_iter().collect(); let lies = whole.and_then(|h| { let sx = (h[0] - h[4]) / (2.0 * far); let sz = (h[2] - h[6]) / (2.0 * far); let m = h.iter().sum::<f32>() / 8.0; let off = (0..8).map(|i| { let q = Vec2::from_angle(i as f32 * 0.7854) * far; (h[i] - m - sx * q.x - sz * q.y).abs() }).fold(0.0f32, f32::max); (off < 0.07 + 0.05 * s && sx.hypot(sz) < 0.7 && (m - c.y).abs() < 0.35).then_some((m, vec3(-sx, 1.0, -sz).normalize())) }); if let Some((m, up)) = lies { self.both(Prim::ellipsoid(vec3(c.x, m - 0.05, c.z), Quat::from_rotation_arc(Vec3::Y, up) * yawq(yaw), vec3(s * a, 0.09 + 0.10 * s, b)).mat(RUBBLE).tag(1.0, thin).layer(L_GROWN).seed(s.to_bits()).blend(0.06)); } } for _ in 0..if game { (s * 3.0) as i32 + 2 } else { (s * 5.0) as i32 + 1 } { let q = p + self.r.dir2() * s * self.r.range(1.0, 1.7); let u = self.r.f(); if let Some(g) = self.under(q.x, q.z, q.y + s * 0.5 + 0.3) { self.pebble(vec3(q.x, g, q.z), 0.025 + 0.11 * u * u); } } } }
-    fn fallen(&mut self, c: Vec3, spread: f32, n: i32, big: f32, small: f32, off: f32) { let mut v: Vec<f32> = (0..n).map(|_| { let u = self.r.f(); small + (big - small) * (fall_size(u) - 0.12) / 0.88 }).collect(); v.sort_by(|a, b| b.total_cmp(a)); for s in v { let p = c + self.r.dir2() * spread * self.r.f().sqrt(); if s > 0.17 && !self.clear(p, off + s * 1.25) { continue; } let Some(g) = self.under(p.x, p.z, p.y + 1.6) else { continue }; if (g - p.y).abs() > 3.5 { continue; } let at = vec3(p.x, g, p.z); let head = self.f.roof(at + Vec3::Y * 0.2).map(|r| r.y - g).unwrap_or(9.0); if head < s * 0.8 + 0.4 { continue; } if s < 0.13 { self.pebble(at, s); continue; } if self.rock(at, s, 0.10) && s > 0.35 { self.stones(at + self.r.dir2() * s * 1.2, 0.35, 4); } } }
+    fn fallen(&mut self, c: Vec3, spread: f32, n: i32, big: f32, small: f32, off: f32) { let mut v: Vec<f32> = (0..n).map(|_| { let u = self.r.f(); if self.bank { small * (big / small).powf(u * u) } else { small + (big - small) * (fall_size(u) - 0.12) / 0.88 } }).collect(); v.sort_by(|a, b| b.total_cmp(a)); for s in v { let p = c + self.r.dir2() * spread * self.r.f().sqrt(); if s > 0.17 && !self.clear(p, off + s * 1.25) { continue; } let Some(g) = self.under(p.x, p.z, p.y + 1.6) else { continue }; if (g - p.y).abs() > 3.5 { continue; } let at = vec3(p.x, g, p.z); let head = self.f.roof(at + Vec3::Y * 0.2).map(|r| r.y - g).unwrap_or(9.0); if head < s * 0.8 + 0.4 { continue; } if s < 0.13 { self.pebble(at, s); continue; } if self.bank && s <= 0.30 { self.bank_chip(at, s, self.r.range(0.16,0.5)); continue; } if self.rock(at, s, 0.10) && s > 0.35 { self.stones(at + self.r.dir2() * s * 1.2, 0.35, 4); } } }
     fn stones(&mut self, c: Vec3, spread: f32, n: i32) { for _ in 0..n { let p = c + self.r.dir2() * spread * self.r.f(); let u = self.r.f(); let s = 0.022 + 0.085 * u * u * u; let Some(g) = self.under(p.x, p.z, p.y + 0.7) else { continue }; if (g - c.y).abs() < 0.7 { self.pebble(vec3(p.x, g, p.z), s); } } }
 }

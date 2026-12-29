@@ -24,6 +24,8 @@ struct Bounce { p: vec4f, n: vec4f, c: vec4f }
 @group(1) @binding(17) var<storage, read> wsa: array<vec4f>;
 @group(1) @binding(18) var<storage, read> wbd: array<vec4f>;
 @group(1) @binding(19) var<storage, read> wcs: array<u32>;
+@group(1) @binding(21) var strandNormal: texture_2d<f32>;
+@group(1) @binding(22) var strandLens: texture_2d<f32>;
 @group(1) @binding(20) var shaw: texture_depth_2d;
 @group(2) @binding(0) var<storage, read_write> argsW: array<atomic<u32>, 10>;
 @group(2) @binding(1) var<storage, read> argsR: array<u32, 10>;
@@ -56,13 +58,21 @@ fn lit(p: vec3f, g: vec3f, h0: f32, j: vec2f, taps: i32) -> f32 {
 }
 fn ggx(n: vec3f, v: vec3f, l: vec3f, alb: vec3f, rough: f32, metal: f32, soft: f32) -> vec3f { let h = normalize(v + l); let nv = max(dot(n, v), 0.02); let nl = max(dot(n, l), 0.0); let nh = max(dot(n, h), 0.0); let vh = clamp(dot(v, h), 0.0, 1.0); let a = max(rough * rough + soft, 0.003); let a2 = a * a; let D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)); let k = a * 0.5; let G = 1.0 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k) * 4.0); let f0 = mix(vec3f(0.04), alb, metal); let F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); return (alb * (1.0 - metal) * (1.0 - F) / PI + F * D * G) * nl; }
 // The edge of a torch shadow, exactly: the shadow map only knows splats, and a thin thing made of splats throws a row of dots. Here the way to the torch is felt along the solids themselves, past the place where the map says something stands.
+// Preserve the field result before the shadow-map clamp so every
+// picture still has its own ten filter taps, even on a cache hit.
+var<private> clipped_: bool;
 fn edge(p: vec3f, g: vec3f) -> f32 {
   //CAST rough_ = true;
   let a = p + g * 0.012; let v = vw.tpos.xyz - a; let r = length(v); let l = v / r; var t = max(0.012, gap - 0.30);
   //CAST t = max(0.05, gap - 0.20);
-  let te = min(r - 0.05, gap + 0.25); var m = 1.0; let tm = 0.5 * (t + te); tn = 0u; nn = -1; /* light that grazes the ground goes in small steps: with nine of them it never got past a stone, the map had the say, and every stone on the sand had a ragged dark rim */ for (var i = 0; i < 12; i++) { if (t > te) { break; } let h = dist(a + l * t); let soft = 0.030 * t / r + 0.0004; m = min(m, h / soft); if (m < -1.0) { break; } t += clamp(abs(h) * 1.15, 0.016 + 0.006 * t, 1.3); } nn = -1;
+  let te = min(r - 0.05, gap + 0.25); var m = 1.0; tn = 0u; nn = -1;
+  // At grazing angles nine small steps could end inside a stone,
+  // leaving a dotted rim from the map.
+  for (var i = 0; i < 12; i++) { if (t > te) { break; } let h = dist(a + l * t); let soft = 0.030 * t / r + 0.0004; m = min(m, h / soft); if (m < -1.0) { break; } t += clamp(abs(h) * 1.15, 0.016 + 0.006 * t, 1.3); } nn = -1;
   //CAST rough_ = false;
-  if (t < te && m > -1.0) { /* out of steps: the map has the say */ return min(smoothstep(-1.0, 1.0, m), shE); } return smoothstep(-1.0, 1.0, m); }
+  clipped_ = t < te && m > -1.0;
+  return smoothstep(-1.0, 1.0, m);
+}
 struct Px { ok: bool, p: vec3f, n: vec3f, alb: vec3f, rough: f32, metal: f32, bend: f32, ao: f32, irr: vec3f, sky: f32, r: f32, g: vec3f }
 fn ray(c: vec2f) -> vec3f { let q = c * vw.px.xy * 2.0 - 1.0; return normalize(vw.fwd.xyz + vw.right.xyz * q.x * vw.right.w - vw.up.xyz * q.y * vw.up.w); }
 fn fetch(c: vec2i, d: vec3f) -> Px { let a = textureLoad(ga, c, 0); var o: Px; o.ok = a.w > 0.004; if (!o.ok) { return o; } let w = 1.0 / a.w; let b = textureLoad(gb, c, 0); let e = textureLoad(gc, c, 0); let f = textureLoad(gd, c, 0); o.alb = a.rgb * w; o.n = normalize(b.xyz + vec3f(1e-6)); let vr = sat(1.0 - length(b.xyz) * w); o.rough = clamp(b.w * w + vr * 0.35, 0.04, 1.0); o.irr = e.rgb * w; o.r = e.w * w; o.p = vw.eye.xyz + d * o.r; o.metal = f.x * w; o.bend = f.y * w * 2.0 - 1.0; o.ao = f.z * w; o.sky = f.w * w; o.g = o.n; return o; }
@@ -92,6 +102,9 @@ fn lastPx(p: vec3f, sz: vec2f) -> vec2f { let v = p - vw.le.xyz; let z = dot(v, 
 fn nowPx(p: vec3f) -> vec2f { let v = p - vw.eye.xyz; let z = dot(v, vw.f0.xyz); if (z < 0.01) { return vec2f(-99.0); } return (vec2f(dot(v, vw.right.xyz) / (z * vw.right.w), -dot(v, vw.up.xyz) / (z * vw.up.w)) * 0.5 + 0.5) / vw.px.xy; }
 // the last bit of what is stored in nm2 says that this pixel's surface has not been found yet, and that it only shows the splats for now (taa.wgsl)
 // (bit 0: its surface is not found yet; bit 16: it was looked at in this very picture, and is not only remembered)
+// Each low bit is a state flag. A change from fresh to recalled must
+// leave the ray, its blocker samples and its cached intersection fixed.
+fn spotOffset(word: u32) -> vec2f { return unpack2x16snorm(word & 0xfffefffeu) * 2.0; }
 fn spotOf(o: vec2f, open_: bool, fresh: bool) -> u32 { return (pack2x16snorm(o * 0.5) & 0xfffefffeu) | select(0u, 1u, open_) | select(0u, 0x10000u, fresh); }
 var<private> mA: vec4u; var<private> mB: vec2u; var<private> mO: vec2f;
 // Is the surface of this pixel (s: what the splats say) known from the last picture? 0: no. 1: M holds it, and mO says where in the pixel it lies. 2: so it was, but something nearer may have come before it since: that is to be felt for
@@ -99,16 +112,39 @@ var<private> mA: vec4u; var<private> mB: vec2u; var<private> mO: vec2f;
 fn afresh(c: vec2i, r: f32) -> bool { if (vw.le.w < 0.5 || vw.turn.x < 0.0) { return true; } let b = vec2u(c) / 8u; let mine = (((b.x & 1u) * 2u) ^ ((b.y & 1u) * 3u)) + 4u * ((b.x / 2u + b.y / 2u) & 1u) + 8u * (b.y / 4u & 1u) + 16u * (b.x / 4u & 1u); let w = select(u32(vw.turn.w), u32(vw.turn.w) / 2u, distance(vw.eye.xyz, vw.le.xyz) > 0.02 * r); return mine % w == u32(vw.turn.x) % w; }
 // rim_: it lies at an outline, where something nearer ends. While the eye moves such a place is looked at in every picture, each time at another spot of the pixel: from what is only carried along the outline would always be made of the same few points, and stay ragged however many pictures are gathered
 var<private> rim_: bool = false;
-fn atRim(k: vec2i, w: vec3f, g: vec3f, r: f32) -> bool { let sz = vec2i(textureDimensions(om0)); let far = 0.012 + 0.007 * r; for (var i = 0; i < 4; i++) { let q = k + select(vec2i(0, i * 2 - 5), vec2i(i * 2 - 1, 0), i < 2); if (any(q < vec2i(0)) || any(q >= sz)) { continue; } let z = bitcast<f32>(textureLoad(om0, q, 0).x); if (z <= 0.0) { return true; } let u = (vec2f(q) + 0.5 + unpack2x16snorm(textureLoad(om2, q, 0).x) * 2.0) / vec2f(sz) * 2.0 - 1.0; let p = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; if (abs(dot(p - w, g)) > far) { return true; } } return false; }
+fn atRim(k: vec2i, w: vec3f, g: vec3f, r: f32) -> bool { let sz = vec2i(textureDimensions(om0)); let far = 0.012 + 0.007 * r; for (var i = 0; i < 4; i++) { let q = k + select(vec2i(0, i * 2 - 5), vec2i(i * 2 - 1, 0), i < 2); if (any(q < vec2i(0)) || any(q >= sz)) { continue; } let z = bitcast<f32>(textureLoad(om0, q, 0).x); if (z <= 0.0) { return true; } let u = (vec2f(q) + 0.5 + spotOffset(textureLoad(om2, q, 0).x)) / vec2f(sz) * 2.0 - 1.0; let p = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; if (abs(dot(p - w, g)) > far) { return true; } } return false; }
 // the grown body (its number among the solids, and one more) on whose skin p lies. When new ones have come all have other numbers: what was seen of them stays true, only the number is looked up again. To forget it all instead had left every formation in view half drawn, again and again while a place was being made
 fn bodyAt(p: vec3f) -> u32 { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return 0u; } let cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; var best = 0.025; var r = 0u; for (var i = 0u; i < cv.y; i++) { let k = idx[cv.x + i]; if (prims[k].kind != 19u || any(p < prims[k].lo - 0.02) || any(p > prims[k].hi + 0.02)) { continue; } soFar_ = 0.06; let d = abs(sdPrim(prims[k], p)); if (d < best) { best = d; r = k + 1u; } } return r; }
+// A cached blocker belongs to one exact surface sample. The final
+// words of todo, beyond all six queues, survive the next trace.
+var<private> identical_: bool;
+fn shadowMemoAt(c: vec2i) -> u32 {
+  let z = textureDimensions(ga);
+  return 6u * (z.x + 8u) * (z.y + 8u) + u32(c.y) * z.x + u32(c.x);
+}
 fn recall(c: vec2i, s: Px) -> u32 {
   rim_ = false;
+  // Identity reprojection preserves the packed sample exactly, including
+  // its subpixel offset. Outstanding walks and borrowed samples use the
+  // ordinary reprojection and keep their normal refresh priority.
+  if (vw.lf.w < 0.5 && all(vw.eye.xyz == vw.le.xyz) && all(vw.f0.xyz == vw.lf.xyz) &&
+      all(vw.right == vw.lr) && all(vw.up == vw.lu) && all(textureDimensions(om0) == textureDimensions(ga))) {
+    let a = textureLoad(om0, c, 0);
+    let spot = textureLoad(om2, c, 0).x;
+    let off = spotOffset(spot);
+    let r = bitcast<f32>(a.x);
+    let b = textureLoad(om1, c, 0).xy;
+    M.wide = (b.x >> 31u) != 0u;
+    if (r > 0.0 && r <= reach1() && (spot & 1u) == 0u && all(abs(off) < vec2f(0.5))) {
+      mA = a; mB = b; mO = off; M.r = r; identical_ = true;
+      return 1u;
+    }
+  }
   let me = vec2f(c) + 0.5; let q0 = me * vw.px.xy * 2.0 - 1.0; let d = normalize(vw.f0.xyz + vw.right.xyz * q0.x * vw.right.w - vw.up.xyz * q0.y * vw.up.w); let sz = vec2f(textureDimensions(om0)); var r = s.r; var o = vec2f(0.0); var best = 1.6; var at = vec2i(-1); var was = vec2i(-1); var R = 0.0; var W = vec3f(0.0);
-  for (var i = 0; i < 4; i++) { let q = floor(lastPx(vw.eye.xyz + d * r, sz) - o); if (any(q < vec2f(0.0)) || any(q >= sz)) { break; } let k = vec2i(q); if (all(k == was)) { break; } was = k; let z = bitcast<f32>(textureLoad(om0, k, 0).x); if (z <= 0.0) { break; } o = unpack2x16snorm(textureLoad(om2, k, 0).x) * 2.0;
+  for (var i = 0; i < 4; i++) { let q = floor(lastPx(vw.eye.xyz + d * r, sz) - o); if (any(q < vec2f(0.0)) || any(q >= sz)) { break; } let k = vec2i(q); if (all(k == was)) { break; } was = k; let z = bitcast<f32>(textureLoad(om0, k, 0).x); if (z <= 0.0) { break; } o = spotOffset(textureLoad(om2, k, 0).x);
     let u = (q + 0.5 + o) / sz * 2.0 - 1.0; let w = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; let e = nowPx(w) - me; let m = max(abs(e.x), abs(e.y)); r = distance(w, vw.eye.xyz); if (m < best) { best = m; at = k; mO = e; W = w; R = r; } if (m < 0.5) { break; } }
   // nothing just there: while there is no time to look for all surfaces only some pixels know theirs, and if each asked for its very own place alone, moving would lose them all again. What a neighbour saw will do until this one is looked at
-  var lent = false; if (at.x < 0 && was.x >= 0 && textureLoad(om0, was, 0).y == 0u) { lent = true; let k0 = was; for (var i = 0; i < 8; i++) { let j = select(i, 8, i == 4); let k = k0 + vec2i(j % 3 - 1, j / 3 - 1); if (any(k < vec2i(0)) || any(k >= vec2i(sz))) { continue; } let z = bitcast<f32>(textureLoad(om0, k, 0).x); if (z <= 0.0 || /* only borrowed itself */ (textureLoad(om2, k, 0).x & 1u) == 1u) { continue; } let q = vec2f(k); let o1 = unpack2x16snorm(textureLoad(om2, k, 0).x) * 2.0; let u = (q + 0.5 + o1) / sz * 2.0 - 1.0; let w = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; let e = nowPx(w) - me; let m = max(abs(e.x), abs(e.y)); let far = distance(w, vw.eye.xyz); /* of the same surface only, or everything thin gets a hem of itself */ if (m < best && abs(far - s.r) < 0.05 + 0.02 * s.r) { best = m; at = k; mO = e; W = w; R = far; } } }
+  var lent = false; if (at.x < 0 && was.x >= 0 && textureLoad(om0, was, 0).y == 0u) { lent = true; let k0 = was; for (var i = 0; i < 8; i++) { let j = select(i, 8, i == 4); let k = k0 + vec2i(j % 3 - 1, j / 3 - 1); if (any(k < vec2i(0)) || any(k >= vec2i(sz))) { continue; } let z = bitcast<f32>(textureLoad(om0, k, 0).x); if (z <= 0.0 || /* only borrowed itself */ (textureLoad(om2, k, 0).x & 1u) == 1u) { continue; } let q = vec2f(k); let o1 = spotOffset(textureLoad(om2, k, 0).x); let u = (q + 0.5 + o1) / sz * 2.0 - 1.0; let w = vw.le.xyz + normalize(vw.lf.xyz + vw.lr.xyz * u.x * vw.lr.w - vw.lu.xyz * u.y * vw.lu.w) * z; let e = nowPx(w) - me; let m = max(abs(e.x), abs(e.y)); let far = distance(w, vw.eye.xyz); /* of the same surface only, or everything thin gets a hem of itself */ if (m < best && abs(far - s.r) < 0.05 + 0.02 * s.r) { best = m; at = k; mO = e; W = w; R = far; } } }
   if (at.x < 0) { return 0u; } lent = lent || (textureLoad(om2, at, 0).x & 1u) == 1u;
   // something nearer may have moved before it since: how far (in pixels) things at two distances have shifted against each other
   let lat = length(cross(d, vw.eye.xyz - vw.le.xyz)) / vw.px.z; mA = textureLoad(om0, at, 0); mB = textureLoad(om1, at, 0).xy; let g = tco(mA.w); var doubt = (R - s.r) * abs(dot(g, d)) > 0.04 && lat * (1.0 / s.r - 1.0 / R) > 0.5;
@@ -188,7 +224,7 @@ fn missed(c: vec2i, s: Px, deep: bool) -> u32 { mT = 0.0; mS = 0u; let sz = vec2
   let on = dot(d, vw.eye.xyz - vw.le.xyz);
   // That one saw by the splat holds for this splat only. Rock that has just come out from behind an edge took it over from the edge, and low ceilings were full of black specks for seconds: the dark hall behind showed through them
   var same = true; if (s.ok) { let r1 = bitcast<f32>(textureLoad(om1, k, 0).y); same = r1 <= 0.0 || abs(r1 - s.r - on) < 0.04 + 0.02 * s.r + 2.0 * s.r * vw.px.z / max(abs(dot(s.g, d)), 0.05); if (!same && (a.y == 1u || a.y >= 0x80000000u)) { return 0u; } }
-  if ((a.y & 0x8000000fu) == 2u) { /* after a leap, however short, the way already gone is another one */ if (distance(vw.eye.xyz, vw.le.xyz) > 0.4) { return 0u; } mT = -max(bitcast<f32>(a.z) - on - 0.5 * length(vw.eye.xyz - vw.le.xyz), 0.03); mS = (a.y >> 4u) & 255u; mG = select(0u, a.y & 0x1000u, same); mQ = 0u; if (a.w > 0u && same && /* in a picture of another size the neighbour lies elsewhere */ all(textureDimensions(om0) == textureDimensions(ga))) { let p = vec2i(vec2u(a.w & 0x7fffu, (a.w >> 16u) & 0x7fffu)) + c - k; if (all(p >= vec2i(0)) && all(p < vec2i(textureDimensions(ga)))) { mQ = 0x80000000u | u32(p.x) | (u32(p.y) << 16u); } } mO = unpack2x16snorm(textureLoad(om2, k, 0).x) * 2.0; return 0u; }
+  if ((a.y & 0x8000000fu) == 2u) { /* after a leap, however short, the way already gone is another one */ if (distance(vw.eye.xyz, vw.le.xyz) > 0.4) { return 0u; } mT = -max(bitcast<f32>(a.z) - on - 0.5 * length(vw.eye.xyz - vw.le.xyz), 0.03); mS = (a.y >> 4u) & 255u; mG = select(0u, a.y & 0x1000u, same); mQ = 0u; if (a.w > 0u && same && /* in a picture of another size the neighbour lies elsewhere */ all(textureDimensions(om0) == textureDimensions(ga))) { let p = vec2i(vec2u(a.w & 0x7fffu, (a.w >> 16u) & 0x7fffu)) + c - k; if (all(p >= vec2i(0)) && all(p < vec2i(textureDimensions(ga)))) { mQ = 0x80000000u | u32(p.x) | (u32(p.y) << 16u); } } mO = spotOffset(textureLoad(om2, k, 0).x); return 0u; }
   // One saw by the splat here, on to other splats behind it or to nothing: that goes along while one moves, or the bare disc is back with every step
   /* its own splat was right (closerB) */ if (s.ok && !deep && a.y >= 0x80000000u && fld.dim.w != 0u && (a.y & 0x7fffffffu) == ((u32(k.x) << 1u) | (u32(k.y) << 16u))) { mA = vec4u(0u, 4u, 0u, 0u); mB = vec2u(0u); mO = vec2f(0.0); return 4u; }
   if (s.ok && !deep && (a.y == 1u || a.y >= 0x80000000u)) { /* what stands behind moves less than the splat in front: it is looked up anew */ mB = vec2u(0u); mO = vec2f(0.0); var z = offRock(c, d, s.r, select(bitcast<f32>(a.z) - on - 0.15, /* nothing was met at all: then only what lies beyond the search can be there */ max(vw.px.w, vw.fwd.w), a.y == 1u)); /* what stood behind has gone out of sight: then whatever else is behind. The disc itself has been passed, it never comes back */ if (!z.ok && a.y != 1u) { z = offRock(c, d, s.r, s.r + 0.3); } if (z.ok) { mA = vec4u(0u, 0x80000000u | (u32(Q_.x) << 1u) | (u32(Q_.y) << 16u), bitcast<u32>(z.r), oct(z.g)); } else { /* z: it was free air */ let f = select(bitcast<f32>(a.z) - on > s.r + 1.0, a.z == 1u, a.y == 1u); mA = vec4u(0u, select(4u, 1u, open_ || f || fld.dim.w == 0u), select(0u, 1u, f), 0u); } return 4u; }
@@ -205,7 +241,20 @@ fn grownNear(c: vec2i) -> bool { let sz = vec2i(textureDimensions(ga)); let nx =
 @compute @workgroup_size(8, 8) fn known(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) li: u32) {
   EYE = vw.eye.xyz; let c = vec2i(g.xy); var k = 0xffffffffu; var wait_ = false; var part5 = 5u; var had = 0.0; var how = 0u;
   if (all(g.xy < textureDimensions(ga))) { let s = fetch(c, ray(vec2f(c) + 0.5)); var A = vec4u(0u); var B = vec2u(0u); var o = vw.turn.yz;
-    let deep = s.ok && s.metal > -0.2 && s.r > max(vw.px.w, vw.fwd.w); if (s.ok && !deep && s.metal > -0.2 && s.r > vw.px.w && !grownNear(c)) { A = vec4u(0u, 4u, 0u, 0u); } else if (!(s.ok && (s.metal < -0.2 || deep)) || (deep && fld.dim.w == 1u && holed(c, s.r))) { var w = 0u; let again = afresh(c, select(1.0, s.r, s.ok)); if (vw.le.w > 0.5 && vw.turn.x >= 0.0) { if (s.ok && !deep) { w = recall(c, s); } if (w == 0u && (!again || (s.ok && !deep))) { w = missed(c, s, deep); /* a walk that is under way is not begun anew, or the long ones never came to their end */ if (again && w != 4u) { w = 0u; } had = mT; how = mS; if (how > 0u) { /* along the same line as before: how far (the root of it), and where in the pixel */ o = mO; let e = vec2u(clamp(mO + 0.5, vec2f(0.0), vec2f(1.0)) * 255.0 + 0.5); had = bitcast<f32>(u32(sqrt(sat(-mT / FARWALK)) * 65535.0) | (e.x << 16u) | (e.y << 24u)); } } } if (w > 0u) { A = mA; B = mB; o = mO; } if (w == 4u) { /* 61: carried along from the picture before, and looked at again. If that takes more steps than one picture has, it goes on in the next (sought) */ how = select(63u, 61u, mA.y == 1u || mA.y >= 0x80000000u); w = 0u; } else if (w == 3u) { how = 63u; w = 0u; part5 = 4u; wait_ = true; } if (w == 1u && (again || rim_)) { /* it is looked at once more; if that takes too long, what was known stands (63). Where no surface was met before, the walk goes on in the next picture (62), or a splat that lies off the rock would stand there for good */ how = select(63u, 62u, A.x == 0u); w = 0u; } if (w != 1u) { if (w == 2u) { had = M.r; } if (w == 2u) { part5 = 4u; } if (A.x == 0u && A.y == 0u) { wait_ = true; part5 = ((g.x & 1u) + 2u * (g.y & 1u) + u32(vw.misc.x) * 3u) & 3u; /* and if there is no time for it in this picture, how far it had come is kept. It was forgotten: beside a crest, where a line of sight has to go by a splat and on for seven pictures, the bare splats stood in the air for seconds */ /* (the count is in the lower six bits: with the flags above it a walk that had grazed something was taken for something else, and lost its way whenever a picture had no time for it) */ if (how > 0u && (how & 63u) < 62u) { A = vec4u(0u, 2u | (how << 4u) | mG, bitcast<u32>(-mT), mQ); } } k = atomicAdd(&w5[part5], 1u); } }
+    let deep = s.ok && s.metal > -0.2 && s.r > max(vw.px.w, vw.fwd.w); if (s.ok && !deep && s.metal > -0.2 && s.r > vw.px.w && !grownNear(c)) { A = vec4u(0u, 4u, 0u, 0u); } else if (!(s.ok && (s.metal < -0.2 || deep)) || (deep && fld.dim.w == 1u && holed(c, s.r))) { var w = 0u; let again = afresh(c, select(1.0, s.r, s.ok)); if (vw.le.w > 0.5 && vw.turn.x >= 0.0) { if (s.ok && !deep) { w = recall(c, s); } if (w == 0u && (!again || (s.ok && !deep))) { w = missed(c, s, deep); /* a walk that is under way is not begun anew, or the long ones never came to their end */ if (again && w != 4u) { w = 0u; } had = mT; how = mS; if (how > 0u) { /* along the same line as before: how far (the root of it), and where in the pixel */ o = mO; let e = vec2u(clamp(mO + 0.5, vec2f(0.0), vec2f(1.0)) * 255.0 + 0.5); had = bitcast<f32>(u32(sqrt(sat(-mT / FARWALK)) * 65535.0) | (e.x << 16u) | (e.y << 24u)); } } } if (w > 0u) { A = mA; B = mB; o = mO; } if (w == 4u) { /* 61: carried along from the picture before, and looked at again. If that takes more steps than one picture has, it goes on in the next (sought) */ how = select(63u, 61u, mA.y == 1u || mA.y >= 0x80000000u); w = 0u; } else if (w == 3u) { how = 63u; w = 0u; part5 = 4u; wait_ = true; }
+    // Once the camera has settled, stagger refreshes of exact,
+    // unreprojected hits over two turns. A changed field, light, view
+    // or pixel footprint immediately restores the usual schedule.
+    // Keep the tile together even if the splat depths disagree with
+    // the exact hits. A few scattered pixels made whole groups walk
+    // through unrelated cells. Open walks and borrowed hits stay urgent.
+    let tile = g.xy / 8u;
+    let phase = ((tile.x / 8u) ^ (tile.y / 4u) ^ (u32(vw.misc.x) / 32u)) & 1u;
+    let settled = identical_ && vw.haze.w > 1.5 && vw.turn.w == 32.0;
+    if (w == 1u && ((again && (!settled || phase == 0u)) || rim_)) { /* it is looked at once more; if that takes too long, what was known stands (63). Where no surface was met before, the walk goes on in the next picture (62), or a splat that lies off the rock would stand there for good */ how = select(63u, 62u, A.x == 0u); w = 0u; } if (w != 1u) { if (w == 2u) { had = M.r; } if (w == 2u) { part5 = 4u; } if (A.x == 0u && A.y == 0u) { wait_ = true; part5 = ((g.x & 1u) + 2u * (g.y & 1u) + u32(vw.misc.x) * 3u) & 3u; /* and if there is no time for it in this picture, how far it had come is kept. It was forgotten: beside a crest, where a line of sight has to go by a splat and on for seven pictures, the bare splats stood in the air for seconds */ /* (the count is in the lower six bits: with the flags above it a walk that had grazed something was taken for something else, and lost its way whenever a picture had no time for it) */ if (how > 0u && (how & 63u) < 62u) { A = vec4u(0u, 2u | (how << 4u) | mG, bitcast<u32>(-mT), mQ); } } k = atomicAdd(&w5[part5], 1u); } }
+    if (vw.haze.w > 0.0 && (vw.haze.w < 1.5 || !identical_ || k != 0xffffffffu)) {
+      todo[shadowMemoAt(c)] = 0u;
+    }
     if (A.x == 0u) { /* how far off the splat is that this is about */ B = vec2u(0u, select(0u, bitcast<u32>(s.r), s.ok)); } textureStore(nm0, c, A); textureStore(nm1, c, vec4u(B, 0u, 0u)); /* where there is no surface to be remembered the splats of this picture are shown, as they lie in it */ let bare = A.x == 0u && !wait_; if (bare) { o = vw.turn.yz; } textureStore(nm2, c, vec4u(spotOf(o, wait_, bare), 0u, 0u, 0u)); }
   workgroupBarrier(); if (li == 0u) { var n = 0u; for (var i = 0u; i < 6u; i++) { let m = atomicLoad(&w5[i]); n += m; if (m > 0u) { at5[i] = atomicAdd(&argsW[4u + i], m) + partAt(i); } } if (n > 0u) { let at = atomicAdd(&argsW[3], n); /* no more than the picture has time for (sought) */ atomicMax(&argsW[0], min((at + n + 63u) / 64u, u32(vw.tpos.w))); } } workgroupBarrier(); if (k != 0xffffffffu) { let to = at5[part5] + k; todo[to * 2u] = (g.x + g.y * textureDimensions(ga).x) | (how << 24u); /* which pixel, counted through the whole picture: engine.rs (`fits`) sees to it that it has no more than 24 bits can count */ todo[to * 2u + 1u] = bitcast<u32>(had); } }
 // what is not known is traced. x = 0: no surface was met; then y says what to show: 0 the splats of this pixel, 1 nothing, else those of another pixel (bits 1 to 15 and 16 to 30), z: how far off, w: which way it faces
@@ -231,9 +280,15 @@ fn farOf(s: Px, d: vec3f, c0: vec2i) -> f32 {
   if (a.y == 1u) { return 900.0; }
   return bitcast<f32>(a.z);
 }
-fn found(s0: Px, d: vec3f, c0: vec2i) -> Px {
+fn found(s0: Px, d: vec3f, c0: vec2i, shadowOnly: bool) -> Px {
   let m = memoAt(s0.ok, c0); let c = m.c; let a = m.a; var s = s0; if (a.x == 0u) { if (a.y == 0u || a.y == 4u) { return s; } if ((a.y & 0x8000000fu) == 2u) { /* not at its end yet: until then the nearest splats have the say */ let off_ = (a.y & 0x1000u) != 0u; if ((!s.ok || off_) && a.w > 0u) { s = fetch(vec2i(vec2u(a.w & 0x7fffu, (a.w >> 16u) & 0x7fffu)), d); } else if (off_) { s.ok = false; } return s; } if (a.y == 1u) { s.ok = false; return s; } s = fetch(vec2i(vec2u((a.y >> 1u) & 0x7fffu, (a.y >> 16u) & 0x7fffu)), d); s.r = bitcast<f32>(a.z); s.p = vw.eye.xyz + d * s.r; s.g = tco(a.w); return s; }
-  memOf(a, textureLoad(om1, c, 0).xy); M.r = bitcast<f32>(a.x); let q = (vec2f(c) + 0.5 + unpack2x16snorm(textureLoad(om2, c, 0).x) * 2.0) * vw.px.xy * 2.0 - 1.0; M.w = vw.eye.xyz + select(normalize(vw.f0.xyz + vw.right.xyz * q.x * vw.right.w - vw.up.xyz * q.y * vw.up.w), d, any(c != c0)) * M.r;
+  memOf(a, textureLoad(om1, c, 0).xy); M.r = bitcast<f32>(a.x); let q = (vec2f(c) + 0.5 + spotOffset(textureLoad(om2, c, 0).x)) * vw.px.xy * 2.0 - 1.0; M.w = vw.eye.xyz + select(normalize(vw.f0.xyz + vw.right.xyz * q.x * vw.right.w - vw.up.xyz * q.y * vw.up.w), d, any(c != c0)) * M.r;
+  // In the exact range the receiver position, slope and metal flag
+  // all come from the hit. Only lighting needs the neighbour's irradiance.
+  if (shadowOnly && M.r <= reach1() * 0.7) {
+    s.ok = true; s.r = M.r; s.p = M.w + M.g * M.h; s.g = M.g; s.metal = M.metal;
+    return s;
+  }
   if (!s.ok || abs(M.r - s.r) > 0.06) { let z = fetch(nearestPx(c, M.r), d); if (z.ok) { s = z; } } s.ok = true; mixI_ = M.ice;
   //CAST castD_ = 0.0; castR_ = M.lone * 0.005;
   return wear(s); }
@@ -241,17 +296,39 @@ fn found(s0: Px, d: vec3f, c0: vec2i) -> Px {
 fn shadeAt(c: vec2i) -> u32 { let z = textureDimensions(ga); return z.x * z.y + u32(c.y) * z.x + u32(c.x); }
 @compute @workgroup_size(8, 8) fn shades(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) li: u32) {
   EYE = vw.eye.xyz; let c = vec2i(g.xy); var k = 0xffffffffu;
-  if (all(g.xy < textureDimensions(ga))) { let d = ray(vec2f(c) + 0.5); var e = vec2f(1.0, 0.0); let s = found(fetch(c, d), d, c);
-    if (s.ok && vw.torch.w > 0.0 && torchAt(s.p).w > 1e-5) { let j = h33(vec3f(vec2f(c) + 0.5, vw.misc.x)); e.x = lit(s.p, s.g, 0.009 + s.r * 0.003, j.xy, 10); e.y = gap; /* what stands less than a hand's breadth before the surface is nothing but the surface itself: the rows in which its splats lie, one step of the net higher than the next. They drew dotted lines over whole floors, and the exact look (rims) leaves so near a thing alone */ if (fld.dim.w == 1u && !bladeShadow) { e.x = mix(1.0, e.x, smoothstep(0.02 + 0.006 * s.r, 0.045 + 0.013 * s.r, gap)); }
+  if (all(g.xy < textureDimensions(ga))) { let d = ray(vec2f(c) + 0.5); var e = vec2f(1.0, 0.0); let s = found(fetch(c, d), d, c, true);
+    if (s.ok && vw.torch.w > 0.0 && torchAt(s.p).w > 1e-5) { var j = h33(vec3f(vec2f(c) + 0.5, vw.misc.x));
+      // Fix the blocker search to the subpixel sample. Refreshing the
+      // sample also changes the six blocker taps. The filter keeps turning.
+      if (vw.haze.w > 0.0 && textureLoad(om0, c, 0).x != 0u) {
+        let uv = spotOffset(textureLoad(om2, c, 0).x) * 0.5;
+        j.y = h33(vec3f(vec2f(c), dot(uv, vec2f(37.0, 101.0)))).y;
+      }
+      e.x = lit(s.p, s.g, 0.009 + s.r * 0.003, j.xy, 10); e.y = gap; /* what stands less than a hand's breadth before the surface is nothing but the surface itself: the rows in which its splats lie, one step of the net higher than the next. They drew dotted lines over whole floors, and the exact look (rims) leaves so near a thing alone */ if (fld.dim.w == 1u && !bladeShadow) { e.x = mix(1.0, e.x, smoothstep(0.02 + 0.006 * s.r, 0.045 + 0.013 * s.r, gap)); }
       // Six blockers and no transmitted light: well inside the umbra.
       // A blocker close to the torch already covers a broad penumbra.
       let penumbra = gap / max(s.r, 0.05);
       let refine = fld.more.w == 0u || ((part < 1.0 || e.x > 0.05) && penumbra < 0.26);
-      if (refine && !bladeShadow && part > 0.01 && e.x < 0.98 && gap > 0.05 && s.r < vw.px.w * 1.75 && s.metal > -0.2 && (fld.dim.w == 1u || fld.more.y == 0u)) { k = atomicAdd(&wn, 1u); } }
+      if (refine && !bladeShadow && part > 0.01 && e.x < 0.98 && gap > 0.05 && s.r < vw.px.w * 1.75 && s.metal > -0.2 && (fld.dim.w == 1u || fld.more.y == 0u)) {
+        var prior = 0u; if (vw.haze.w > 1.5) { prior = todo[shadowMemoAt(c)]; }
+        let key = pack2x16unorm(vec2f(0.0, gap / FARGAP)) >> 16u;
+        if (prior != 0u && key == ((prior >> 16u) & 32767u)) {
+          let solved = unpack2x16unorm(prior).x;
+          e.x = select(solved, min(solved, e.x), (prior & 0x80000000u) != 0u);
+        } else { k = atomicAdd(&wn, 1u); }
+      }
+    }
     todo[shadeAt(c)] = pack2x16unorm(vec2f(e.x, e.y / FARGAP)); }
   workgroupBarrier(); if (li == 0u) { let n = atomicLoad(&wn); if (n > 0u) { let at = atomicAdd(&argsW[3], n); wat = at; atomicMax(&argsW[0], (at + n + 63u) / 64u); } } workgroupBarrier(); if (k != 0xffffffffu) { todo[wat + k] = g.x | (g.y << 16u); } }
 @compute @workgroup_size(64) fn rims(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= argsR[3]) { return; } EYE = vw.eye.xyz; let u = todo[g.x]; let c = vec2i(vec2u(u & 0xffffu, u >> 16u)); let d = ray(vec2f(c) + 0.5); let s = found(fetch(c, d), d, c); let at = shadeAt(c); let e = unpack2x16unorm(todo[at]); shE = e.x; gap = e.y * FARGAP; todo[at] = pack2x16unorm(vec2f(edge(s.p, s.g), e.y)); }
+  if (g.x >= argsR[3]) { return; } EYE = vw.eye.xyz; let u = todo[g.x]; let c = vec2i(vec2u(u & 0xffffu, u >> 16u)); let d = ray(vec2f(c) + 0.5); let s = found(fetch(c, d), d, c, true); let at = shadeAt(c); let e = unpack2x16unorm(todo[at]); shE = e.x; gap = e.y * FARGAP; let shadow = edge(s.p, s.g);
+  // The top gap bit is reserved for the map clamp. Longer rays
+  // simply take the uncached path.
+  if (vw.haze.w > 0.0 && e.y < 0.5) {
+    todo[shadowMemoAt(c)] = pack2x16unorm(vec2f(shadow, e.y)) | select(0u, 0x80000000u, clipped_);
+  }
+  todo[at] = pack2x16unorm(vec2f(select(shadow, min(shadow, shE), clipped_), e.y));
+}
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; let leaf = s.metal < -0.2; let thru = select(0.0, sat(s.bend * 0.5 + 0.5), leaf); let metal = max(s.metal, 0.0); if (leaf && dot(n, v) < 0.0) { n = -n; } if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI; let h0 = 0.009 + s.r * 0.003;
   if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { var sh = shE; if (!full && !shK_) { sh = lit(s.p, s.g, h0, j.xy, 5); } let near = (1.0 - sh) * exp(-gap * 2.6) * 0.48 * mix(s.ao, 1.0, 0.35); // a nook in a lit wall gets light from the wall round it
@@ -269,9 +346,29 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
     s.alb *= 1.0 - 0.64 * spray;
     s.rough = mix(s.rough, 0.17, spray);
   }
+  // A rivulet wets the rock on its own storey. Its moving head and
+  // volume live in the flight ring, the dark trail slowly dries.
+  if (wu.eye.w>0.5 && s.r<14.0) {
+    let site = (s.p.xz+0.034*s.g.xz)/WD-0.5;
+    let centre = vec2i(floor(site));
+    var filmDepth = 0.0;
+    for (var j=0; j<4; j++) {
+      let cell = centre+vec2i(j&1,j>>1);
+      let m = wsa[SKIN_AT+wvAt(cell)];
+      if (m.w!=wvKey(cell) || !wvIn(cell)) {continue;}
+      let f = abs(site-vec2f(cell));
+      let fade = exp(-0.13*max(wu.at.z-m.y,0.0));
+      let weight = (1.0-f.x)*(1.0-f.y)*smoothstep(0.36,0.04,abs(m.x-s.p.y));
+      filmDepth += weight*fade*m.z;
+    }
+    let wetRock = 1.0-exp(-filmDepth*275.0);
+    s.alb *= 1.0-0.50*wetRock;
+    s.rough = mix(s.rough,0.115,wetRock);
+  }
   // Integrate contact with the four physical columns. Adjacent sheets
   // contribute together, including where the pool runs out over its lip.
   var wet = 0.0;
+  var current = vec2f(0);
   var air = vec2f(0.0);
   var depth = 0.0;
   let bank = s.p.xz + 0.045 * s.g.xz;
@@ -289,13 +386,25 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
       if (any(at < vec2i(0)) || any(at >= vec2i(w.mask.yz))) { continue; }
       let k = w.mask.x - 1u + u32(at.x) + w.mask.y * u32(at.y);
       let cell = idx[k];
-      if (!wetFilm(w, cell)) { continue; }
+      let filmCell = wetFilm(w,cell);
+      if (!filmCell && !(wetTop(cell) && wetIn(cell))) { continue; }
       // The index and cell are already in hand. Apply the same
       // flood gate as wetLoad before fetching the back of this column.
       if (waitingForFlood(w, cell)) { continue; }
       let bits = idx[k + 2u * w.mask.y * w.mask.z];
-      if (((bits >> 18u) & 127u) == 0u) { continue; }
-      let col = filmColumn(w, cell, bits);
+      let go = idx[k+w.mask.y*w.mask.z];
+      let drift = 0.004*vec2f(f32(bitcast<i32>(go<<20u)>>20u),f32(bitcast<i32>(go<<8u)>>20u));
+      var col = filmColumn(w,cell,bits);
+      if (!filmCell) {
+        // The clear crossing over a step can be a single open cell
+        // wide. Continue the moving film on the bed under that water.
+        if (dot(drift,drift)<0.0625) {continue;}
+        let top = w.level+wetRaw(w,at);
+        let high = (w.mask.w>>31u)!=0u;
+        let deep = select(f32((cell>>16u)&255u)*0.10,f32((cell>>16u)&15u)*0.5,high);
+        col = vec2f(top-min(0.14,deep),top);
+        if (abs(s.p.y-top)>0.21) {continue;}
+      } else if (((bits>>18u)&127u)==0u) {continue;}
       let h = col.y - col.x;
       if (h <= 0.0) { continue; }
       let extent = 0.16 + 0.39 * (1.0 - sat(s.g.y));
@@ -305,42 +414,53 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
       wet += weight;
       depth += weight * h;
       air += weight * gasDepth(bits);
+      current += weight*drift;
     }
   }
   if (wet < 0.001) { return s; }
   let time = vw.misc.w;
-  let down = normalize(vec3f(0.0, -1.0, 0.0) + s.g * s.g.y + vec3f(1e-4, 0.0, 0.0));
-  let side = cross(s.g, down);
-  let slope = 1.0 - sat(s.g.y);
-  let fine = keepw(s.r, 0.025);
-  let wide = keepw(s.r, 0.12);
-  let k = smoothstep(0.0, 0.68, wet);
-  let go = 1.65;
-  // Long folds run downhill. Faster cross ripples catch the lamp.
-  let a = gn(vec3f(s.p.xz * 16.0, s.p.y * 2.5 + time * 1.8));
-  let b = gn(vec3f(s.p.xz * 51.0 + a, s.p.y * 8.0 + time * go * 4.0));
-  let fold = a * wide + 0.48 * b * fine;
-  // A sheet narrows around folds on a steep wall. The water in the
-  // troughs still wets it but carries less air per unit area.
-  let rope = mix(1.0, exp2(clamp(5.7 * fold - 1.25, -5.0, 2.0)), slope * wide);
-  let roll = sin(91.0 * (s.p.y + time * go) + 7.5 * fold) * fine;
   let film = waveAt(bank);
-  let local = select(0.0, waveWeight(bank) * (1.0 - smoothstep(0.08, 0.26, abs(film.rest - s.p.y))), film.ok);
-  let normalDepth = max(0.035, sat(s.g.y));
-  let thick = min(0.12, normalDepth * mix(depth / wet, max(film.deep, 0.0), local));
-  let gas = normalDepth * rope * mix(air / wet, film.gas, local) * 0.52;
-  s.alb *= 1.0 - k * (0.41 + 0.47 * slope);
-  s.rough = mix(s.rough, 0.063 + 0.05 * (1.0 - fine), k);
-  s.n = normalize(mix(s.n, s.g, 0.39 * k) + k * (side * fold * 0.47 + down * (0.12 * b * fine + 0.095 * roll)));
+  let local = select(0.0,waveWeight(bank)*(1.0-smoothstep(0.08,0.26,abs(film.rest-s.p.y))),film.ok);
+  let flow = mix(current/wet,film.v,0.40*local);
+  let slope = sqrt(max(0.0,1.0-sat(s.g.y)*sat(s.g.y)));
+  let stream = vec3f(flow.x,-slope*length(flow),flow.y);
+  let gravity = vec3f(0,-1,0)+s.g*s.g.y;
+  let tangent = stream-s.g*dot(stream,s.g);
+  let down = normalize(tangent+gravity*0.7+vec3f(0.0001,0,0));
+  let side = cross(s.g,down);
+  let speed = max(length(flow),length(tangent));
+  let fine = keepw(s.r,0.021);
+  let k = smoothstep(0.01,0.62,wet);
+  let go = max(speed,0.32);
+  let normalDepth = max(0.22,sat(s.g.y));
+  let thick = min(0.14,normalDepth*mix(depth/wet,max(film.deep,0.0),local));
+  // Advect the depth creases over the stone. Restart each sample
+  // while its weight is zero, before shear can stretch it too far.
+  var fold = vec3f(0);
+  for (var j=0; j<2; j++) {
+    let u = fract(time*2.6+0.5*f32(j));
+    let w = 1.0-abs(2.0*u-1.0);
+    let q = s.p-down*((u-0.5)*go/2.6)+f32(j)*3.7;
+    let wide = gn(q*vec3f(10,4,10));
+    let mid = gn(q*vec3f(39,15,39)+wide);
+    let small = gn(q*vec3f(87,32,87)+1.5*mid)*fine;
+    fold += w*vec3f(wide+0.53*mid+0.32*small,mid+0.73*small,small);
+  }
+  let rope = exp2(clamp(4.2*fold.x+2.6*fold.y-0.69,-3.0,2.0));
+  let gas = max(air/wet*0.25,mix(air/wet,film.gas,local))*rope;
+  let full = k*smoothstep(0.001,0.032,thick);
+  s.alb *= 1.0-full*(0.43+0.23*slope);
+  s.rough = mix(s.rough,0.11+0.065*(1.0-fine),full);
+  s.n = normalize(mix(s.n,s.g,0.67*full)+full*(side*(0.72*fold.x+0.25*fold.z)+down*0.46*fold.y));
   if (gas.x + gas.y > 0.0) {
     // A fixed oblique plane keeps the pattern continuous across
     // changes of the rock normal, even far from the world origin.
     let planeUV = vec2f(dot(s.p.xz, vec2f(0.8, 0.6)),
                         dot(s.p.xz, vec2f(-0.48, 0.64)) + 0.72 * s.p.y);
-    let vel = vec2f(dot(film.v, vec2f(0.8, 0.6)) * local,
-                    dot(film.v, vec2f(-0.48, 0.64)) * local - 0.72 * go * slope);
+    let vel = vec2f(dot(flow,vec2f(0.8,0.6)),dot(flow,vec2f(-0.48,0.64))-0.72*go*slope);
     let layer = airLayer(vec3f(planeUV.x, s.p.y, planeUV.y), vel, gas, time, s.r, thick, 1.0);
-    s.alb = mix(s.alb, vec3f(0.81 * layer.w), k * layer.z);
+    let bubbles = 1.0-exp(-66.0*gas.x*min(thick/0.02,1.0));
+    s.alb = mix(s.alb,vec3f(0.64,0.74,0.77)*layer.w,k*max(layer.z,bubbles));
     s.n = normalize(s.n + k * (side * layer.x + down * layer.y));
   }
   return s;
@@ -448,7 +568,18 @@ fn seaMirror(p: vec3f, r: vec3f, wt: f32, sigma: f32, under: bool) -> vec4f {
   // A partial miss sees farther into the mist along the same ray.
   return vec4f(mean.rgb * coverage, mix(72.0, mean.w, sqrt(coverage)));
 }
-fn mirrored(q: vec3f) -> vec3f { let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) { return vec3f(-2.0, 0.0, 0.0); } let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { return vec3f(-2.0, 0.0, 0.0); } let zw = textureLoad(ga, vec2i(uv), 0).w; if (zw <= 0.004) { return vec3f(-1.0, uv); } return vec3f(distance(q, vw.eye.xyz) - textureLoad(gc, vec2i(uv), 0).w / zw, uv); }
+fn strandAt(c: vec2i) -> vec4f {
+  if (wu.eye.w < 0.5) { return vec4f(0); }
+  let raySum = textureLoad(strandNormal,c,0);
+  if (raySum.w<=0.0) {return vec4f(0);}
+  return raySum/max(textureLoad(strandLens,c,0).x,0.0001);
+}
+fn mirrored(q: vec3f) -> vec3f { let k = vw.vp * vec4f(q, 1.0); if (k.w < 0.05) { return vec3f(-2.0, 0.0, 0.0); } let uv = (k.xy / k.w * vec2f(0.5, -0.5) + 0.5) / vw.px.xy; if (any(uv < vec2f(0.0)) || any(uv >= 1.0 / vw.px.xy)) { return vec3f(-2.0, 0.0, 0.0); } let zw = textureLoad(ga, vec2i(uv), 0).w;
+  let sheet = strandAt(vec2i(uv));
+  if (sheet.w>0.0 && (zw<=0.004 || sheet.w*zw < textureLoad(gc,vec2i(uv),0).w)) {
+    return vec3f(distance(q,vw.eye.xyz)-sheet.w,uv);
+  }
+  if (zw <= 0.004) { return vec3f(-1.0, uv); } return vec3f(distance(q, vw.eye.xyz) - textureLoad(gc, vec2i(uv), 0).w / zw, uv); }
 // ---- mist (src/mist.rs says where, and why there)
 // one cell of its map, layer l
 fn mistCell(c: vec2i, l: i32) -> u32 { let n = vec2i(vw.mist.yz); if (any(c < vec2i(0)) || any(c >= n)) { return 0u; } return idx[u32(vw.mist.x) - 1u + u32(c.x + n.x * (c.y + n.y * l))]; }
@@ -511,26 +642,29 @@ fn mappedAir(w: Water, p: vec3f) -> vec2f {
 // The bubbles in a resolved patch have a bright meniscus, a clear
 // centre and a short reflection on the side towards the incident ray.
 // Integrate the rim across a pixel. At a distance only the mean remains.
-fn bubbleRim(q: vec2f, pixel: f32) -> vec2f {
-  // Look in the four cells that can contribute. Centres are free to
-  // move across the old stencil of rims, including at a cell boundary.
-  let grid = floor(q - 0.5);
-  let band = max(0.042, pixel);
-  var rims = vec2f(0.0);
-  for (var i = 0; i < 4; i++) {
-    let base = grid + vec2f(f32(i & 1), f32(i >> 1));
-    var h = fract(base.xyx * vec3f(0.1031, 0.11369, 0.13787));
-    h += dot(h, h.yzx + 19.19);
-    h = fract((h.xxy + h.yzz) * h.zyx);
-    let d = q - base - 0.5 - 0.88 * (h.xy - 0.5);
-    let l = length(d);
-    let radius = 0.055 + 0.30 * h.z * h.z;
-    let area = min(radius / band, 1.0);
-    let ring = max(1.0 - abs(l - radius) / band, 0.0) * (0.042 / band) * area;
-    let litSide = max(0.0, dot(d, vec2f(0.6, -0.8)) / max(l, 0.01));
-    rims += vec2f(ring, ring * litSide * litSide * litSide);
+fn bubbleRim(q: vec2f, pixel: f32, time: f32) -> vec2f {
+  // Each centre renews on its own clock. A rising bubble opens a
+  // meniscus, grows briefly and bursts, leaving a little slope.
+  let grid = floor(q-0.5);
+  let band = max(0.025,pixel);
+  var light = vec2f(0);
+  for (var i=0; i<4; i++) {
+    let base = grid+vec2f(f32(i&1),f32(i>>1));
+    let seed = h33(vec3f(base,71));
+    let clock = time*(1.45+3.5*seed.z)+seed.x*5.0;
+    let h = h33(vec3f(base,floor(clock)));
+    let u = fract(clock);
+    let age = u/(0.23+0.58*seed.y);
+    let centre = base+0.13+0.74*h.xy;
+    let x = q-centre;
+    let d = length(x);
+    let radius = (0.033+0.34*pow(h.z,3.2))*smoothstep(0.0,0.24,age);
+    let life = 1.0-smoothstep(0.82,1.0,age);
+    let line = max(0.0,1.0-abs(d-radius)/band)*min(1.0,radius/band);
+    let arc = sat(dot(x,vec2f(0.6,-0.8))/max(d,0.001));
+    light += line*life*(0.024/band)*vec2f(0.26+0.74*arc,arc*arc*arc);
   }
-  return rims;
+  return light;
 }
 fn airLayer(p: vec3f, v: vec2f, gas: vec2f, time: f32, r: f32, path: f32, vertical: f32) -> vec4f {
   let coarse = keepw(r, 0.085);
@@ -546,24 +680,22 @@ fn airLayer(p: vec3f, v: vec2f, gas: vec2f, time: f32, r: f32, path: f32, vertic
       let a = gn(vec3f(q * 9.0, time * 1.7));
       let b = gn(vec3f(q * 17.0, 7.0 + time * 2.3));
       let fold = vec2f(a,b);
-      let spread = exp2(clamp(7.2 * a + 4.8 * b - 2.24, -8.0, 3.0));
+      let spread = exp2(clamp(2.4*a+1.8*b-0.34,-3.0,1.8));
       density += w * (spread - 1.0);
       tilt += w * fold;
       if (fine > 0.0) {
-        let freq = 76.0 + 48.0 * f32(i);
+        let freq = 32.0 + 49.0 * f32(i);
         let cell = vec2f(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6);
-        rims += w * fine * bubbleRim(cell * freq + fold * 1.1, r * vw.px.z * freq);
+        rims += w * fine * bubbleRim(cell * freq + fold * 0.32, r * vw.px.z * freq,time);
       }
     }
   }
   let column = gas.x + gas.y;
   let through = min(path / max(0.008, column * 2.7), 1.0);
-  let scatter = gas.x * 31.0 + gas.y * 96.0;
-  let tau = through * scatter * (density * (1.0 - 0.78 * fine) +
-      10.0 * rims.x * density) / max(abs(vertical), 0.48);
-  let cover = 1.0 - exp(-tau);
-  return vec4f(tilt * (0.18 + 0.72 * cover) * min(column * 310.0, 1.0),
-      cover, 0.74 + 0.18 * min(density, 1.5) + 2.8 * rims.y);
+  let tau = through*gas.y*(16.0*density+112.0*rims.x)/max(abs(vertical),0.48);
+  let cover = 0.52*(1.0-exp(-tau))*smoothstep(0.0,0.075,path);
+  let churn = (1.0-exp(-column*105.0));
+  return vec4f(tilt*(0.59+0.47*cover)*churn,cover,0.56+0.19*min(density,1.4)+1.3*rims.y);
 }
 fn overSheet(w: Water, x: vec3f, waves: bool) -> f32 { var h = w.level; if ((w.mask.w & 0xffffu) > 0u) { h += wetUp(w, x.xz); } let r = x.y - h; /* no wave is asked for farther from its rest than waves go */ if (!waves || abs(r) > CREST || wu.org.w == 0) { return r; }
   // the one cell of the waves under it says enough where the surface is a hand away: which side it is, and how far about. Only close to it all nine are asked
@@ -673,6 +805,44 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
   else if ((w.mask.w & 0xffffu) > 0u && u.r < 12.0) { let q = vec3f(u.p.xz * 4.2, T0 * 0.8); let v = max(1.0 - abs(gn(q + 0.4 * gn(q * 1.8))), 0.0); let v2 = max(1.0 - abs(gn(q * 1.9 + 11.0)), 0.0); ca *= mix(1.0, 0.72 + 1.5 * pow(v, 9.0) + 0.7 * pow(v2, 11.0), smoothstep(0.02, 0.12, seg) * smoothstep(2.0, 0.6, seg) * smoothstep(12.0, 6.0, u.r)); }
   if (w.flow > 1.0 && u.r < 40.0) { let q = u.p * 2.2 + vec3f(0.0, 0.0, T0 * 0.35); let v = max(1.0 - abs(gn(q + 0.35 * gn(q * 1.9))), 0.0); let v2 = max(1.0 - abs(gn(q * 1.7 + 11.0 - T0 * 0.2)), 0.0); ca = mix(1.0, 0.55 + 1.5 * pow(v, 7.0) + 0.9 * pow(v2, 9.0), smoothstep(0.03, 0.4, seg) * smoothstep(6.0, 1.0, seg)); }
   return ca; }
+// The layer records optics and range, never a baked colour. The same
+// torch, Fresnel reflection and shadow apply through the pool and in it.
+fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
+  let p = vw.eye.xyz + sn.w*d;
+  let sum = textureLoad(strandLens,c,0);
+  let l = sum/max(sum.x,0.0001);
+  let n = normalize(sn.xyz+vec3f(1e-6));
+  let rim = 1.0-sat(-dot(d,n));
+  let f = 0.0204+0.9796*pow(rim,5.0);
+  let ld = normalize(vw.tpos.xyz-p);
+  let lamp = vw.torch.rgb*l.w;
+  // Backlighting and grazing incidence reveal the edge of a drop.
+  // Along the lamp axis most light goes straight through it.
+  let forward = pow(sat(0.5+0.5*dot(ld,d)),4.0);
+  let blur = sat(1.0-length(sn.xyz));
+  let rough = 0.17+0.27*blur;
+  let spec = ggx(n,-d,ld,vec3f(0),rough,0.0,0.003);
+  let edge = rim*rim;
+  var shine = lamp*(spec*0.23+vec3f(edge*(0.009+0.04*forward)));
+  var scatter = lamp*(0.046+0.22*forward+0.070*edge);
+  for (var i=0u;i<min(4u,u32(vw.misc.y));i++) {
+    let light = lights[i];
+    if (light.kind==3u) {
+      let back = pow(sat(0.5-0.5*dot(light.dir,d)),4.0);
+      scatter += light.color*(0.025+0.35*back);
+      shine += ggx(n,-d,-light.dir,vec3f(0),rough,0.0,light.radius)*light.color;
+    }
+  }
+  let bounce = scene_sky(reflect(d,n))+0.10*behind;
+  // A curved thread sends part of the torch cone past the eye. Where
+  // the slope turns away it catches the dim surroundings instead.
+  let focus = exp(-3.8*rim-0.65*blur);
+  let clear = mix(behind*select(0.23+0.71*focus,0.43,l.y<0.0),bounce,f);
+  let glint = shine+abs(l.y)*scatter;
+  let shoulder = 0.34+0.52*max(behind.x,max(behind.y,behind.z));
+  let litDrop = clear + glint/(1.0+max(glint.x,max(glint.y,glint.z))/shoulder);
+  return mix(behind,litDrop,1.0-exp(-sum.x));
+}
 @fragment fn fs(@builtin(position) fp: vec4f) -> @location(0) vec4f {
   EYE = vw.eye.xyz; let c = vec2i(fp.xy); let d = ray(fp.xy); let j = h33(vec3f(fp.xy, vw.misc.x)); var s = fetch(c, d); var L = vec3f(0.0); var far = 60.0; if (s.ok) { far = s.r; }
   var none = !s.ok; let T0 = vw.misc.w; 
@@ -699,6 +869,13 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
     if (t >= 0.03 && t < 900.0) { let q = vw.eye.xyz + d * t; let cell = wetCell(w, q.xz);
       // A zero-depth column extends the pool into its bank for
       // interpolation. The film above it already belongs to the rock.
+      // A bilinear ramp between the upper stream and the pool can cut
+      // straight through open air. Only the column at this crossing
+      // can support a surface. The flight across the gap has its own depth.
+      if (wetFall(w)>CREST && wetTop(cell)) {
+        let centre = vec2i(floor((q.xz-w.lo.xz)*4.0));
+        if (abs(q.y-w.level-wetRaw(w,centre))>CREST) { continue; }
+      }
       let own = wetTop(cell) && !wetFilm(w, cell); if ((own || (w.flow <= 1.0 && t < WAVES && !wetFilm(w, cell) && all(abs(q.xz - 0.5 * (w.lo.xz + w.hi.xz)) < 0.5 * (w.hi.xz - w.lo.xz) + 1.0) && ranUp(q))) && t <= wW + SAME) { wW = min(wW, t); let m = Meets(t, w.level + select(0.0, (f32(cell & 0xffffu) - 32768.0) * 0.001, (cell & 0xffffu) > 0u), own, i32(i)); /* it takes the place of one that is too far behind the nearest by now; if there is none and all are taken, that of the least */ var at = -1; for (var k = 0; k < nm; k++) { if (met[k].t > wW + SAME) { at = k; } } if (at < 0 && nm < 4) { at = nm; nm++; } if (at < 0) { at = 0; for (var k = 1; k < 4; k++) { if (above(met[at], met[k])) { at = k; } } if (above(met[at], m)) { at = -1; } } if (at >= 0) { met[at] = m; } } } }
     /* the nearest crossing says where the surface is, the rule (`above`) whose it is. Found one after the other, each compared with the last, it hung on the order of the plan */ var best = -1; for (var k = 0; k < nm; k++) { if (met[k].t <= wW + SAME && (best < 0 || above(met[k], met[max(best, 0)]))) { best = k; } } if (best >= 0) { iW = met[best].i; if (wW < wt) { wt = wW; wi = iW; } } }
   // What lies on the water, and from it where the bent sight line ends below. The fine detail is asked for once only (each call of closer() is a whole copy of the scene's surfaces to the driver).
@@ -756,7 +933,18 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
         let delta = optical.through - refract(d, vec3f(0.0, sign(n.y), 0.0), select(1.0 / 1.333, 1.333, sunk_));
         off = vec2i(round(vec2f(dot(delta, vw.right.xyz), -dot(delta, vw.up.xyz)) * min(far - wt, 1.5) / (vw.px.z * wt)));
       } let cu = clamp(c + off, vec2i(0), vec2i(textureDimensions(ga)) - 1); if (s.ok && s.r > wt + select(0.2, 0.02, wv.ok)) { let ru = ray(vec2f(cu) + 0.5); let u = fetch(cu, ru); if (u.ok && u.r > wt) { s = u; c1 = cu; d1 = ru; } } }
-  s = found(s, d1, c1); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (none) { L = scene_sky(d); }
+  let strand = strandAt(c);
+  let inFront = strand.w>0.0 && strand.w<wt && (!s.ok || strand.w<s.r);
+  if (inFront && wi<0) {
+    let lens = textureLoad(strandLens,c,0);
+    let bend = lens.z/max(1.0,lens.x);
+    let shift = vec2f(dot(strand.xyz,vw.right.xyz),-dot(strand.xyz,vw.up.xyz));
+    let cu = clamp(c+vec2i(shift*min(42.0,bend/(vw.px.z*strand.w))),vec2i(0),vec2i(textureDimensions(ga))-1);
+    let ru = ray(vec2f(cu)+0.5);
+    let back = fetch(cu,ru);
+    if (back.ok && back.r>strand.w) { s=back; c1=cu; d1=ru; }
+  }
+  s = found(s, d1, c1, false); footL = 1.0; if (s.ok && feet[1].x > 0.5 && s.metal > -0.2 && s.r < 18.0) { let w = s.p - feet[0].xyz; if (dot(w, w) < feet[0].w * feet[0].w) { s = trod(s); } } none = !s.ok; far = 60.0; if (s.ok) { far = s.r; if (wi < 0 || s.r < wt - 0.02) { wt = s.r; wi = -1; } if (wi >= 0) { s.rough = 1.0; } } else if (wi < 0) { wt = 900.0; } if (none) { L = scene_sky(d); }
   for (var i = 0u; i < fld.more.z; i++) { let g = panes[i]; let n = cross(g.x.xyz, g.y.xyz); let k = dot(d, n); if (abs(k) < 1e-6) { continue; } let t = dot(g.c.xyz - vw.eye.xyz, n) / k; if (t > 0.03 && t < wt) { let q = vw.eye.xyz + d * t - g.c.xyz; if (abs(dot(q, g.x.xyz)) < dot(g.x.xyz, g.x.xyz) && abs(dot(q, g.y.xyz)) < dot(g.y.xyz, g.y.xyz)) { wt = t; wi = -1; pi = i32(i); } } }
   // Each sight line has a part in the air and a part in water, in the one order or the other: the surface parts them. The light of both is gathered here, by the same two ways for an eye over and under water
   let end = select(60.0, s.r, s.ok); var sky_ = scene_sky(vec3f(0.0, 1.0, 0.0));
@@ -779,6 +967,10 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
   var intoIce = false;
   var iceHistory = 0.0;
   //GLACIER intoIce = s.ok && wi < 0 && pi < 0 && fld.cnt.w != 0u && s.r < 6.0 && M.r > 0.0 && M.ice > 0.5 && M.clear > 0.03;
+  if (s.ok && !sunk_ && !intoIce && (wi<0 || (end-wt<0.24 && wu.eye.w>0.5))) {
+    if (wi<0) {s=moist(s);}
+    s=filmed(s,c);
+  }
   if (s.ok && wi < 0) {
     shE = 1.0;
     if (vw.torch.w > 0.0 && torchAt(s.p).w > 1e-5) {
@@ -790,7 +982,6 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
     // A wet window already has its own specular, transmission and
     // scattered light. Only shade the opaque share where it contributes.
     if (!intoIce || M.clear < 0.96 || s.r > 5.0 || sunk_) {
-      if (!sunk_ && !intoIce) { s = filmed(moist(s), c); }
       L = radiance(s, d, j, true);
       if (s.r < 16.0) { L += thrown(s, -d, j); }
     }
@@ -802,7 +993,24 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
   if (wi >= 0 || pi >= 0) { let p = vw.eye.xyz + d * wt;
     if (wi >= 0) { let w = waters[wi];
       // below: bent a little, dimmed by the depth it was seen through. From under water: what stands over it, through the air there
-      if (s.ok) { /* the bed is a surface like any other: its shadows were worked out exactly, at the pixel it is seen through. Asked of the shadow map alone, every pebble had a ragged dark rim */ shE = 1.0; if (vw.torch.w > 0.0) { let e = unpack2x16unorm(todo[shadeAt(c1)]); shE = e.x; gap = e.y * FARGAP; } shK_ = true; L = radiance(s, d, j, false); shK_ = false; if (!sunk_) { L *= onBed(s, wi, max(s.r - wt, 0.0), p.y, wv.ok); } } if (sunk_) { L = L * air.w + air.rgb; } else { L = L * left + glow; }
+      if (s.ok) { /* the bed is a surface like any other: its shadows were worked out exactly, at the pixel it is seen through. Asked of the shadow map alone, every pebble had a ragged dark rim */ shE = 1.0; if (vw.torch.w > 0.0) { let e = unpack2x16unorm(todo[shadeAt(c1)]); shE = e.x; gap = e.y * FARGAP; } shK_ = true; L = radiance(s, d, j, false); shK_ = false; if (!sunk_) { L *= onBed(s, wi, max(s.r - wt, 0.0), p.y, wv.ok); } }
+      let through = strandAt(c1);
+      if (through.w>wt && through.w<end) { L = strandLight(c1,through,d1,L); }
+      if (sunk_) { L = L * air.w + air.rgb; } else { L = L * left + glow; }
+      // Suspended air lies below the mirror. Sample down the refracted
+      // ray as well as at entry so the plume has depth when seen obliquely.
+      if (!sunk_ && wv.ok && gas.x>0.00008) {
+        let depth = min(max(0.0,end-wt),min(0.48,wv.deep/max(0.35,-d1.y)));
+        let below = waveAt(p.xz+0.55*depth*d1.xz);
+        let deeper = select(gas.x,below.gas.x,below.ok && abs(below.rest-wv.rest)<0.28);
+        let airDepth = 0.48*gas.x+0.52*deeper;
+        let path = smoothstep(0.025,0.27,depth);
+        let plume = 1.0-exp(-32.0*path*airDepth);
+        let waterLight = torchAt(p+d1*depth*0.36);
+        let beam = vw.torch.rgb*waterLight.w*0.025;
+        let milky = vec3f(0.67,0.82,0.85)*(sky_*0.52+beam/(1.0+beam.g*2.7));
+        L = mix(L,milky,0.67*plume);
+      }
       /* and over the sea the day comes in from above */
       //CAST if (sunk_ && seaHere()) { let a = seaAir(p, d, select(max(s.r - wt, 0.0), 110.0, !s.ok)); L = L * a.w + a.rgb; }
       for (var k = 0u; k < min(u32(vw.misc.y), 2u); k++) { if (lights[k].kind == 3u && w.flow > 1.0) { L += w.tint * lights[k].color * (0.012 + 0.05 * pow(max(dot(d, -lights[k].dir), 0.0), 3.0)) * crest * crest * (1.0 - abs(d.y)); } }
@@ -827,7 +1035,12 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
       let e = screenAlong(p, R, t, 1.17, 40, 6);
       if (e.z > 0.0) {
         let o = fetch(vec2i(e.xy), ray(e.xy));
-        if (wi < 0 || (o.p.y > p.y - 0.005) != sunk_) {
+        let spray = strandAt(vec2i(e.xy));
+        if (spray.w>0.0 && (!o.ok || spray.w<o.r)) {
+          hit = strandLight(vec2i(e.xy),spray,ray(e.xy),select(hit,radiance(o,ray(e.xy),j,false),o.ok));
+          mt = e.z;
+          seen = true;
+        } else if (wi < 0 || (o.p.y > p.y - 0.005) != sunk_) {
           hit = radiance(o, ray(e.xy), j, false); mt = e.z;
           if (sunk_) { hit *= transmission(broth.dim, e.z); }
           seen = true;
@@ -846,8 +1059,14 @@ fn onBed(u: Px, i: i32, seg: f32, y: f32, waves: bool) -> f32 { var ca = scene_c
     for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q = lights[i]; if (q.kind == 3u) { L += ggx(n, -d, -q.dir, vec3f(0.0), rough, 0.0, q.radius) * q.color; wash += q.color * max(-q.dir.y, 0.0); } }
     if (cover > 0.0) {
       let diffuse = scum * wash / PI * (0.7 + 0.3 * abs(n.y)) * froth;
-      L = mix(L, diffuse, cover * select(1.0, 0.94, wi >= 0));
+      let soft = select(diffuse,diffuse/(1.0+1.5*diffuse.g),wi>=0 && gas.x>0.0 && wu.eye.w>0.5);
+      L = mix(L, soft, cover * select(1.0, 0.94, wi >= 0));
     } far = min(wt, 60.0);
+  }
+  if (inFront && strand.w<far) {
+    L = strandLight(c,strand,d,L);
+    far = strand.w;
+    iceHistory = -far;
   }
   if (!sunk_ && (!none || wi >= 0) && max(vw.haze.x, max(vw.haze.y, vw.haze.z)) > 0.0) { let k = exp(-vw.fog.w * select(wt, far, wi < 0)); L = L * k + scene_haze(d) * (1.0 - k); }
   // what lies between the eye and all that: for the eye under water the water up to the surface or to the rock, else the air
