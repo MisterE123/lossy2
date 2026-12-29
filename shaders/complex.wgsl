@@ -617,7 +617,7 @@ fn floorMark(h: Hit) -> Fallout {
   if (h.mat == 36u) {
     let wet = smoothstep(-0.034,-0.049,h.lp.y + 0.011 * bN_[77]);
     b = mix(vec3f(0.284,0.247,0.203),vec3f(0.152,0.142,0.107),wet) * (0.94 + 0.41 * grain);
-    rough -= 0.72 * wet;
+    rough -= 0.21 * wet;
     height = 0.003 * grain + 0.005 * bN_[77];
   } else if (h.mat == 37u) {
     coverage = max(field,rim);
@@ -744,6 +744,13 @@ fn dusty(a: vec3f, n: vec3f, k: f32) -> vec3f { return wash(a, vec3f(0.44, 0.40,
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
   let h = substrate(hit);
   setup(p, h); let m = h.mat; let cav = 1.0 - 0.42 * c.cav;
+  if (m == 46u) {
+    fill(49u,53u);
+    let fines = sat(0.49+0.32*bN_[51]+0.18*bN_[49]+0.13*bN_[52]);
+    return mat0(mix(vec3f(0.255,0.174,0.101),vec3f(0.54,0.38,0.245),fines)*cav,0.98);
+  }
+  if (m == 44u) { return mat0(vec3f(0.055,0.142,0.038)*cav,0.71); }
+  if (m == 45u) { return mat0(vec3f(0.76,0.27,0.033)*cav,0.52); }
   if (m == 36u) {
     let mark = floorMark(h);
     return mat0(mark.colour * cav,mark.rough);
@@ -775,7 +782,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
         let traffic = tread * (1.0 - 0.62*fracture);
         b *= mix(0.63 - 0.31*edge,1.85,traffic);
         b = mix(b,srgb(vec3f(0.56,0.535,0.472)) * (0.94 + 0.41*bN_[34]),0.18 * traffic);
-        r = mix(mix(r,0.94,max(edge,driftDust)),0.28 + 0.09*bN_[33],traffic);
+        r = mix(mix(r,0.94,max(edge,driftDust)),0.51 + 0.09*bN_[33],traffic);
       }
       if (m == 4u) { b *= 0.72 + 0.7 * bN_[33]; } let cover = w * select(select(0.92, 0.55, s == 7u), 0.6, m == 4u); var o = mat0(mix(b, srgb(vec3f(0.365, 0.295, 0.21)) * (0.82 + 0.6 * bN_[33]) * (1.0 - 0.6 * mudk() * w * dry), cover), mix(r, 0.93, cover)); o.albedo *= cav * (1.0 - 0.25 * gritk() + 0.43 * bN_[5] * smoothstep(0.005, 0.001, FOOT_)); if (isDeposit(hit.mat) && hit.mat != 41u) {
         let mark = floorMark(hit);
@@ -820,7 +827,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
     let touch = smoothstep(0.38, 0.0, abs(a.y - 1.13)) * smoothstep(0.57, 0.0, a.len - abs(h.lp.z));
     b *= 1.0 + fine * (0.28 * bN_[5] + 0.079 * bN_[6] - 0.41 * voids)
        - touch * smoothstep(-0.12, 0.36, bN_[17] + bN_[13]) * 0.29;
-    if (s == 8u) { b *=  mix(1.0, 0.20, smoothstep(0.7, 2.2, a.y + 0.9 * bN_[18])); } if (m == 4u) { b *= mix(vec3f(1.0), srgb(vec3f(0.80, 0.755, 0.69)), sat(0.55 + 1.3 * bN_[16] + 0.3 * bN_[17])); } b *= cav * (0.93 + 0.2 * bN_[18]); let wet = st * 0.55 * smoothstep(0.0, 0.3, bN_[25]) + 0.6 * smoothstep(0.25, 0.0, a.y) * f32(m != 4u) * (1.0 - k.paint * 0.4); return wetten(mat0(max(b, vec3f(0.008)), r), sat(wet) * 0.85); }
+    if (s == 8u) { b *=  mix(1.0, 0.20, smoothstep(0.7, 2.2, a.y + 0.9 * bN_[18])); } if (m == 4u) { b *= mix(vec3f(1.0), srgb(vec3f(0.80, 0.755, 0.69)), sat(0.55 + 1.3 * bN_[16] + 0.3 * bN_[17])); } b *= cav * (0.93 + 0.2 * bN_[18]); let wet = st * 0.55 * smoothstep(0.0, 0.3, bN_[25]) + 0.6 * smoothstep(0.25, 0.0, a.y) * f32(m != 4u) * (1.0 - k.paint * 0.4); return wetten(mat0(max(b, vec3f(0.008)), r), sat(wet) * 0.42); }
   if (m == 42u) {
     bG_ = bed(p);
     fill(45u,50u);
@@ -849,7 +856,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
     let vein = smoothstep(0.023,0.008,line.y)*step(0.5,line.z)
              * smoothstep(0.02,0.29,bN_[51]-0.62*bN_[47])*(1.0-seam);
     let dry = stone*face*stain*(1.0-0.63*planes.x-0.44*planes.z-0.41*seam+0.51*vein);
-    return wetten(mat0(max(dry*cav,vec3f(0.009)),0.81),0.57*smoothstep(0.08,0.39,bN_[58]));
+    return wetten(mat0(max(dry*cav,vec3f(0.009)),0.81),0.14*smoothstep(0.19,0.48,bN_[58]));
   }
   if (m == 3u || m == 23u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; let planes = cleavage(p);
     if (gravel) { rockcells(p); }
@@ -862,7 +869,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
       if (m == 23u) {
         a *= vec3f(0.91,0.77,0.63) * (1.0 + 0.44*bN_[54]);
       }
-    } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.8 * smoothstep(0.0, 0.32, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.80), w); }
+    } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.18 * smoothstep(0.1, 0.39, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.93), w*0.27); }
   if (m == 8u) {
     fill(68u,69u);
     return mat0(wash(vec3f(0.018), vec3f(0.36, 0.33, 0.28), smoothstep(0.0, 0.8, ng.y) * 0.5 + 0.2 * smoothstep(0.1, 0.4, bN_[68])), 0.72);
@@ -890,7 +897,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
       fill(74u, 76u);
       fill(5u, 6u);
       let brick = courses(h);
-      return wetten(mat0(brick.colour * cav, 0.79 - 0.34 * brick.wet), brick.wet);
+      return wetten(mat0(brick.colour * cav, 0.93 - 0.17 * brick.wet), brick.wet*0.24);
     }
     case 26u: {
       let w = h.seed % 12u;
@@ -924,3 +931,83 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
 }
 // Bound the broken face, including the return at the foot.
 const REACH_: f32 = 0.15;
+
+fn dropw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
+  var s: Soft; s.cover = 0.35; s.alpha = 0.0; s.p = q.pos; s.a = vec3f(0.001); s.body = vec3f(2.2, 2.3, 2.3); /* the tip is under water now */ if (q.color.x > 4.5) { return s; } let P = q.par.x; let turn = floor(t / P - q.par.y); let since = fract(t / P - q.par.y) * P; let R = 0.0026 * q.par.w; let H = q.par.z; let T = sqrt(H / 4.905); let id = f32(q.seed);
+  if (i == 0u) { /* what gathers at the tip: slow at first sight, and it draws a neck just before it goes */ let g = pow(clamp((since - 0.05 * P) / (0.95 * P), 0.0, 1.0), 0.3333); let neck = smoothstep(0.97, 1.0, since / P); let r = R * max(g, 0.25); s.p = q.pos - vec3f(0.0, r * (0.6 + 1.1 * neck), 0.0); s.a = vec3f(r, 0.0, 0.0); s.b = vec3f(0.0, r * (1.0 + 0.9 * neck), 0.0); s.a = vec3f(r * 1.2); s.b = vec3f(0.0); s.alpha = 0.55 * g; return s; }
+  if (i <= 2u) { /* in the air: as long as it flies while one looks */ if (since > T) { return s; } let y = 4.905 * since * since; let len = max(9.81 * since * 0.007, R); s.p = q.pos - vec3f(0.0, y + R, 0.0); let to = normalize(cross(vec3f(0.0, 1.0, 0.0), s.p - EYE + vec3f(1e-4, 0.0, 0.0))); s.a = to * R * select(1.15, 0.5, i == 2u); s.b = vec3f(0.0, -len * select(1.0, 0.7, i == 2u), 0.0); s.body *= select(1.0, 1.8, i == 2u); s.alpha = 0.8 * min(1.0, 2.0 * R / len + 0.25); return s; }
+  /* the burst. On sand there is hardly one; on hard ground it flies flat, out of water it rises */ let u = since - T; if (u < 0.0 || q.color.x > 3.5) { return s; } let w = h33(vec3f(f32(i), id, turn)); let wet = q.color.x > 1.5; let v0 = min(sqrt(H), 2.2); let up = v0 * select(0.35 + 0.35 * w.y, 0.55 + 0.45 * w.y, wet); let life = up / 4.905; if (u > life) { return s; } let a = (f32(i) + w.x) * 1.0472; let out = v0 * select(0.55, 0.22, wet) * (0.5 + w.z);
+  s.p = q.pos + vec3f(cos(a) * out * u, -H + 0.004 + up * u - 4.905 * u * u, sin(a) * out * u); s.a = vec3f(R * (0.22 + 0.25 * w.z)); s.alpha = 0.55; return s; }
+
+fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft {
+    if (q.kind == 3u) { return dropw(q,i,n,t); }
+    var s: Soft;
+    return s;
+}
+
+// Twelve local solids. Each pair of opposite faces shares a machining
+// frame. The same live geometry reaches colour, depth and torch shadows.
+fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
+    let x = vec3f(cos(q.par.x),0.0,-sin(q.par.x));
+    let y = vec3f(0.0,1.0,0.0);
+    let z = cross(x,y);
+    let w = q.par.y;
+    let h = q.par.z;
+    let k = i / 6u;
+    let side = select(-1.0,1.0,(k & 1u) == 1u);
+    var c = vec3f(w*0.5,h*0.5,0.0);
+    var b = vec3f(w*0.5,h*0.5,0.042);
+    var alb = q.color;
+    if (k == 1u || k == 2u) {
+        c = vec3f(w*0.5,h*0.5+side*(h*0.5-0.19),0.0);
+        b = vec3f(w*0.48,0.055,0.054);
+        alb *= 0.7;
+    } else if (k == 3u || k == 4u) {
+        c = vec3f(0.045,h*0.5+side*(h*0.5-0.32),0.0);
+        b = vec3f(0.046,0.124,0.061);
+        alb = vec3f(0.084,0.076,0.067);
+    } else if (k == 5u || k == 6u) {
+        c = vec3f(w-0.122,1.02,side*0.047);
+        b = vec3f(0.056,0.123,0.015);
+        alb *= 0.43;
+    } else if (k == 7u) {
+        c = vec3f(w-0.115,1.02,0.0);
+        b = vec3f(0.025,0.026,0.125);
+        alb = vec3f(0.21);
+    } else if (k == 8u || k == 9u) {
+        c = vec3f(w-0.186,1.02,side*0.12);
+        b = vec3f(0.103,0.018,0.016);
+        alb = vec3f(0.29,0.235,0.151);
+    } else if (k >= 10u) {
+        c = vec3f(w*0.5+side*(w*0.5-0.085),h*0.5,0.0);
+        b = vec3f(0.038,h*0.5-0.25,0.051);
+        alb *= 0.84;
+    }
+    let axes = mat3x3f(x,y,z);
+    let face = (i / 2u) % 3u;
+    let j = (face+1u)%3u;
+    let l = (j+1u)%3u;
+    var s: Leaf;
+    s.n = axes[face]*select(-1.0,1.0,(i & 1u)==1u);
+    s.p = q.pos+axes*c+s.n*b[face];
+    s.a = axes[j]*b[j];
+    s.b = axes[l]*b[l];
+    s.rough = select(0.69,0.31,k>=7u && k<=9u);
+    s.alb = alb;
+    s.shape = 20u;
+    s.open = 0.008;
+    return s;
+}
+
+fn scene_sky(d:vec3f) -> vec3f {
+    let t = smoothstep(-0.1,0.72,d.y);
+    return mix(vec3f(0.64,0.54,0.43),vec3f(0.17,0.3,0.49),t) * smoothstep(0.38,1.23,EYE.y);
+}
+
+// Only the exposed plain gets the temporary sky fill. Generation shaders
+// have no camera, so base this on the receiving surface in world space.
+fn scene_lit(p:vec3f, n:vec3f, t:f32) -> vec3f {
+  let day = smoothstep(0.18,0.36,p.y);
+  let sun = max(dot(n,normalize(vec3f(-0.46,0.78,0.35))),0.0);
+  return day * (vec3f(0.27,0.31,0.38) * (0.6+0.4*n.y) + vec3f(2.49,2.16,1.62)*sun);
+}

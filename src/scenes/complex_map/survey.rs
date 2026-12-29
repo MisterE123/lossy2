@@ -81,6 +81,27 @@ pub fn command(seed: u32, args: &[String], get: impl Fn(&str) -> Option<String>)
     let size = num("size", 300.);
     assert!(size.is_finite()&&size>=10.);
     let centre = Point::metres(v(num("x", 0.), num("z", 0.)));
+    if args.iter().any(|a|a=="--draw") {
+        let mut r=Rng::new(&[seed,num("draw",0.) as u32,644]);
+        let data=query(seed,Window{centre,half:V::splat(1800.),low:-65.,high:10.});
+        let spaces:Vec<_>=data.iter().flat_map(|p|p.spaces.iter().map(move |s|(p,s))).collect();
+        println!("scene complex\nseed {seed}");
+        for _ in 0..num("count",3.) as usize{
+            let &(p,s)=r.pick(&spaces);
+            let mut at=p.origin.delta(Point::metres(V::ZERO))+s.plan.centre;
+            let t=r.range(-0.62,0.62) as f64;
+            at+=s.plan.axis*s.plan.half.x*t;
+            let mut y=s.floor[0]+(s.floor[1]-s.floor[0])*(0.5+t*0.5);
+            if matches!(s.shape,Shape::Stair{..}) {
+                at=p.origin.delta(Point::metres(V::ZERO))+s.plan.centre-s.plan.axis*(s.plan.half.x-0.86);
+                y=s.floor[0];
+            }
+            let dir=s.plan.axis*if t<0. {1.}else{-1.};
+            let yaw=(-dir.x).atan2(-dir.y)+r.range(-0.48,0.48) as f64;
+            println!("{:.4},{:.4},{:.4} {:.5} {:.4}",at.x,y+1.61f64.min(s.height-0.42),at.y,yaw,r.range(-0.24,0.06));
+        }
+        return
+    }
     let side = args.iter().any(|a|a=="--side");
     if args.iter().any(|a|a=="--sheet") {
         return comparison(seed,centre,&get("out").unwrap_or("sheet.png".into()));
@@ -203,46 +224,52 @@ fn comparison(seed:u32,centre:Point,out:&str) {
     let mut page=Sheet{rgb:PAPER.repeat(W*h),h,font:FontRef::try_from_slice(include_bytes!("../../../assets/DejaVuSerifCondensed.ttf")).unwrap(),labels:vec![]};
     page.text(v(32.,46.),&format!("THE COMPLEX    /    TWELVE WORKS                                     SEED {seed}"),30.);
     page.text(v(32.,81.),"North up (+Z down). Each plan has its own scale. The shaft plans superimpose all landings.",20.);
-    let mut count=[0;4];
+    let mut count=[0;5];
     let mut selected=vec![];
     for &p in &works {
-        let Owner::Site(k)=p.owner else{unreachable!()};
-        let b=fort::brief(seed,k);
-        let class=if b.stopped{0}else if b.floors>1{1}else if p.work.unwrap().purpose=="Outpost"{2}else{3};
-        if count[class]<[1,2,2,7][class] {count[class]+=1;selected.push(p)}
+        let class=match p.work.unwrap().year {0..=1910=>0,1911..=1925=>1,1926..=1939=>2,1940..=1949=>3,_=>4};
+        if count[class]<[2,2,3,3,2][class] {count[class]+=1;selected.push(p)}
     }
     for &p in &works {
-        if selected.len()>=60{break}
+        if selected.len()>=12{break}
         if !selected.iter().any(|a|a.owner==p.owner){selected.push(p)}
     }
     for (i,p) in selected.into_iter().enumerate() {
-        let Owner::Site(k)=p.owner else{unreachable!()};
-        let b=fort::brief(seed,k);
         let at=p.origin.delta(Point::metres(V::ZERO));
         let a=p.work.unwrap();
         let count=|name:&str|p.spaces.iter().filter(|s|s.usage==name).count();
         let raw=p.spaces.iter().filter(|s|s.lining=="Raw rock").count();
-        let name=if b.stopped{"Suspended"}else if b.floors>1{"Shaft work"}else if a.purpose=="Outpost"{b.duty}else{a.purpose};
+        let name=a.purpose;
         let (focus,span)=bounds(p);
         let size=span.max_element();
         let number=i+1;
         let chord=count("Chord");
         let blocks=count("Post");
         let vaults=p.spaces.iter().filter(|s|s.usage=="Barracks"&&s.vaulted).count();
-        let ring=count("Bypass")/2;
-        println!("{number:02}  {name:14}  x {:+8.2} z {:+8.2} | slope {:+.2} rock {:.2} funds {:.2} changes {} sectors {:.2?} | {:.0} m, {} levels, {blocks} posts, {vaults} vaults, {ring} rings, {chord} rail chords, {raw} raw headings, {} spaces",at.x,at.y,b.slope,b.rock,b.funds,b.revisions,b.sectors,size,b.floors,p.spaces.len());
+        let ring=count("Bypass");
+        let land=ground(p.origin);
+        println!("{number:02}  {name:14}  x {:+8.2} z {:+8.2} | {}  rock {:.2} sand {:.2} | {:.0} m, {blocks} posts, {vaults} vaults, {ring} rings, {chord} chords, {raw} raw headings, {} spaces",at.x,at.y,a.year,land.rock,land.sand,size,p.spaces.len());
         if i>=12{continue}
         let origin=v((i%4) as f64*400.,110.+(i/4) as f64*535.);
         let scale=347./size;
         page.line(origin+v(20.,0.),origin+v(380.,0.),PEN);
         page.text(origin+v(24.,36.),&format!("{number:02}    {name}"),25.);
-        page.text(origin+v(24.,65.),&format!("Levels {}    /    Posts {blocks}    /    Changes {}",b.floors,b.revisions),18.);
+        page.text(origin+v(24.,65.),&format!("{}    /    {} rooms    /    {} ways",a.year,p.spaces.iter().filter(|s|s.shape==Shape::Room).count(),p.ways.len()),18.);
         let map=|q:V|origin+v(200.,263.)+(q-focus)*scale;
         for s in &p.spaces{
             page.poly(s.plan.corners().map(map),if s.lining=="Raw rock"{[167,143,113]}else{colour(s.usage)});
             if matches!(s.shape,Shape::Stair{..}) {
                 page.poly(Rect{half:V::splat(1.1),..s.plan}.corners().map(map),PAPER)
             }
+        }
+        for o in &p.openings {
+            let d=o.normal.perp()*o.width*0.45;
+            page.line(map(o.at-d),map(o.at+d),PAPER);
+        }
+        for e in &p.ends{
+            let q=map(e.at);
+            let c=match e.kind {End::Door=>[182,41,19],End::Intake=>[4,136,152],End::Spoil=>[140,95,50],_=>PEN};
+            page.poly(Rect{centre:q,axis:V::X,half:V::splat(3.2)}.corners(),c);
         }
         let bar=10f64.powf((size/3.).log10().floor());
         let left=origin+v(25.,466.);
@@ -251,7 +278,7 @@ fn comparison(seed:u32,centre:Point,out:&str) {
         page.text(left+v(148.,20.),&format!("X {:.0}   Z {:.0}",at.x,at.y),17.);
     }
     crate::trace::save(out,W as u32,h as u32,&page.rgb);
-    walks(seed,&query(seed,Window{centre,half:V::splat(4000.),low:-60.,high:0.}),centre)
+    if std::env::var_os("WALK_SURVEY").is_some(){walks(seed,&query(seed,Window{centre,half:V::splat(4000.),low:-60.,high:0.}),centre)}
 }
 
 // Depart a random receiving landing, pick a random exit and continue

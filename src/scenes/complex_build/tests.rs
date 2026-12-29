@@ -324,10 +324,12 @@ fn installed_sources() {
                 let key = address(seed,p.owner,s.key.1);
                 let mut b = Build {items:None,out:&mut plan,key,r:Rng::new(&[key,12])};
                 b.space(&p,s,f,s.height as f32+(s.floor[1]-s.floor[0]).max(0.) as f32,address(seed,p.owner,0));
+                if !plan.drips.is_empty(){kinds.insert("drip");}
                 for q in &plan.sounds {
                     assert!(q.pos.is_finite() && q.gain>0. && q.gain<=1.);
                     if matches!(q.kind,"choke"|"duct"|"motor"|"winding") {
-                        assert!(p.work.is_some_and(|v|v.state.power));
+                        assert!(p.work.is_some_and(|v|v.state.power) ||
+                            s.fittings.iter().any(|i|i.kind=="Traction feeder"));
                     }
                     if q.kind=="choke" {assert!(plan.lights.iter().any(|l|l.pos.distance(q.pos)<0.1))}
                     if q.kind=="motor" {assert!(plan.prims.iter().any(|v|v.mat==BARREL))}
@@ -398,4 +400,33 @@ fn squeeze() {
         }
     }
     println!("cuts {total} over {length:.1} m, {:.2}/m, peak {peak:.2}/m",total as f32/length);
+}
+
+// The hand release is reached from both faces of a real doorway. The
+// closer cannot take the shortest way through somebody standing there.
+#[test]
+fn return_through_a_leaf() {
+    let seed=18;
+    let a=Aabb::around(Vec3::ZERO,vec3(275.,60.,275.));
+    let mut plan=Plan::default();
+    Complex.plan(seed,&a,&mut plan);
+    plan.finish(&a);
+    for &door in &plan.things {
+        let mut moving=crate::moving::Mechanisms::default();
+        let f=Frame{p:door.pivot,q:Quat::from_rotation_y(door.yaw)};
+        let mid=f.at(door.width*0.5,0.,0.);
+        let inside=f.at(door.width*0.52,1.53,0.93);
+        let outside=f.at(door.width*0.52,1.53,-0.87);
+        if moving.use_handle(&plan,inside,f.q*Vec3::NEG_X).is_none(){continue}
+        let steps=|m:&mut crate::moving::Mechanisms,p|for _ in 0..100 {m.tick(&plan,p,1.69,1./60.)};
+        steps(&mut moving,mid);
+        assert!(moving.distance(mid+Vec3::Y)>0.27);
+        steps(&mut moving,outside-1.53*Vec3::Y);
+        if moving.distance(mid+Vec3::Y)>0. {continue}
+        assert!(moving.use_handle(&plan,outside,f.q*Vec3::Z).is_some());
+        steps(&mut moving,outside-1.53*Vec3::Y);
+        assert!(moving.distance(mid+Vec3::Y)>0.29);
+        return
+    }
+    panic!("no working return door");
 }

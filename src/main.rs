@@ -2,7 +2,7 @@ mod waves; mod art; mod books; mod air; mod seen;
 mod far;
 mod far_stream;
 mod far_trial;
-mod threshold;
+mod threshold; mod moving;
 mod casts; mod clock; mod fall; mod strands; mod lvt; mod covers; mod look; mod flow; mod engine; mod gpu; mod grid; mod ground; mod plan; mod play; mod mode; mod life; mod saves; mod stay; mod work; mod way; mod menu; mod picture; mod mist; mod scenes; mod prints; mod sdf; mod sound; mod timeline; mod trace;
 use plan::*;
 fn main() {

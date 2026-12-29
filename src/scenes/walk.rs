@@ -55,7 +55,7 @@ pub(crate) fn round_trip(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<
 
 fn survey(s: &dyn Scene, seed: u32, start: Vec3, half: f32, both: Option<&mut Vec<Vec3>>)
     -> (Vec<(Vec3, f32)>, Vec<(Vec3, f32)>, usize) {
-    let a = Aabb::around(start, vec3(half, if both.is_some() { 2.7 } else if matches!(s.id(), "sewers" | "caverns" | "caves") { 14.0 } else { 9.0 }, half)); let ps = crate::trace::plan(s, seed, &a.grow(2.0)).prims; let g = crate::grid::Grid::build(&ps, &a.grow(2.0)); let f = F { ps, g, solid: s.env().solid, thin: 0.0, relief: if matches!(s.id(), "caverns" | "caves") { Some(caverns::relief) } else { None } }; let n = (half * 2.0 / H) as usize; let mut cols: Vec<Vec<u32>> = vec![vec![]; n * n]; let mut v: Vec<Spot> = vec![];
+    let a = Aabb::around(start, vec3(half, if both.is_some() { 4.0 } else if matches!(s.id(), "sewers" | "caverns" | "caves") { 14.0 } else { 9.0 }, half)); let ps = crate::trace::plan(s, seed, &a.grow(2.0)).prims; let g = crate::grid::Grid::build(&ps, &a.grow(2.0)); let f = F { ps, g, solid: s.env().solid, thin: 0.0, relief: if matches!(s.id(), "caverns" | "caves") { Some(caverns::relief) } else { None } }; let n = (half * 2.0 / H) as usize; let mut cols: Vec<Vec<u32>> = vec![vec![]; n * n]; let mut v: Vec<Spot> = vec![];
     for z in 0..n { for x in 0..n { let (px, pz) = (a.lo.x + x as f32 * H, a.lo.z + z as f32 * H); let mut y = a.lo.y; let mut floor: Option<f32> = None; while y < a.hi.y { let d = f.d(vec3(px, y, pz)); if d < 0.012 { if let Some(b) = floor.take() { let fits = if both.is_some() {
                     // The foot can lift onto a sill before the torso crosses it.
                     y-b>1.75 && [0.36,0.64,0.92,1.20,1.49].iter().all(|dy|f.d(vec3(px,b+dy,pz))>=0.25)
