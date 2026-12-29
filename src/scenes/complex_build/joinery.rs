@@ -36,9 +36,9 @@ impl Build<'_> {
             self.bar(a, [-ladder,low,-z], [-ladder,high,-z], 0.016, post);
             for j in 0..=3 {
                 let y = low+(high-low)*j as f32/3.;
-                self.bar(a, [-ladder,y,-z], [x,y,-z], 0.014, post);
+                self.bar(a, [-ladder,y,-z], [x,y,-z], 0.014, GRIP);
             }
-            self.bar(a, [-x,high+0.23,-z], [-x,high+0.23,z], 0.017, post);
+            self.bar(a, [-x,high+0.23,-z], [-x,high+0.23,z], 0.017, GRIP);
         }
     }
 
@@ -97,7 +97,7 @@ impl Build<'_> {
                 self.bx(v,[0.,0.145,z],[0.088,0.022,0.026],IRON);
             }
             self.bar(v,[0.,0.07,-0.117],[0.,0.07,gap+0.132],0.028,IRON);
-            self.bar(v,[-0.043,-0.087,gap+0.126],[0.026,0.158,gap+0.126],0.008,IRON);
+            self.bar(v,[-0.043,-0.087,gap+0.126],[0.026,0.158,gap+0.126],0.008,GRIP);
         }
     }
 
@@ -152,10 +152,12 @@ impl Build<'_> {
         }
         let n = (width/0.31).ceil() as i32;
         let x = width/n as f32;
+        // One folded carcass. Door returns are shallow pressed seams.
+        let base = if desk {1.12} else {0.08};
+        self.add(a.block([0.,1.+base*0.5,0.113],[width,1.-base*0.5,0.117])
+            .tag(n as f32,0.),SHEET);
         for j in 0..n {
             let f = a.on((2*j+1) as f32*x-width,0.,0.113,0.);
-            let base = if desk {1.12} else {0.08};
-            self.bx(f,[0.,1.+base*0.5,0.],[x-0.007,1.-base*0.5,0.117],SHEET);
             if j>0 && self.r.chance(loss*0.73) {
                 self.bx(f,[0.,1.62,0.119],[x*0.66,0.14,0.006],8);
                 continue

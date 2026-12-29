@@ -108,6 +108,9 @@ impl Build<'_> {
                 if s.shape == Shape::Room {
                     self.services(p, s, f, w, end, h, builder);
                     self.room(p, s, f, w, end, h, builder, wear, water);
+                    if matches!(s.usage,"Bunks"|"Barracks"|"Workshop"|"Mess"|"Kitchen"|"Engines") && end>1. {
+                        self.sweepings(f,w,end,damage);
+                    }
                 }
             }
         }
