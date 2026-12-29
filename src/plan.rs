@@ -277,7 +277,7 @@ impl Drip {
 impl Aabb { pub fn around(c: Vec3, r: Vec3) -> Self { Aabb { lo: c - r, hi: c + r } } pub fn hits(&self, lo: Vec3, hi: Vec3) -> bool { self.lo.cmple(hi).all() && self.hi.cmpge(lo).all() } pub fn has(&self, p: Vec3) -> bool { p.cmpge(self.lo).all() && p.cmple(self.hi).all() } pub fn grow(&self, m: f32) -> Self { Aabb { lo: self.lo - m, hi: self.hi + m } } }
 
 pub const SIGHTS: usize = 2000;
-#[derive(Default, Clone)] pub struct Plan { pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
+#[derive(Default, Clone)] pub struct Plan { pub waves: Option<std::sync::Arc<crate::waves::Chart>>, pub groves: Vec<std::sync::Arc<crate::lvt::growth::Grove>>, pub trials: Vec<crate::lvt::Instance>, pub prims: Vec<Prim>, pub lights: Vec<Light>, pub waters: Vec<Water>, /// the outlines of the waters that have one (Water::mask)
     pub marks: Vec<u32>, pub alive: Vec<Alive>, pub tufts: Vec<Alive>, pub panes: Vec<Pane>, pub sounds: Vec<Sound>, pub notes: Vec<Note>, pub drips: Vec<Drip>, /// what grows here (casts.rs): the recipes of the bodies that prims of kind Cast name. They are made beside the game, the nearest first, and appear when they are done
     pub bodies: Vec<crate::casts::Recipe>, /// grown bodies in their places, for scenes that keep a plan: whoever hands the plan out turns them into solids (Set::lay)
     pub sets: Vec<Set>, /// for the finder: what was built, where, and how big
@@ -316,28 +316,28 @@ impl Plan {
     /// does daylight from over that sea reach into this box?
     pub fn day(&self, a: &Aabb) -> bool { self.open_sea().is_some_and(|w| { let (c, e) = ((a.lo + a.hi) * 0.5, (a.hi - a.lo) * 0.5); w.off(&self.marks, c.x, c.z) < 70.0 + e.x.hypot(e.z) }) }
     pub fn open_sea(&self) -> Option<&Water> { self.waters.first().filter(|w| w.round() && w.flow > 1.0) }
-    /// How much higher or lower than at rest that sea stands in one place: the very surface that the picture shows (swell in shade.wgsl; froth and small ripples there are only painted on). `shore`: how far the rock is from there at the height of the sea, and how that changes along x and z; None: far, or nobody knows
-    pub fn swell(&self, p: Vec3, t: f32, shore: Option<Vec3>) -> Option<f32> { let w = self.open_sea()?; let calm = Water::calmed(w.off(&self.marks, p.x, p.z)); if calm == 0.0 { return Some(0.0); } let gn = |x: f32, y: f32, z: f32| crate::sdf::gn(vec3(x, y, z));
-        // Same logarithmic bands and bound harmonic as longSea in shade.wgsl.
-        let (mut a, mut k, mut h) = (0.36_f32, 0.225_f32, 0.0);
-        for i in 0..8 {
-            let j = i as f32;
-            let angle = 0.37 + (0.28 + j * 0.31) * (2.4 * j + 0.6).sin();
-            let dir = vec2(angle.cos(), angle.sin());
-            let ph = vec2(p.x, p.z).dot(dir) * k - t * (9.81 * k).sqrt() + 1.7 * j;
-            let s = ph.sin();
-            h += a * (s + 0.075 * (2.0 * s * s - 1.0));
-            a *= 0.77;
-            k *= 1.53;
-        }
-        let smooth = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) };
-        /* over a shoal and at a wall they fall off, and on sand that rises gently the last of them runs up and slides back */ let (d, steep) = shore.map_or((50.0, 0.0), |s| (s.x.clamp(-2.0, 50.0), vec2(s.y, s.z).length())); let mut y = h * smooth(-0.9, 1.4, d); if d < 1.5 && smooth(0.45, 0.85, steep) < 0.99 { let s = (1.627 + t / 7.3 + 0.55 * gn(p.x * 0.05, p.z * 0.05, 3.0) + 0.14 * gn(p.x * 0.19, p.z * 0.19, 5.0)).rem_euclid(1.0); y += (1.15 * smooth(0.0, 0.16, s) * (1.0 - smooth(0.16, 0.92, s)) - 0.22) * (1.0 - smooth(0.0, 0.9, d * 2.4)); } Some(y * w.amp() * calm) }
-    /// All water over and under a place as it stands at the moment `t`: the one answer to how high water is, for the eye, the body, the ear and the places to come back to. `shore` tells of the rock at a height (`swell`), `felt`: what the card found of the small waves there (flow::stands); the sea has its own, and what legs do to it is only painted on it
-    pub fn stand<'a>(&'a self, x: f32, z: f32, t: f32, shore: &'a dyn Fn(f32) -> Option<Vec3>, felt: Option<(f32, f32)>) -> impl Iterator<Item = Stand> + 'a { let sea = self.open_sea().is_some(); let mut lift = None; self.waters.iter().enumerate().filter_map(move |(sheet, w)| { let (rest, bed, open) = w.over(&self.marks, x, z)?; let top = if w.flow <= 1.0 { crate::flow::stands(rest, felt) } else if sea { rest + *lift.get_or_insert_with(|| self.swell(vec3(x, rest, z), t, shore(rest)).unwrap_or(0.0)) } else { rest }; Some(Stand { sheet, rest, top, bed, open }) }) }
+    /// Shared by the swimmer, the hull, sound and the height patch sent to the card.
+    pub fn swell(&self, p: Vec3, t: f32) -> Option<f32> {
+        Some(self.waves.as_ref()?.height(vec2(p.x,p.z),t))
+    }
+    /// All water over and under a place as it stands at the moment `t`: the one answer to how high water is, for the eye, the body, the ear and the places to come back to. `felt`: what the card found of the small waves there (flow::stands); the sea has its own, and what legs do to it is only painted on it
+    pub fn stand<'a>(&'a self, x: f32, z: f32, t: f32, felt: Option<(f32, f32)>) -> impl Iterator<Item = Stand> + 'a { let sea = self.open_sea().is_some(); let mut lift = None; self.waters.iter().enumerate().filter_map(move |(sheet, w)| { let (rest, bed, open) = w.over(&self.marks, x, z)?; let top = if w.flow <= 1.0 { crate::flow::stands(rest, felt) } else if sea { rest + *lift.get_or_insert_with(|| self.swell(vec3(x, rest, z), t).unwrap_or(0.0)) } else { rest }; Some(Stand { sheet, rest, top, bed, open }) }) }
     /// so high the sea can stand here in its greatest waves (over `rest`): none of them adds up to more
-    pub fn crest(&self, s: &Stand, x: f32, z: f32) -> f32 { let w = &self.waters[s.sheet]; if w.flow <= 1.0 { return s.top; } s.rest + self.open_sea().map_or(0.0, |q| 2.05 * q.amp() * Water::calmed(q.off(&self.marks, x, z))) }
+    pub fn crest(&self, s: &Stand, x: f32, z: f32) -> f32 { let w = &self.waters[s.sheet]; if w.flow <= 1.0 { return s.top; } s.rest + self.waves.as_ref().map_or(crate::waves::HIGH, |q| 0.15 + q.crest(vec2(x,z))) }
+    /// A rest trough is no refuge. Reject even a hand-set checkpoint
+    /// if the feet or the ground within a step can be swept by a crest.
+    pub fn in_swell(&self, p: Vec3) -> bool {
+        let Some(chart) = &self.waves else {return false};
+        [Vec2::ZERO,Vec2::X,-Vec2::X,Vec2::Y,-Vec2::Y].into_iter().any(|d| {
+            let q = vec2(p.x,p.z)+d*0.45;
+            let reach = chart.crest(q);
+            reach>0.12 && self.waters.iter().filter(|w| w.flow>1.).any(|w|
+                w.over(&self.marks,q.x,q.y).is_some_and(|(y,bed,_)|
+                    p.y>=bed-0.6 && p.y<y+0.15+reach))
+        })
+    }
     /// the waters of another plan, with their outlines
-    pub fn pour(&mut self, o: &Plan) { let at = self.marks.len() as u32; self.marks.extend(&o.marks); self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
+    pub fn pour(&mut self, o: &Plan) { if self.waves.is_none() { self.waves = o.waves.clone(); } let at = self.marks.len() as u32; self.marks.extend(&o.marks); self.waters.extend(o.waters.iter().map(|w| { let mut w = *w; if w.mask[0] > 0 { w.mask[0] += at; } w })); }
     /// how fast the plan lets this water run over a place (m/s): the most in the nine cells round it, for the current changes from one to the next. Where no currents are kept it is at rest
     pub fn drift(&self, w: &Water, p: Vec3) -> f32 { let n = w.mask[1] as i32 * w.mask[2] as i32; if !w.celled() { return 0.0; } let (i, j) = (((p.x - w.lo.x) / WET).floor() as i32, ((p.z - w.lo.z) / WET).floor() as i32); let mut most = 0.0f32; for (x, z) in (-1..=1).flat_map(|z| (-1..=1).map(move |x| (i + x, j + z))) { if x < 0 || z < 0 || x >= w.mask[1] as i32 || z >= w.mask[2] as i32 { continue; } let c = self.marks.get((w.mask[0] as i32 - 1 + n + x + w.mask[1] as i32 * z) as usize).copied().unwrap_or(0); most = most.max(vec2(((c << 20) as i32 >> 20) as f32, ((c << 8) as i32 >> 20) as f32).length() * 0.004); } most }
     /// the highest water this place lies in at rest, for all that is made before anybody is there: which, and how high its surface stands here. `slack`: how far under its bottom still counts (m)
