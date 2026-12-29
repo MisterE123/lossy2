@@ -219,7 +219,7 @@ fn fittings_and_water() {
                 let mut plan = Plan::default();
                 let f = frame(&p,s);
                 let key = address(seed, p.owner, s.key.1);
-                let mut b = Build {out:&mut plan, key, r:Rng::new(&[key,12])};
+                let mut b = Build {items:None,out:&mut plan, key, r:Rng::new(&[key,12])};
                 let w = s.plan.half.y as f32-0.14;
                 let l = s.plan.half.x as f32-0.13;
                 b.room(&p,s,f,w,l,s.height as f32,key,0.48,0.24);
@@ -322,7 +322,7 @@ fn installed_sources() {
                 let mut plan = Plan::default();
                 let f = frame(&p,s);
                 let key = address(seed,p.owner,s.key.1);
-                let mut b = Build {out:&mut plan,key,r:Rng::new(&[key,12])};
+                let mut b = Build {items:None,out:&mut plan,key,r:Rng::new(&[key,12])};
                 b.space(&p,s,f,s.height as f32+(s.floor[1]-s.floor[0]).max(0.) as f32,address(seed,p.owner,0));
                 for q in &plan.sounds {
                     assert!(q.pos.is_finite() && q.gain>0. && q.gain<=1.);
@@ -358,7 +358,7 @@ fn squeeze() {
                     let l = (s.plan.half.x as f32).hypot((s.floor[1]-s.floor[0]) as f32*0.5);
                     let mut one = Plan::default();
                     let key = address(seed,p.owner,s.key.1);
-                    Build {out:&mut one,key,r:Rng::new(&[key,12])}
+                    Build {items:None,out:&mut one,key,r:Rng::new(&[key,12])}
                         .space(&p,s,f,s.height as f32,address(seed,p.owner,0));
                     let cuts = one.prims.iter().filter(|p|p.mat==FRACTURE).count();
                     assert!(one.prims.iter().all(|p|p.kind!=crate::plan::Kind::Vault as u32));
