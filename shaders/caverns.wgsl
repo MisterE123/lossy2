@@ -764,29 +764,19 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       let z = p.y - table(p); let wob = 0.10 * B[16] + 0.03 * B[6]; let up = smoothstep(0.35, 0.85, n.y + 0.4 * f); let coat = smoothstep(1.35, 1.05, z + wob) * smoothstep(-0.3, 0.3, 0.6 * B[5] + 0.4 * B[14] + 0.12); let film = smoothstep(0.22, 0.68, ng.y + 0.35 * f + 0.25 * B[14] - 0.12); var sl = mud * (1.0 + 0.5 * f); if (max(film, up) > 0.02) { let b = bed(p); sl = mix(sl, soil(b.x, g, f), max(film, up)); } a = mix(a, mud * (1.0 + 0.5 * f), sat(coat * 0.8 + c.cav * 0.5)); a = mix(a, sl, max(up * 0.72, film * 0.92)); rough = mix(rough, 0.9, film); a = mix(a, a * 0.62, smoothstep(0.05, 0.0, abs(z + wob - 1.33)) * 0.6 * steep);
       let w = sat(smoothstep(-0.10, 0.30, B[17] + 0.3 * f) * 0.85 + run * 0.6 + 0.3 * coat); return wetten(mat0(max(a, vec3f(0.02)), sat(rough + 0.12 * f)), w * 0.75); }
     case 8u: {
+      // Lime from limestone. Only what marble leaves has a colour of its own.
+      if (h.tag.y <= 1024.0) {
+      let q = 0.5 * B[0] + 0.28 * B[1] + 0.15 * B[2]; let f = B[7]; var a = mix(srgb(vec3f(0.70, 0.63, 0.51)), srgb(vec3f(0.62, 0.49, 0.335)), smoothstep(-0.16, 0.30, q + 0.3 * (id - 0.5))); a = mix(a, srgb(vec3f(0.60, 0.40, 0.235)), smoothstep(0.05, 0.60, B[3] + 0.4 * q) * 0.30); a = mix(a, srgb(vec3f(0.775, 0.75, 0.695)), smoothstep(0.12, 0.42, B[4]) * 0.55); a *= (1.0 + 0.30 * B[5] + 0.24 * B[6] + 0.34 * clamp(B[10] * 1.6, -0.6, 0.6) * smoothstep(0.85, 0.5, abs(ng.y)) + 0.22 * clamp(B[7] * 1.5, -0.5, 0.5)) * (1.0 - 0.38 * smoothstep(-0.05, 0.45, B[9] + 0.5 * B[7]));
+      if (h.mat == 6u) { let old = smoothstep(0.42, 0.90, id); a = mix(a, srgb(vec3f(0.545, 0.485, 0.40)) * (1.0 + 0.4 * f + 0.3 * B[1]), old * 0.9); a = mix(a, mud, smoothstep(0.55, 0.95, n.y + 0.2 * f) * 0.35); a *= 1.0 - 0.4 * c.cav; a *= 1.0 - 0.30 * smoothstep(-0.1, 0.35, B[1] + 0.6 * B[7]); return wetten(mat0(a, mix(0.58, 0.82, old)), (1.0 - old) * 0.42 * smoothstep(0.0, 0.35, B[8])); }
+      let rim = smoothstep(0.55, 0.98, length(h.lp.xz / h.dim.xz) + 0.35 * f + 0.25 * B[3]) * smoothstep(0.6, 0.9, ng.y); a = mix(a, mud, max(smoothstep(0.80, 0.99, ng.y + 0.2 * f) * smoothstep(-0.25, 0.3, B[9] + 0.15) * 0.7, rim * 0.95) * select(1.0, 0.0, h.mat == 9u)); a *= 1.0 - 0.4 * c.cav; return wetten(mat0(a, 0.44), sat(0.2 + B[9] * 1.6) * 0.8);
+      }
       let water = mineralWater(h.tag.y);
-      let base = select(vec3f(0.46, 0.416, 0.35), water.rgb, h.tag.y > 1024.0);
+      let base = water.rgb;
       let age = f32(u32(h.tag.y) >> 21u) / 7.0;
       let layer = sin(p.y * 49.0 + 6.9 * B[0] + 3.3 * B[1] + 3.2 * B[3] + 4.7 * B[4]);
       let wet = water.w * smoothstep(-0.5, 0.18, B[8] + 0.23 * B[1]);
       let pale = smoothstep(0.15, 0.46, B[4] + 0.12 * layer) * (0.08 + 0.12 * wet);
       var a = mix(base, vec3f(0.77, 0.74, 0.68), pale) * (1.0 + 0.065 * layer + 0.14 * B[5] + 0.11 * B[6] + 0.42 * B[2] + 0.20 * B[10]);
-      if (h.tag.x <= -10.0) {
-        // The exposed skin is iron-rich at the fissure. Fresh ridges
-        // bury that first stain, with thin windows between runnels.
-        let u = h.lp / h.dim;
-        let runAt = -10.0 - h.tag.x;
-        let thickness = max(0.0, h.lp.z - 0.004);
-        let run = 0.35 * B[0] + 0.32 * B[3] + 0.18 * B[10];
-        let fresh = smoothstep(0.003, 0.12, thickness + run * 0.055);
-        let inlet = select(0.0, smoothstep(0.50, -0.51, u.y), runAt < 0.001);
-        let chalk = vec3f(0.72, 0.66, 0.56);
-        let skin = mix(vec3f(0.235, 0.178, 0.133), base, 0.58 + 0.22 * inlet);
-        let margin = smoothstep(-0.012, 0.042, thickness + 0.05 * run);
-        a = mix(skin, a, margin);
-        a = mix(a, chalk, fresh * sat(0.29 + 0.34 * wet + 0.065 * layer + 0.80 * run) * (1.0 - 0.52 * age));
-        a *= 1.0 - 0.22 * inlet + 0.22 * run;
-      }
       a = mix(a, mud, age * smoothstep(0.58, 0.95, ng.y + 0.2 * B[7]) * 0.42);
       return wetten(mat0(a * (1.0 - 0.36 * c.cav), 0.62 + 0.21 * age), wet);
     }
@@ -800,6 +790,7 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
     case 5u: { let f = 0.6 * B[6] + 0.35 * B[7]; let l = h.lp + o; var a = ownC(hostBed(p, id)) * (0.93 + 0.14 * fract(id * 7.3)); a *= 1.0 + 0.30 * B[0] + 0.18 * B[1] + 0.12 * B[2] + 0.18 * B[3] + 0.16 * B[4]; let vd = dot(l, normalize(vec3f(0.8, 0.35, -0.5))); let wv = vd + 0.16 * gn(l * 1.7 + 3.0) + 0.05 * gn(l * 6.0) + 0.012 * B[5]; let vein = abs(wv - floor(wv * 1.3) / 1.3 - 0.3) + 0.006 * smoothstep(0.0, 0.35, gn(l * 2.6 + 9.0)); a = mix(a, srgb(vec3f(0.80, 0.77, 0.70)), smoothstep(0.006, 0.002, vein) * step(0.55, id) * 0.8); a = mix(a, srgb(vec3f(0.60, 0.56, 0.48)), c.edge * 0.3);
       let round_ = h.tag.x > 0.5; if (round_) { a *= mix(0.45, 0.95, tone(id * 0.77)); if (h.tag.y < -15.0) { /* carried here from everywhere upstream */ let t = tone(id * 0.31); a = mix(a, srgb(vec3f(0.40, 0.32, 0.24)), 0.55 * step(0.84, t)); /* grain, and the beds of the rock it came from */ let u = gn(l * 34.0); let s = gn(vec3f(l.x * 3.0, l.y * 26.0 + 5.0 * l.z, l.z * 3.0) + 13.0); a *= 1.0 + 0.30 * u + 0.34 * s * step(0.4, fract(t * 9.0)) + 0.25 * gn(l * 95.0); a = mix(a, srgb(vec3f(0.20, 0.19, 0.18)), 0.7 * step(t, 0.12)); a = mix(a, mud * (1.0 + 0.4 * f), 0.22 + 0.5 * smoothstep(0.25, -0.75, h.lp.y / h.dim.y + 0.5 * B[1])); } } let silt = smoothstep(0.72, 0.97, n.y + 0.35 * f) * select(0.92, 0.25, round_); a = mix(a, mud * (1.05 + 0.4 * f), sat(silt + c.cav * 0.7)); return wetten(mat0(a, 0.84), sat(B[8] * 1.7 + select(0.05, 0.4, round_)) * 0.8); }
     case 7u: {
+      if (h.tag.y <= 1024.0) { let e = select(h.lp.y + h.dim.y, 0.0, h.tag.x > 0.5) + 0.006 * B[0]; let b = smoothstep(-0.05, 0.30, gn(vec3f(e * 34.0, id * 30.0, 1.0)) + 0.25 * B[1]) * 0.75 + 0.25 * smoothstep(0.0, 0.3, B[1]); let lower = smoothstep(0.10, 0.0, e); return wetten(mat0(mix(mix(srgb(vec3f(0.80, 0.71, 0.565)), srgb(vec3f(0.585, 0.385, 0.235)), b * 0.7), srgb(vec3f(0.85, 0.775, 0.65)), lower * 0.6) * (1.0 + 0.12 * B[1]), 0.36), 0.35); }
       let water = mineralWater(h.tag.y);
       let e = h.lp.y + h.dim.y + 0.006 * B[0];
       let layer = 0.91 + 0.14 * sin(e * 310.0 + 0.6 * B[1]);
@@ -960,6 +951,7 @@ fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       else { /* lime that splashed out of the cup: thickest in a ring about it, thin beyond, broken */ let ring = mix(0.45, 1.0, smoothstep(0.05, 0.40, e + 0.25 * c)) * k * smoothstep(-0.20, 0.30, c + 0.6 * f + 0.7 * b); al = mix(al, vec3f(0.30, 0.265, 0.205) * (1.0 + 0.25 * f + 0.2 * g), 0.62 * ring); wet = max(wet, 0.75 * k); } }
     return wetten(mat0(al, rough), 0.85 * wet); }
   var m = h.mat; let soot = isSoot(h); if ((isRock(m) && !soot) || m == 21u || loose(m, ng.y, muddy(h))) { m = 1u; } else if (m == 5u && hostRock(p) >= 24u && hostRock(p) <= 26u) { m = 1u; } else if (m == 6u) { m = 8u; } else if (m == 19u || (m >= 2u && m <= 4u && h.tag.x < 0.5)) { SB = bed(p); SD = SB.y; m = u32(SB.x); } else if (m == 20u && muddy(h) > 0.90) { SB = bed(p); m = select(4u, 2u, SB.x < 2.5); SB = vec3f(f32(m), 1.0, f32(m)); SD = 0.3; }
+  if (h.mat == 6u && h.tag.x > 0.5 && h.tag.y <= 1024.0) { return wetten(mat0(srgb(vec3f(0.72, 0.655, 0.54)) * (1.0 + 0.5 * gn(p * 40.0)), 0.25), 0.3); }
   var q = mat0(vec3f(0.0), 1.0); var k = 1.0; // a second pass lays calcite over the limestone, or a mark upon it
   if (h.mat == 9u && h.tag.y < 0.5) { k = glaze(p, ng, h); if (k > 0.5) { m = 8u; } } q = rockOf(m, p, n, ng, h, c); if (m == 1u && h.mat >= 24u && h.mat <= 26u) { let film = select(smoothstep(0.22, 0.68, ng.y + 0.35 * B[6] + 0.25 * B[14] - 0.12), smoothstep(0.60, 0.79, ng.y + 0.22 * B[3] + 0.12 * B[7] + 0.12 * c.cav), h.mat == 25u); if (film > 0.02) { q.albedo = mix(q.albedo, soil(bed(p).x, B[3], B[7]), film * 0.92); q.rough = mix(q.rough, 0.9, film); } } if (h.mat == 9u && h.tag.y < 0.5 && m == 1u && k > 0.30) { q.albedo *= 1.0 - 0.35 * smoothstep(0.30, 0.5, k); q = wetten(q, smoothstep(0.30, 0.48, k) * 0.7); }
   if (h.mat == 9u && m == 8u && h.tag.x >= 2.0) { q.albedo = mix(q.albedo, vec3f(lum(q.albedo) * 1.25), 0.6); }

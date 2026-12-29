@@ -14,7 +14,7 @@ fn shaft(seed: u32) -> Dress {
     Dress { base: 0., dry: false, ice: false, cold: false, f: Field::new(vec![air]),
     o: Plan::default(), r: Dice(std::cell::RefCell::new(Rng::new(&[seed]))),
     seed, keep: vec![], banks: vec![], others: vec![], rooms: vec![], jets: vec![],
-    seen: HashMap::new(), feeder: None, lava: false, why: [0.; NC], many: HashMap::new() }
+    seen: HashMap::new(), skins: vec![], why: [0.; NC], many: HashMap::new() }
 }
 
 pub(in crate::scenes) fn cutting(kind: u32, seed: u32, at: Vec3) -> Alive {
