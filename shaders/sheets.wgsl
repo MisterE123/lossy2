@@ -7,8 +7,10 @@ struct OpticalLayer {
   @location(0) normalRange: vec4f,
   @location(1) waterLens: vec4f
 }
-fn waterLens(p: vec3f, n: vec3f, t: f32, bend: f32, air: f32, rough: f32) -> OpticalLayer {
-  return OpticalLayer(vec4f(n,t),vec4f(bend,air,rough,torchOn(p)));
+// The nearest joined sheet writes depth. In front of it, drops add
+// optical depths and their first moments, independent of draw order.
+fn waterLens(p: vec3f, n: vec3f, t: f32, bend: f32, air: f32, tau: f32) -> OpticalLayer {
+  return OpticalLayer(vec4f(n,t)*tau,vec4f(1.0,air,bend,torchOn(p))*tau);
 }
 struct SheetVertex {
   @builtin(position) c: vec4f,
@@ -29,7 +31,7 @@ fn joined(a: Parcel,b: Parcel) -> bool {
   let row = i/6u;
   let k = id*ROWS+row;
   if ((lips[id].links&2u)==0u || abs(ps[k].state)!=1) { return o; }
-  let older = id*ROWS+((row+127u)&127u);
+  let older = id*ROWS+((row+ROWS-1u)&(ROWS-1u));
   let a = ps[k];
   if (!joined(a,ps[k+ROWS]) || !joined(a,ps[older]) || !joined(ps[k+ROWS],ps[older+ROWS])) {return o;}
   // A fold can spread neighbouring lanes or pull two births apart.
@@ -45,7 +47,7 @@ fn joined(a: Parcel,b: Parcel) -> bool {
   if (span>4.5*ds || along>0.045+1.8*expected || area<1e-8) { return o; }
   let e = QQ[i%6u];
   let ss = id+u32(e.x>0.0);
-  let r = select(row,older&127u,e.y>0.0);
+  let r = select(row,older&(ROWS-1u),e.y>0.0);
   let idx0 = ss*ROWS+r;
   let p = ps[idx0];
   let l = lips[ss];
@@ -65,6 +67,13 @@ fn joined(a: Parcel,b: Parcel) -> bool {
   o.hurt = p.hurt + 0.36*smoothstep(1.3,4.0,span/ds);
   o.h0 = min(0.055, f32(p.ul)*1e-9*ds/(laneWidth(l)*area));
   o.edge = vec2f(select(1.0,0.0,(l.links&3u)!=3u),f32(l.seed&255u));
+  // A small leap meets moving water at both ends. Let the same bed
+  // show through at the join, even if a thick fold crosses a cell.
+  if ((l.links&16u)!=0u) {
+    let start = smoothstep(0.0,0.074,p.age);
+    let end = smoothstep(-0.01,0.098,p.p.y-l.end.y);
+    o.edge.x *= start*end;
+  }
   o.c = vw.vp*vec4f(o.p,1);
   return o;
 }
@@ -118,9 +127,8 @@ fn torn(u: f32, w: f32, size: f32, lng: f32, stretch: f32, s: f32) -> vec3f {
   let close = smoothstep(0.010,0.002,px);
   let ridge = sheetGrainAt(u+0.004*curl.x,w,164.0,24.0,s+7.5);
   let e = x.x - 0.5 * all + close*(1.35*ridge.x-0.10);
-  let cover = sat(0.5 + 0.42 * (log(max(h, 1e-6) / 0.00035) + e) / sqrt(left + 0.01));
-  let r = h33(vec3f(i.c.xy, vw.misc.x * 7.0 + s + 0.5));
-  if (cover < 0.02 + 0.96 * r.x) {
+  let cover = smoothstep(0.0,0.52,rim)*sat(0.5 + 0.42 * (log(max(h, 1e-6) / 0.00035) + e) / sqrt(left + 0.01));
+  if (cover < 0.025) {
     discard;
   }
   let hh = min(0.042,h * exp(min(e + 0.5 * left, 3.0)));
@@ -130,98 +138,102 @@ fn torn(u: f32, w: f32, size: f32, lng: f32, stretch: f32, s: f32) -> vec3f {
   let side = select(1.0, -1.0, dot(n, d) > 0.0);
   let fine = close*(ridge.yz*vec2f(0.0015,0.003)+curl.yz*vec2f(0.003,0.005));
   n = normalize(n * side - i.tu / su * (0.5 * sx + fine.x) - i.tw / sw * (0.5 * sy + fine.y));
-  let air = 0.54*(1.0-exp(-hh*(3.0+65.0*smoothstep(0.26,1.2,D))));
-  return waterLens(i.p,n,t,min(0.11,0.012+hh*3.0),air,0.14+0.18*sat(sqrt(left)));
+  let air = 0.28*(1.0-exp(-hh*(1.0+48.0*smoothstep(0.34,1.2,D))));
+  return waterLens(i.p,n,t,min(0.073,0.007+hh*2.7),air,3.2*cover);
 }
-// ---- loose water: a parcel is a small cloud of drops, all of one size and as many as its volume makes. Where a drop is bigger than a pixel the drops are seen, one by one; where not, the share of the pixel they cover
-struct D { @builtin(position) c: vec4f, @location(0) p: vec3f, @location(1) uv: vec2f, @location(2) @interpolate(flat) ax: vec3f, @location(3) @interpolate(flat) k: vec4f, @location(4) @interpolate(flat) rnd: vec3f }
+// A moving drop exposes a strip one diameter wide. Project the velocity
+// onto the image plane before expanding the footprint by half a shutter.
+struct D {
+  @builtin(position) c: vec4f,
+  @location(0) p: vec3f,
+  @location(1) uv: vec2f,
+  @location(2) @interpolate(flat) ax: vec3f,
+  @location(3) @interpolate(flat) k: vec4f,
+  @location(4) @interpolate(flat) rnd: vec3f,
+  @location(5) @interpolate(flat) gas: f32,
+  @location(6) @interpolate(flat) range: f32
+}
 @vertex fn vs_drop(@builtin(vertex_index) i: u32, @builtin(instance_index) id: u32) -> D {
   var o: D;
-  o.c = vec4f(2.0, 2.0, 2.0, 1.0);
+  o.c = vec4f(2.0,2.0,2.0,1.0);
   let p = ps[id];
-  if (p.state < TORN_DROP) {
-    return o;
-  }
-  let r = h33(vec3f(f32(id), f32(p.born), 3.0));
-  let e = p.p - vw.eye.xyz;
-  let t = length(e);
-  let R = 0.012 + min(0.095,0.105*p.age);
-  let v = p.v;
-  let ax = normalize(v - e * dot(v, e) / (t * t) + 1e-5);
-  let sd = normalize(cross(ax, e));
-  let size = max(p.diameter, 0.3) * 0.001;
-  let blur = length(v - e * dot(v, e) / (t * t)) * 0.002;
-  let L = R * (1.25 + 0.15 * length(v));
-  let q = QQ[i];
-  o.uv = q * vec2f(R, L);
-  o.p = p.p + sd * o.uv.x + ax * o.uv.y;
+  if (p.ul<=0 || p.state==FREE) {return o;}
+  let contact = p.state==SLIDE;
+  let l = lips[id/ROWS];
+  let r = h33(vec3f(l.u*120.0,f32(p.born),f32(l.seed&4095u)));
+  let e = p.p-vw.eye.xyz;
+  let t = max(length(e),0.001);
+  let v = p.v - e*dot(p.v,e)/(t*t);
+  let ax = normalize(v + 0.0001*vw.up.xyz);
+  let sd = normalize(cross(ax,e));
+  let size = select(max(p.diameter,0.35)*0.001,0.003,contact);
+  let halfBlur = length(v)/120.0;
+  // A splash contains only a small share of a parcel. It cannot
+  // fill the footprint of the incoming bundle with parallel drops.
+  let cone = select(0.017+min(0.057,0.068*p.age),0.007+0.006*r.x+min(0.014,0.036*p.age),p.state==SPLASH);
+  let R = select(cone,clamp(l.ds*1.18,0.009,0.053),contact);
+  let L = halfBlur + R*select(1.24,1.8,contact);
+  let volume = f32(p.ul)*1e-9;
+  let lump = gn(vec3f(l.u*4.6,f32(p.born)*0.165,41.2));
+  let tau = volume*1.5/(size*3.14159*R*L)*exp(2.8*lump-0.48);
+  o.uv = QQ[i]*vec2f(R,L);
+  o.p = p.p+sd*o.uv.x+ax*o.uv.y;
   o.ax = ax;
-  // clots and gaps: neighbours on the line, and those born one after another, are thick or thin together; on the whole as much water as before
-  let K = ROWS;
-  let u = lips[id / K].u;
-  let lump = 2.6 * gn(vec3f(u * 1.6, f32(p.born)/60.0 * 5.0, 40.0)) + 2.2 * gn(vec3f(u * 5.0, f32(p.born)/60.0 * 17.0, 50.0));
-  o.k = vec4f(size, blur, exp(1.5 * lump - 1.1) * (f32(p.ul)*1e-9) * 1.5 / size / (3.1416 * R * L * 0.30), R / L);
-  o.rnd = vec3f(r.xy, R);
-  o.c = vw.vp * vec4f(o.p, 1.0);
+  o.range = t;
+  o.k = vec4f(size,halfBlur,tau,L);
+  o.rnd = vec3f(r.xy,R);
+  o.gas = select(0.036 + 0.20*smoothstep(3.5,10.5,length(p.v)),0.032,p.state==SPLASH);
+  if (contact) {o.gas = -1.0;}
+  o.c = vw.vp*vec4f(o.p,1);
   return o;
 }
 @fragment fn fs_drop(i: D) -> OpticalLayer {
-  let v = i.p - vw.eye.xyz;
+  let v = i.p-vw.eye.xyz;
   let t = length(v);
-  let e = v / t;
-  let px = t * vw.px.z;
+  let e = v/t;
+  // Varying the pitch across one footprint turns straight streaks
+  // into concentric arcs. Filter at the centre, in material space.
+  let px = max(i.range*vw.px.z,0.0002);
   let R = i.rnd.z;
-  let q = i.uv * vec2f(1.0, i.k.w) / R;
-  let r2 = dot(q, q);
-  if (r2 > 1.0) {
-    discard;
+  let q = i.uv/vec2f(R,i.k.w);
+  let r2 = dot(q,q);
+  if (r2>=1.0) {discard;}
+  let rad = 0.5*i.k.x;
+  let reach = i.k.y;
+  let s = i.rnd.xy*25.0;
+  let fold = sheetGrainAt(i.uv.x+s.x*R,i.uv.y+s.y*i.k.w,2.6/R,1.65/i.k.w,2.0);
+  // A cross section integrated over the pixel footprint. Stretch the
+  // fine structure along the shutter, right down to a single streak.
+  let band = max(1.60*rad,0.0006);
+  let ridges = sheetGrainAt(i.uv.x+s.x*band,i.uv.y+s.y*max(band,reach),0.55/band,1.32/max(band,reach),6.0);
+  let detail = smoothstep(0.23,1.25,rad/px);
+  let streak = exp(2.45*fold.x-0.47+detail*(3.1*ridges.x-0.50));
+  let body = i.k.z*3.6*exp(-2.0*r2)*(1.0-r2)*streak;
+  var tau = body;
+  let sd = normalize(cross(i.ax,e));
+  var slope = vec2f(fold.y*R,fold.z*i.k.w)*0.49;
+  slope.x += ridges.y*band*detail*1.9;
+  if (detail>0.0 && i.gas>=0.0) {
+    let cell = vec2f(5.5*band,2.5*reach+6.0*band);
+    let xy = i.uv/cell+s;
+    let shift = h33(vec3f(floor(xy.x),s));
+    let uv = vec2f(xy.x,xy.y+shift.x);
+    let h = h33(vec3f(floor(uv),s.x*71.0));
+    let dr = rad*(0.55+0.9*h.x*h.x);
+    let z = (fract(uv)-0.5)*cell - (h.yz-0.5)*vec2f(2.8*band,2.0*band);
+    let width = dr+0.85*px;
+    let share = dr/width*exp(-1.8*pow(abs(z.x)/width,2.0));
+    let trail = share*(1.0-smoothstep(0.64*reach,reach+width,abs(z.y)));
+    let resolved = trail*min(1.0,cell.x*cell.y*i.k.z/(4.0*dr*(reach+dr)));
+    let sparse = min(1.0,0.10+0.22*i.k.z);
+    tau = mix(body,body*sparse+resolved*(1.0-r2)*1.6,detail);
+    slope.x += trail*z.x/width;
   }
-  let s = i.rnd.xy * 40.0;
-  let ragged = sheetGrainAt(i.uv.x + s.x, i.uv.y * 0.45 + s.y, 0.9 / R, 0.9 / R, 1.0).x * 1.5 + sheetGrainAt(i.uv.x + s.x, i.uv.y * 0.35 + s.y, 2.7 / R, 2.7 / R, 2.0).x * 1.1;
-  // how much of the picture here is covered: thinner to the rim, in strands and clots inside
-  // Intermittent bundles stretched along the projected velocity.
-  // The small ridges travel with each cloud, including in a still camera.
-  let streak = sheetGrainAt(i.uv.x+s.x,i.uv.y+s.y,154.0,14.0,6.0);
-  let ridge = streak.x*smoothstep(0.013,0.003,px);
-  let a = i.k.z * exp(2.7*ridge-0.53-3.2 * r2) * (1.0 - r2) * exp(2.4 * ragged - 0.9);
-  let size = i.k.x;
-  let r = h33(vec3f(i.c.xy, vw.misc.x * 5.0 + i.rnd.x * 900.0));
-  var n = -e;
-  let sd = normalize(cross(i.ax, e));
-  let near = smoothstep(0.9, 0.45, px / size);
-  var cover = 1.0 - exp(-a);
-  if (near > 0.0) {
-    var own = 0.0;
-    // three crossing sets of places, each row shifted by chance, each drop with its own size: no rows to be seen
-    for (var j = 0; j < 3; j++) {
-      let w = (f32(j) - 1.0) * 0.14 + (i.rnd.x - 0.5) * 0.3;
-      let x = vec2f(i.uv.x + i.uv.y * w, i.uv.y - i.uv.x * w) + s + f32(j) * 3.7;
-      let big = 0.6 + 0.45 * f32(j);
-      let g = vec2f(3.2 * size * big, 3.4 * size * big + 1.5 * i.k.y);
-      let kx = floor(x.x / g.x);
-      let h0 = h33(vec3f(kx, i.rnd.x * 700.0, f32(j)));
-      let y = x.y / g.y + h0.x * 17.0;
-      let k = vec2f(kx, floor(y));
-      let h = h33(vec3f(k, i.rnd.x * 700.0 + f32(j) * 31.0));
-      let rad = 0.5 * size * big * (0.6 + 0.8 * h.z * h.z);
-      let d = vec2f(x.x - (kx + 0.5) * g.x, (y - k.y - 0.5) * g.y) - (h.xy - 0.5) * max(g - 2.0 * vec2f(rad, rad + 0.5 * i.k.y), vec2f(0.0));
-      let m = vec2f(d.x, sign(d.y) * max(abs(d.y) - 0.5 * i.k.y, 0.0)) / rad;
-      let in_ = dot(m, m);
-      let there = 1.0 - exp(-0.33 * a * g.x * g.y / (3.1416 * rad * rad + 2.0 * rad * i.k.y));
-      if (in_ < 1.0 && fract(h.x * 7.0 + h.y * 13.0) < there) {
-        own = 1.0;
-        n = normalize(sd * m.x + i.ax * m.y - e * sqrt(max(1.0 - in_, 0.0)));
-      }
-    }
-    cover = mix(cover, max(own, sat((a - 2.0) * 0.4)), near);
-  }
-  if (near < 1.0) {
-    n = normalize(mix(normalize(1.3 * (sd * q.x + i.ax * q.y) - e * sqrt(1.0 - r2 * 0.9) + 0.9 * (sd * (sheetGrainAt(i.uv.x + s.x, i.uv.y + s.y, 1.6 / R, 1.6 / R, 4.0).x) + i.ax * sheetGrainAt(i.uv.x + s.x, i.uv.y + s.y, 1.6 / R, 1.6 / R, 5.0).x)), n, near));
-  }
-  if (cover < 0.01+0.98*r.y) {
-    discard;
-  }
-  let airy = mix(0.29,0.065,near*exp(-a))*(0.65+0.58*sat(a*0.34));
-  let tilted = normalize(n+sd*clamp(streak.y*0.002,-0.55,0.55));
-  return waterLens(i.p,tilted,t,0.024,airy*clamp(1.0+ridge,0.22,1.7),0.18);
+  if (tau<0.003) {discard;}
+  let n = normalize(-e+sd*slope.x+i.ax*slope.y);
+  let air = select(i.gas*clamp(0.91+1.3*detail*ridges.x+0.82*fold.x,0.04,1.8),-0.08,i.gas<0.0);
+  // The air grid knows the smoothed wall. Include the film on top
+  // of the finer relief when the eye is nearly tangent to it.
+  let visible = select(t,max(0.01,t-0.039),i.gas<0.0);
+  return waterLens(i.p,n,visible,0.048,air,min(tau,3.8));
 }

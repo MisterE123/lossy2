@@ -189,6 +189,12 @@ fn roofOf(p: Pot, deep: f32) -> f32 { return select(1e9, p.b + deep, p.s > p.b +
   var injected = 0.0; var sills = vec4f(me.b);
   for (var i = 0; i < 4; i++) { let b = n[i]; if (!b.ok) { continue; } fall += abs(b.r - me.r); let there = wsb[wvAt(at[i]) + SILT].xyz; let hb = min(b.s - b.b, there.z); if (hb > 0.003) { sum += b.s - b.r; many += 1.0; } let l = max(me.b, b.b); let way = dt / WD * go[i]; let was = dh;
     if (way > 0.0) { let q = way * mine * clamp(min(me.b + deep, roofOf(b, there.z)) - l, 0.0, 2.5); dh -= q; dm -= m.xy * q / max(deep, FILM); } else { let q = -way * theirs[i] * clamp(min(b.b + hb, roof) - l, 0.0, 2.5); dh += q; dm += there.xy * q / max(hb, FILM); } went[i] = was - dh; sills[i] = l;
+    // Exchange entrained air across submerged faces. This spreads
+    // a plunging plume even where its net horizontal current is small.
+    if (wu.eye.w>0.5 && min(deep,hb)>0.01 && min(me.s,b.s)-l>0.01) {
+      let adjacent = airOf(wsb[wvAt(at[i])].w);
+      gas += (adjacent-carried)*vec2f(0.036,0.012);
+    }
     // Use the signed, limited transfer itself, exactly once on either side.
     if (went[i] > 0.0) {
       gas -= carried * (went[i] / max(deep, FILM));

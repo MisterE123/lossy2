@@ -8,7 +8,7 @@ struct Parcel {
   p: vec3f, ul: i32, v: vec3f, state: i32,
   hurt: f32, born: u32, age: f32, diameter: f32
 }
-const ROWS = 128u;
+const ROWS = 256u;
 const FREE = 1;
 const SLIDE = -1;
 const TORN_DROP = 2;

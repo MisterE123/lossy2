@@ -7,6 +7,9 @@ const WD = 0.08;
 const SILT = 65536u;
 // and behind those the current that the plan has worked out for each (the map's water on its way from spring to outlet): along x and z (m/s), and 1 where the rock lies on the water, so that no slope of the surface can drive it; and for which height of the walker the water here was chosen (wu.at.x then)
 const DRIFT = 131072u;
+// After pressure and the eight impact rings, the last wet contact in
+// each vertical line. Height, time, film depth and world key.
+const SKIN_AT = 327696u;
 // So much water clings to rough rock and does not flow (m)
 const FILM = 0.0005;
 const CN = 384;

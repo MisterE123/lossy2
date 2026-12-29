@@ -44,15 +44,18 @@ fn receiver(x: vec3f) -> i32 {
 fn pay(l: Lip, p: Parcel, amount: i32, k0: i32, warm: bool) {
   if (warm || amount == 0) { return; }
   var k = k0;
+  if (k < 0) { k = receiver(p.p); }
   if (k < 0 && (l.links & 4u) != 0u) { k = receiver(l.end); }
   if (k < 0) {
     atomicAdd(&account[BOOK+2u], amount);
     return;
   }
+  atomicAdd(&account[BOOK+7u],amount);
   let at = 4u*u32(k);
   let speed = max(0.0,-p.v.y);
   let a = f32(amount);
-  let gas = a * min(2.8,0.056*max(0.0,speed*speed-0.36));
+  let lost = max(0.0,speed*speed-0.36);
+  let gas = a * min(1.65,0.16*lost);
   atomicAdd(&account[at],amount);
   atomicAdd(&account[at+1u],i32(round(a*p.v.x*0.1)));
   atomicAdd(&account[at+2u],i32(round(a*p.v.z*0.1)));
@@ -89,13 +92,20 @@ fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
   v += side*(0.20*speed*gn(s*vec3f(1.45,1.8,1.0)+4.6));
   if (l.v.y > -0.01) {
     x.y += depth*(0.58+0.33*eddy.y+0.14*fine);
+    if ((l.links&16u)!=0u) {
+      // Small cascades leave the current near the top of the cascade.
+      v.y += min(0.6,speed*0.26)*(0.62+eddy.z);
+      x += l.v*(0.046*eddy.x);
+      x.y += 0.014;
+    }
     if (source) {
-      x.y += clamp(wsa[k].x,-0.025,0.06);
+      x.y += clamp(wsa[k].x,-0.016,0.036);
       let drift = clamp(wsa[k].yz-l.v.xz,vec2f(-0.45),vec2f(0.45));
       v += vec3f(drift.x,0.0,drift.y)*0.32;
     }
   }
-  return Parcel(x,amount,v,FREE,0.0,t,0.0,0.0);
+  let shear = 0.39*min(2.5,speed/sqrt(9.81*depth));
+  return Parcel(x,amount,v,FREE,select(0.0,shear,(l.links&16u)!=0u),t,0.0,0.0);
 }
 fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   var p = old;
@@ -105,12 +115,19 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let drag = select(0.009,0.29/max(p.diameter,0.3),p.state >= TORN_DROP);
   p.v /= 1.0+DT*speed*drag;
   p.v.y -= 9.81*DT;
+  let previous = p.p;
   p.p += DT*p.v;
   let c = vec2i(floor(p.p.xz/WD));
-  let k = poolCell(c,l.end.y);
+  // A planned course may end on a dry shelf. Its last surveyed
+  // height is no receiver. Keep following the parcel to live water.
+  let wet = (l.links&4u)!=0u;
+  var k = poolCell(c,select(p.p.y,l.end.y,wet));
+  if (!wet && k>=0 && wbd[k].y>=l.p.y-0.04) { k = -1; }
+  let cascade = (l.links&16u)!=0u;
+  if (cascade && k>=0 && (wbd[k].y>l.p.y-0.024 || distance(p.p.xz,l.p.xz)<0.09)) {k = -1;}
   var top = l.end.y;
   if (k >= 0) { top = wbd[k].y + wsa[k].x; }
-  if (p.v.y < 0.0 && p.p.y <= top && p.age > DT && (k >= 0 || (l.links & 4u) != 0u)) {
+  if (p.v.y < 0.0 && p.p.y <= top && p.age > DT && (k >= 0 || wet)) {
     let jump = p.state != SPLASH && speed>1.25 && r.z<0.84;
     let thrown = select(0,i32(f32(p.ul)*(0.025+0.065*r.y)),jump);
     pay(l,p,p.ul-thrown,k,warm);
@@ -125,24 +142,61 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
     } else { p.state = 0; }
     return p;
   }
-  var d = 1e3;
-  if (p.age>0.032 || p.state==SLIDE) { d = rockAir(p.p); }
-  if (d > -100.0 && d < 0.024) {
+  // Sweep the last part of a fast cascade. Air samples saturate six cm
+  // inside rock, where the gradient may already have vanished.
+  let riding = old.state==SLIDE;
+  let gap = select(0.024,0.035,riding);
+  var d = 1000.0;
+  if (p.age>0.032 || riding) {
+    d = rockAir(p.p);
+    if (!riding && speed>4.8 && d<0.0 && d> -100.0) {
+      let midpoint = 0.5*(previous+p.p);
+      let h = rockAir(midpoint);
+      if (h<gap && h> -100.0) {d=h; p.p=midpoint;}
+    }
+  }
+  if (d> -100.0 && d<gap) {
     let n = rockNormal(p.p);
     let vn = min(dot(p.v,n),0.0);
-    p.p += n*min(0.18,0.024-d);
+    p.p += n*(0.028-d);
     p.v -= vn*n;
-    if (vn < -2.65 || p.state >= TORN_DROP) {
-      p.v = p.v*0.65 - vn*(n*(0.14+0.27*r.y)+0.31*(r-0.5));
-      if (p.state != SPLASH) { p.state = TORN_DROP; }
-      p.diameter = 0.52+3.8*r.x;
-    } else {
-      p.state = SLIDE;
-      let h = clamp(l.flux/max(speed,0.2),0.001,0.12);
-      p.v /= 1.0+DT*0.07*speed/(8.0*h);
-      p.hurt = min(0.58,p.hurt+0.006);
+    // A fast bead skips off a grazing strike. A slower one wets the
+    // rock. Never pin an outgoing jet to the wall it just cleared.
+    let thickness = clamp(l.flux/max(speed,0.2),0.0025,0.085);
+    let skip = smoothstep(0.55,3.4,-vn+0.37*speed);
+    if (!riding && (p.state==SPLASH || (p.state>=TORN_DROP && r.y<0.76*skip) || (vn< -3.3 && r.y<0.81))) {
+      p.v = p.v*0.78-vn*(n*(0.16+0.26*r.y)+0.24*(r-0.5));
+      if (p.state!=SPLASH) {p.state=TORN_DROP;}
+      p.hurt=2.0;
+      p.diameter=0.85+3.2*r.x;
+    } else if (dot(p.v,n)<0.08) {
+      // A sliding parcel continues to own its volume on the rock.
+      p.state=SLIDE;
+      let drain = l.end-p.p;
+      let tangent = drain-dot(drain,n)*n;
+      if (wet && dot(tangent,tangent)>0.0001) {
+        // In a shallow hollow, head builds towards the mapped drain.
+        p.v += normalize(tangent)*DT*max(0.0,3.2-2.5*length(p.v));
+      }
+      p.v /= 1.0+DT*0.026*length(p.v)/(8.0*thickness);
+      p.hurt=clamp(0.86*p.hurt+0.08*abs(vn),0.08,0.75);
+      p.diameter=thickness*1000.0;
+      if (!warm && !riding) {atomicAdd(&account[BOOK+6u],1);}
     }
-  } else if (p.state == SLIDE) { p.state = FREE; }
+    let touch = vec2i(floor(p.p.xz/WD));
+    if (!warm && wvIn(touch)) {
+      // Wetness records contact but owns no second copy of the flow.
+      // Prefer the thickest touch this step, then the highest.
+      let y = i32(clamp(32768.0+(p.p.y-wu.at.x)*1000.0,0.0,65535.0));
+      let film = i32(round(thickness*select(0.38,1.0,p.state==SLIDE)*1e5));
+      atomicMax(&account[BOOK+32u+wvAt(touch)],(film<<16u)|y);
+    }
+  } else if (riding) {
+    // Past the rim an isolated rivulet must be drawable without a quad.
+    p.state = TORN_DROP;
+    p.diameter = 2.2+2.6*r.x;
+    p.age = min(p.age,0.22);
+  }
   if (p.state == FREE) {
     p.hurt += DT*speed/(6.0*pow(max(l.flux,1e-6),0.32));
     if (p.hurt > 1.42+0.88*r.z) {
@@ -151,7 +205,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
       p.diameter = 1.25+4.2*r.y*r.y;
     }
   }
-  if (p.p.y < l.end.y-0.08 && p.v.y<0.0) {
+  if (!wvIn(c) && !wet && p.p.y < l.end.y-0.08 && p.v.y<0.0) {
     pay(l,p,p.ul,k,warm);
     p.ul = 0;
     p.state = 0;
@@ -164,7 +218,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let l = lips[g.x/ROWS];
   let now = u32(wu.rain.y)/2u + 32768u;
   let latest = (now-1u)/l.stride;
-  let birth = (latest-((latest-g.x)&127u))*l.stride;
+  let birth = (latest-((latest-g.x)&(ROWS-1u)))*l.stride;
   var p = launchParcel(l,birth%32768u,true);
   for (var i=birth; i<now && p.ul>0; i++) { p = travelParcel(l,p,true); }
   parcels[g.x] = p;
@@ -173,8 +227,11 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   let l = lips[g.x/ROWS];
   let now = u32(wu.rain.y)/2u;
   var p = parcels[g.x];
-  if (now%l.stride==0u && ((now/l.stride)&127u)==(g.x&127u)) {
-    if (p.ul>0) { pay(l,p,p.ul,receiver(p.p),false); }
+  if (now%l.stride==0u && ((now/l.stride)&(ROWS-1u))==(g.x&(ROWS-1u))) {
+    if (p.ul>0) {
+      atomicAdd(&account[BOOK+5u],p.ul);
+      pay(l,p,p.ul,-1,false);
+    }
     p = launchParcel(l,now,false);
   }
   if (p.ul>0) { p = travelParcel(l,p,false); }
@@ -191,6 +248,11 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
       wsa[slot] = vec4f((vec2f(c)+0.5)*WD,wu.at.z,0.013);
       wsa[slot+1u] = vec4f(wbd[id].y);
     }
+  }
+  let film = atomicExchange(&account[BOOK+32u+k],0);
+  if (film>0) {
+    let y = wu.at.x+f32((film&65535)-32768)*0.001;
+    wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,wvKey(cellOf(g)));
   }
   let at = 4u*k;
   let ul = atomicExchange(&account[at],0);

@@ -1,4 +1,4 @@
-//! Fixed lanes along each supplying line. A lane owns 128 consecutive births.
+//! Fixed lanes along each supplying line. A lane owns 256 consecutive births.
 //! Positions and fluxes are in SI units except at the Jet boundary (litres/s).
 use crate::{gpu::Gpu,plan::Plan};
 use glam::*;
@@ -15,7 +15,7 @@ struct Lip {
     end: Vec3, under: f32,
     u: f32, seed: u32, links: u32, stride: u32,
 }
-const ROWS:u32=128;
+const ROWS:u32=256;
 fn lines(plan:&Plan,eye:Vec3)->Vec<Lip>{
     let mut out=Vec::new();
     for f in &plan.supplies {
@@ -25,7 +25,7 @@ fn lines(plan:&Plan,eye:Vec3)->Vec<Lip>{
         let width=(2.0*j.w).max(0.008);
         let n=(width/0.042).ceil().max(3.0) as u32;
         let ds=width/n as f32;
-        let stride=if j.p.y-f.end.y>15.0 {2} else {1};
+        let stride=if j.p.y-f.end.y>30.0 {2} else {1};
         // End points own half a lane. Taper the sides without changing the integral.
         let weight=|i:u32| {let x=2.0*i as f32/n as f32-1.0; 1.0-0.74*x*x};
         let sum:f32=(0..n).map(weight).sum();
@@ -37,7 +37,84 @@ fn lines(plan:&Plan,eye:Vec3)->Vec<Lip>{
                 links:u32::from(i>0)+2*u32::from(i<n)+4*u32::from(f.wet)+8*u32::from(j.under<f32::MAX),stride});
         }
     }
+    steps(plan,eye,&mut out);
     out
+}
+
+// A broken grade in a running channel is another lip. Use the physical
+// film level from Water::over, not the buried interpolation surface.
+// Estimate the part of the face discharge which clears the step from
+// the fall of the bed in excess of a ballistic flight across that face.
+fn steps(plan:&Plan,eye:Vec3,out:&mut Vec<Lip>) {
+    use crate::plan::{WET,HIGH};
+    let anchor=(eye/3.0).round()*3.0;
+    let mut sites=Vec::new();
+    for w in &plan.waters {
+        if w.gone() || !w.celled() || w.mask[3]&4095==0 || w.flow>1.0 {continue;}
+        if anchor.clamp(w.lo.min(w.hi),w.lo.max(w.hi)).distance(anchor)>9.0 {continue;}
+        let origin=w.lo.xz();
+        let size=ivec2(w.mask[1] as i32,w.mask[2] as i32);
+        let mid=((anchor.xz()-origin)/WET).floor().as_ivec2();
+        let start=(mid-32).max(IVec2::ZERO);
+        let stop=(mid+32).min(size);
+        let at=(w.mask[0]-1) as usize;
+        let len=(size.x*size.y) as usize;
+        if plan.marks.len()<at+len*3 {continue;}
+        let cell=|a:IVec2| {
+            if a.min_element()<0 || a.cmpge(size).any(){return None;}
+            let i=at+(a.x+a.y*size.x) as usize;
+            let c=plan.marks[i];
+            if c&(1<<25)==0 {return None;}
+            let film=(c>>16 & if w.mask[3]&HIGH!=0 {15} else {255})==0;
+            let p=origin+(a.as_vec2()+0.5)*WET;
+            let (y,b,open)=w.over(&plan.marks,p.x,p.y)?;
+            if (!open && !film) || y-b<0.005 {return None;}
+            let bits=plan.marks[i+len] as i32;
+            let v=vec2(((bits<<20)>>20) as f32,((bits<<8)>>20) as f32)*0.004;
+            Some((vec3(p.x,y,p.y),y-b,film,v))
+        };
+        for z in start.y..stop.y {for x in start.x..stop.x {
+            let here=ivec2(x,z);
+            let Some((p,h,film,flow))=cell(here) else {continue};
+            if (p.y-anchor.y).abs()>6.0 || h>0.48 {continue;}
+            let mut best=0.0;
+            let mut face=None;
+            for d in [IVec2::X,IVec2::Y,IVec2::NEG_X,IVec2::NEG_Y] {
+                let Some((q,_,next,v))=cell(here+d) else {continue};
+                let drop=p.y-q.y;
+                if !(film || next) || !(0.045..1.35).contains(&drop) {continue;}
+                let along=d.as_vec2();
+                let run=flow.dot(along).max(v.dot(along)*0.5);
+                if run<=0.025 {continue;}
+                let speed=run.max((9.81*drop).sqrt()*0.65).min(4.0);
+                let lift=drop-4.905*(0.12/speed).powi(2);
+                let score=run*lift;
+                if score>best {
+                    best=score;
+                    let flux=h.min(0.095)*run.min(3.8)*(lift/(drop+0.035)).clamp(0.0,0.77);
+                    face=Some((q,along,speed,flux));
+                }
+            }
+            let Some((q,a,speed,flux))=face else {continue};
+            if flux<0.00055 || plan.supplies.iter().any(|s|s.jet.p.distance(p)<s.jet.w+0.24) {continue;}
+            let dir=vec3(a.x,0.0,a.y);
+            let key=p.x.to_bits().wrapping_mul(0x9e3779b1)^p.z.to_bits().rotate_left(13)^dir.x.to_bits().rotate_left(8);
+            sites.push((p,q,dir,speed,flux,key));
+        }}
+    }
+    // An eye above a chute looks down its length. Ranking by 3D distance
+    // spent the entire budget on the water upstream, behind the walker.
+    let rank=|p:Vec3| ((p-anchor)*vec3(1.0,0.28,1.0)).length_squared();
+    sites.sort_by(|a,b|rank(a.0).total_cmp(&rank(b.0)).then(a.5.cmp(&b.5)));
+    for (p,end,dir,speed,flux,seed) in sites.into_iter().take(48) {
+        let side=dir.cross(Vec3::Y);
+        let ds=WET/5.0;
+        for i in 0..=5 {
+            let u=(i as f32-2.5)*ds;
+            out.push(Lip{p:p+dir*0.045+side*u,flux,v:dir*speed,ds,end,under:p.y-0.035,
+                u,seed,links:28+u32::from(i>0)+2*u32::from(i<5),stride:1});
+        }
+    }
 }
 
 struct Active {
@@ -60,7 +137,7 @@ impl Strands {
         })).collect();
         let (v,f)=(Ss::VERTEX,Ss::FRAGMENT);
         let draw_l=dl(g,&[(v,sb(true)),(v,sb(true)),(f,tx()),(f,wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering))]);
-        let paint=[("vs_sheet","fs_sheet"),("vs_drop","fs_drop")].into_iter().map(|(vs,fs)|rend(g,draw,vs,fs,&[fields,live,&draw_l],&[(Tf::Rgba16Float,false);2],Some(true))).collect();
+        let paint=[("vs_sheet","fs_sheet"),("vs_drop","fs_drop")].into_iter().map(|(vs,fs)|rend(g,draw,vs,fs,&[fields,live,&draw_l],&[(Tf::Rgba16Float,fs=="fs_drop");2],Some(fs=="fs_sheet"))).collect();
         Self{sim,paint,sim_l,draw_l,grain:None,active:None,layer:Self::targets(g,(1,1))}
     }
     fn targets(g:&Gpu,(w,h):(u32,u32))->[wgpu::TextureView;3]{
@@ -75,7 +152,7 @@ impl Strands {
         if self.active.as_ref().is_none_or(|a|a.keys!=keys){
             let lip=g.buf(&lips,Bu::STORAGE);
             let parcels=g.zeros(48*ROWS as u64*lips.len() as u64,Bu::STORAGE);
-            let sums=g.zeros(256*256*16+128,Bu::STORAGE);
+            let sums=g.zeros(256*256*20+128,Bu::STORAGE);
             let fly=g.bind(&self.sim_l,&[&lip,&parcels,&sums]);
             let (texture,smp)=self.grain.get_or_insert_with(||grain(g));
             let entries=[lip.as_entire_binding(),parcels.as_entire_binding(),wgpu::BindingResource::TextureView(texture),wgpu::BindingResource::Sampler(smp)];
@@ -169,6 +246,33 @@ mod tests {
     #[test] fn edge_shares_its_whole_current() {check_line(true,150.0);}
     #[test] fn opening_has_its_own_supply() {check_line(false,0.42);}
 
+    #[test] fn a_step_needs_discharge_and_a_drop() {
+        use crate::plan::*;
+        let mut plan=Plan::default();
+        plan.waters.push(Water {lo:Vec3::ZERO,hi:vec3(0.5,1.0,0.25),level:0.8,
+            flow:0.5,tint:Vec3::ONE,murk:0.0,mask:[1,2,1,slopes(0.3,1.0)]});
+        plan.marks=vec![wet_cell(0.0,0.0,false,0.0,true),wet_cell(-0.25,0.0,false,0.0,true),
+            current(Vec2::X,0.0),0,5<<18,5<<18];
+        let lips=lines(&plan,Vec3::ZERO);
+        assert_eq!(lips.len(),6);
+        assert!(lips.iter().all(|l|l.flux>0.0 && l.flux<=0.05 && l.end.y<l.p.y));
+        plan.marks[2]=0;
+        assert!(lines(&plan,Vec3::ZERO).is_empty());
+        plan.marks[2]=current(Vec2::X,0.0);
+        plan.marks[1]=plan.marks[0];
+        assert!(lines(&plan,Vec3::ZERO).is_empty());
+    }
+
+    #[test] fn steep_brook_has_live_steps() {
+        let eye=vec3(732.56,28.55,-363.02);
+        let caves=crate::scenes::get("caves").unwrap();
+        let plan=crate::trace::plan(&*caves,7|(1<<30),&crate::plan::Aabb::around(eye,Vec3::splat(12.0)));
+        let mut list=Vec::new();
+        steps(&plan,eye,&mut list);
+        assert!(list.iter().any(|l|l.p.distance(eye)<5.0 && l.p.x<731.5));
+        assert!(list.iter().any(|l|l.p.distance(eye)<5.0 && l.p.x>732.5));
+    }
+
     #[test] fn strand_programs() {
         for id in ["caves","sewers"] {
             let own=crate::scenes::get(id).unwrap().source();
@@ -193,18 +297,26 @@ mod tests {
         let g=crate::gpu::Gpu::new(&wgpu::Instance::default(),None).0;
         let own=crate::scenes::get("sewers").unwrap().source();
         let src=crate::gpu::compose("flow",&own,&["@","field.wgsl","wave.wgsl","flow.wgsl","parcels.wgsl","strands.wgsl"],false);
+        // A shelf across the edge flow, clear of the spring. Only the
+        // distance lookup changes. The production collision, runoff and
+        // receiver must carry the whole discharge past it.
+        let src=src.replace("//CAST d = airSoft(x);", "d = max(x.y-0.82,max(x.x-1.51,x.z-1.45));");
         let mut plan=Plan::default();
         plan.supplies.push(supply(true,1.2));
         let mut spring=supply(false,0.8);
         spring.jet.p.z=2.0;
+        // The map stopped following the spring on dry rock. Its
+        // parcels must continue down to the actual water at zero.
         spring.end.z=2.0;
+        spring.end.y=0.65;
+        spring.wet=false;
         plan.supplies.push(spring);
         let mut lips=lines(&plan,Vec3::ZERO);
         let st=Bu::STORAGE;
         let lip=g.buf(&lips,st);
-        let ps=g.zeros(48*128*lips.len() as u64,st);
-        let sums=g.zeros(65536*16+128,st);
-        let mut a=vec![[0.0f32;4];65536*5+16];
+        let ps=g.zeros(48*ROWS as u64*lips.len() as u64,st);
+        let sums=g.zeros(65536*20+128,st);
+        let mut a=vec![[0.0f32;4];65536*6+16];
         for v in &mut a[65536..131072] {v[2]=1.0;}
         let water=g.buf(&a,st);
         let mut beds=vec![[-1.0f32,0.0,1.0,1.0];65536];
@@ -221,7 +333,7 @@ mod tests {
             let c=if entry=="flyStrands" {bind(2,&[(0,&lip),(1,&ps),(2,&sums)])} else {bind(2,&[(2,&sums)])};
             (p,b,c)
         });
-        for t in 1..=488u32 {
+        for t in 1..=360+ROWS {
             if t==361 {
                 for l in &mut lips {l.flux=0.0;}
                 g.queue.write_buffer(&lip,0,cast_slice(&lips));
@@ -235,7 +347,7 @@ mod tests {
                 let mut c=e.begin_compute_pass(&Default::default());
                 for (i,(p,b,d)) in kernels.iter().enumerate(){
                     c.set_pipeline(p); c.set_bind_group(1,b,&[]); c.set_bind_group(2,d,&[]);
-                    if i==0 { c.dispatch_workgroups(2*lips.len() as u32,1,1); } else { c.dispatch_workgroups(32,32,1); }
+                    if i==0 { c.dispatch_workgroups(ROWS/64*lips.len() as u32,1,1); } else { c.dispatch_workgroups(32,32,1); }
                 }
             }
             g.queue.submit([e.finish()]);
@@ -245,8 +357,11 @@ mod tests {
         let water=g.read(&water);
         let landed:f64=cast_slice::<u8,[f32;4]>(&water)[..65536].iter().map(|x|x[0].max(0.0) as f64*0.0064).sum();
         println!("born {} uL, received {} uL, depth integral {landed} m3",totals[0],totals[1]);
+        assert_eq!(totals[0],totals[7],"some water never reached a column");
         assert_eq!(totals[0],totals[1]);
         assert_eq!(totals[2],0);
+        assert_eq!(totals[5],0,"expired with water still on the rock");
+        assert!(totals[6]>0,"nothing entered the rock film");
         assert!((totals[3] as f64/7_200_000.0-1.0).abs()<0.001);
         let drawn:f64=cast_slice::<u8,[f32;4]>(&water)[..65536].iter().map(|x|-x[0].min(0.0) as f64*0.0064).sum();
         assert!((drawn/0.0072-1.0).abs()<0.001);
