@@ -14,10 +14,7 @@ pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// surveys run beside the game: with few hands, so that the game keeps its pace
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
-    fn surface(&self,_seed:u32)->Option<desert::Desert>{None}
-    fn exterior(&self,_seed:u32,_eye:Vec3)->bool{false}
-    fn surface_plan(&self,_seed:u32,_at:glam::DVec2)->crate::far::Plan{Default::default()}
-    fn field_span(&self,_seed:u32,_eye:Vec3)->Vec3{self.span()}
+    fn pump_gauges(&self) -> bool { false }
     fn revision(&self) -> u64 { 0 }
     fn id(&self) -> &'static str; fn title(&self) -> &'static str; fn env(&self) -> Env { Env::default() }
     /// eye position and yaw (0 looks toward -z, positive turns left) of the first view
@@ -28,9 +25,6 @@ pub trait Scene: Send + Sync {
     fn soon(&self, _seed: u32, _a: &Aabb) {}
     /// how far the line of sight is followed to the exact surface (metres; 0: as the engine thinks best). Less is faster.
     fn near(&self) -> f32 { 0.0 }
-    /// Depth below an ordinary box face guaranteed opaque after surface relief.
-    /// Unknown materials, panes and perforated sheets offer no such guarantee.
-    fn opaque_depth(&self, _mat: u32) -> Option<f32> { None }
     /// places worth a visit inside this one, to jump to from the menu: name, eye, yaw, pitch. By default the views for test pictures; better: one for every kind of surroundings there is, with a name that says what it is
     fn spots(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { self.views(seed).into_iter().filter(|v| !["-close", "-up", "-floor", "-steps"].iter().any(|e| v.0.ends_with(e))).map(|(n, p, y, t)| { let far = n.starts_with("far"); let n = n.trim_start_matches("far-").replace(['-', '_'], " "); let cut = n.trim_end_matches(|c: char| c.is_ascii_digit()).len(); let (a, b) = n.split_at(cut); let mut c = a.trim().chars(); let mut o: String = c.next().map(|x| x.to_uppercase().collect::<String>()).unwrap_or_default() + c.as_str(); if !b.is_empty() { o += &format!(" {b}"); } if far { o += ", far off"; } (o, p, y, t) }).collect() }
     /// does this place hang paintings? Then `art(layer, uv, height in metres)` in its shader shows those of art.rs (choose with art::pick)
@@ -76,7 +70,10 @@ pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec!
 }
 /// benches, not places: left out of the menu and of leafing through
 pub const BENCHES: [&str; 5] = ["proof", "sample", "forms", "bench", "bunker"];
-pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
+mod pumpbench;
+pub fn get(id: &str) -> Option<Box<dyn Scene>> {
+    if id=="pumpbench" {return Some(Box::new(pumpbench::Basin));}
+    all().into_iter().find(|s| s.id() == id) }
 
 /// what a scene does not say about itself
 pub fn with_defaults(mut t: String) -> String {

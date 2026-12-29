@@ -24,7 +24,7 @@ impl Hinge {
     pub fn draw(self,angle:f32)->Alive{
         let a=self.yaw-angle;
         Alive{pos:self.pivot,kind:LEAF,size:Vec3::splat(3.3),count:6*12,
-            color:if self.metal{vec3(0.151,0.176,0.138)}else{vec3(0.116,0.158,0.164)},
+            color:if self.metal{vec3(0.151,0.176,0.138)}else{vec3(0.26,0.141,0.069)},
             seed:self.key as u32,par:vec4(a,self.width,self.height,1000.)}
     }
 }
@@ -62,10 +62,6 @@ impl Mechanisms {
     }
     fn angle(&self,h:Hinge)->f32{self.states.get(&h.key).copied().unwrap_or_default().angle}
     pub fn draw(&self,h:Hinge)->Alive{h.draw(self.angle(h))}
-    // The handle changes the goal before the first tick moves the leaf.
-    pub fn shut(&self,h:Hinge)->bool{
-        self.states.get(&h.key).is_some_and(|m|m.goal==0. && m.angle==0. && m.speed==0.)
-    }
     pub fn tick(&mut self,plan:&Plan,feet:Vec3,high:f32,dt:f32){
         self.near.clear();
         self.remainder+=dt.min(0.1);

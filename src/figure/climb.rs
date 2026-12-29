@@ -76,7 +76,7 @@ impl Figure {
         let hip = self.body.cores[PELVIS].x;
         let was = self.climb;
         self.climb = false;
-        if self.leading || self.sheer || self.limp>0. || w.low < 1. || (!moving && !grip) ||
+        if self.sheer || self.limp>0. || w.low < 1. || (!moving && !grip) ||
             self.arms.tired >= 1. && self.arms.shake >= 3. {
             self.arms.holds = [None;2];
         } else if self.arms.tired < 1. || was {

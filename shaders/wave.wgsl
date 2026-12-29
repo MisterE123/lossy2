@@ -56,8 +56,7 @@ fn useWaterPage(slot: i32) {
 fn pageLocal(c: vec2i) -> u32 { return u32((c.x&15) + (c.y&15)*16); }
 fn wvIn(c: vec2i) -> bool {return all(c>=wu.org.xy) && all(c<wu.org.xy+WN);}
 fn pageHead(c: vec2i) -> i32 {
-  if (!wvIn(c)) {return -1;}
-  let tile = (c-wu.org.xy)/16;
+  let tile = ((c-wu.org.xy)>>vec2u(4))&vec2i(15);
   return pageWord(tile.x+16*tile.y,3u).x;
 }
 // The contact being queried supplies the height. An explicit sheet
@@ -72,8 +71,13 @@ fn waterPage(c: vec2i, y: f32, sheet: i32) -> i32 {
   var distanceToWater = 1e9;
   var slot = pageHead(c);
   for (var layer=0; slot>=0 && layer<256; layer++) {
+    let address=pageWord(slot,0u);
+    if (any(address.xy!=(c&vec2i(-16)))) {
+      slot=pageWord(slot,3u).y;
+      continue;
+    }
     if (sheet>=0) {
-      if (pageWord(slot,0u).z==sheet) {return slot;}
+      if (address.z==sheet) {return slot;}
     } else {
       let at=256u*u32(slot)+pageLocal(c);
       let b=wbd[at];
@@ -132,7 +136,7 @@ fn wvInside(c: vec2i) -> vec4f {
   return b;
 }
 fn wvBed(c: vec2i) -> vec4f {
-  if (!wvIn(c)) {return vec4f(0);}
+  if (wu.org.w!=2 && !wvIn(c)) {return vec4f(0);}
   return wvInside(c);
 }
 fn litBed(c:vec2i) -> vec4f {
