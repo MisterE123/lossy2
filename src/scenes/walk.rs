@@ -1,49 +1,24 @@
 //! Can one get everywhere that looks open, and out again? A flood over the ground: steps of 0.38 m, jumps of 0.8 m, crawls under 0.6 m. Run: cargo test --release walk_all -- --nocapture (SCENE, SEED, POS=x,y,z, SIZE)
 use super::*;
 const H: f32 = 0.12;
-pub(super) struct F { ps: Vec<Prim>, g: crate::grid::Grid, solid: bool, thin: f32, relief: Option<fn(&Prim, Vec3, f32) -> f32> }
-impl F { pub(super) fn d(&self, w: Vec3) -> f32 { let c = (w / 2.0).floor(); let i = [c.x as i32 - self.g.org[0], c.y as i32 - self.g.org[1], c.z as i32 - self.g.org[2]]; if (0..3).any(|k| i[k] < 0 || i[k] >= self.g.dim[k] as i32) { return if self.solid { -1.0 } else { 1.0 }; } let cell = self.g.cells[(i[0] as u32 + self.g.dim[0] * (i[1] as u32 + self.g.dim[1] * i[2] as u32)) as usize]; let mut d = if self.solid { -1.4f32 } else { 1.4 }; let mut m: Option<&Prim> = None; let mut based = false; let mut amp = 1.0f32; let mut mac: Option<f32> = None; let mut grown = false;
+struct F { ps: Vec<Prim>, g: crate::grid::Grid, solid: bool, thin: f32, relief: Option<fn(&Prim, Vec3, f32) -> f32> }
+impl F { fn d(&self, w: Vec3) -> f32 { let c = (w / 2.0).floor(); let i = [c.x as i32 - self.g.org[0], c.y as i32 - self.g.org[1], c.z as i32 - self.g.org[2]]; if (0..3).any(|k| i[k] < 0 || i[k] >= self.g.dim[k] as i32) { return if self.solid { -1.0 } else { 1.0 }; } let cell = self.g.cells[(i[0] as u32 + self.g.dim[0] * (i[1] as u32 + self.g.dim[1] * i[2] as u32)) as usize]; let mut d = if self.solid { -1.4f32 } else { 1.4 }; let mut m: Option<&Prim> = None; let mut based = false; let mut amp = 1.0f32; let mut mac: Option<f32> = None; let mut grown = false;
     for k in cell[0]..cell[0] + cell[1] { let p = &self.ps[self.g.idx[k as usize] as usize]; if p.layer >= 4 && !grown { grown = true; if let (Some(r), Some(q)) = (self.relief, m) { if d.abs() < 0.5 { let v = r(q, w, amp); d += v; mac = Some(v); based = true; } } } if p.op == 2 || w.cmplt(p.lo - 1.5).any() || w.cmpgt(p.hi + 1.5).any() { continue; } let mut e = crate::sdf::prim(p, w); let mut keep = false; if self.relief.is_some() { amp = caverns::mixed(amp, p, d, e); if let Some(v) = mac { if caverns::shaped(p) { keep = true; e += if p.op == 0 { v } else { -v }; } } } match p.op { 0 => { if e < d { m = Some(p); based = keep; } d = crate::sdf::smin(d, e, p.blend) } 1 => { if -e > d { m = Some(p); based = keep; } d = -crate::sdf::smin(-d, e, p.blend) } _ => d = d.max(e) } } if let (Some(r), Some(q), true, false) = (self.relief, m, d.abs() < 0.5, based) { d += r(q, w, amp); } d + self.thin } }
-#[derive(Clone, Copy)]
-pub(super) struct Spot { pub at: Vec3, pub high: f32 }
-impl F {
-    pub(super) fn complex(ps: Vec<Prim>, area: &Aabb) -> Self {
-        let g = crate::grid::Grid::build(&ps, area);
-        Self { ps, g, solid: super::complex::Complex.env().solid, thin: 0., relief: None }
-    }
-}
-
-pub(super) fn connected(a: &Spot, b: &Spot, standing: bool, jump: bool) -> bool {
-    let up = b.at.y - a.at.y;
-    (up <= 0.38 || (jump && up <= 0.80 && a.high > 0.95 + up))
-        && (a.at.y + a.high).min(b.at.y + b.high) - a.at.y.max(b.at.y)
-            > if standing { 1.75 } else { 0.52 }
-}
-
-// Breadth first, so a walker can also follow the predecessors back to the source.
-pub(super) fn flood_from<T: Copy>(from: T, mut visit: impl FnMut(T, &mut std::collections::VecDeque<T>)) {
-    let mut queue = std::collections::VecDeque::from([from]);
-    while let Some(i) = queue.pop_front() { visit(i, &mut queue); }
-}
-
-#[cfg(test)]
-mod checks {
-use super::*;
 thread_local! { static FAR: std::cell::RefCell<Vec<Vec3>> = const { std::cell::RefCell::new(vec![]) }; }
-
+pub struct Spot { pub at: Vec3, pub high: f32 }
 /// (places one can fall into and not leave, rooms one cannot enter), each with its size in square metres
 pub fn flood(s: &dyn Scene, seed: u32, start: Vec3, half: f32) -> (Vec<(Vec3, f32)>, Vec<(Vec3, f32)>, usize) {
     survey(s, seed, start, half, None)
 }
 
 /// Reached floor samples over a metre high, including crawls.
-pub(crate) fn crawl_points(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
+pub(super) fn crawl_points(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
     flood(s, seed, eye, half);
     FAR.with(|v| v.borrow().clone())
 }
 
 /// Floor samples one can reach and leave again, from the same collision flood.
-pub(crate) fn round_trip(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
+pub(super) fn round_trip(s: &dyn Scene, seed: u32, eye: Vec3, half: f32) -> Vec<Vec3> {
     let mut both = vec![];
     survey(s, seed, eye, half, Some(&mut both));
     both
@@ -59,19 +34,9 @@ fn survey(s: &dyn Scene, seed: u32, start: Vec3, half: f32, both: Option<&mut Ve
     let pos = |i: u32| { let p = v[i as usize].at; (((p.x - a.lo.x) / H + 0.5) as i32, ((p.z - a.lo.z) / H + 0.5) as i32) }; let near = |i: u32| -> Vec<(u32, f32)> { let (x, z) = pos(i); let mut o = vec![]; for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)] { let (q, r) = (x + dx, z + dz); if q < 0 || r < 0 || q >= n as i32 || r >= n as i32 { continue; } for &j in &cols[r as usize * n + q as usize] { o.push((j, v[j as usize].at.y - v[i as usize].at.y)); } } o };
     // On a room survey the whole route has to work standing up.
     let standing = both.is_some();
-    let run = |back: bool, seen: &mut Vec<bool>, from: u32| {
-        seen[from as usize] = true;
-        flood_from(from, |i, queue| {
-            for (j, _) in near(i) {
-                if seen[j as usize] { continue; }
-                let (a,b) = if back { (j,i) } else { (i,j) };
-                if connected(&v[a as usize], &v[b as usize], standing, !standing) {
-                    seen[j as usize] = true;
-                    queue.push_back(j);
-                }
-            }
-        });
-    };
+    let can = |i: u32, up: f32| { let h = v[i as usize].high; up <= 0.38 || (!standing && up <= 0.80 && h > 0.95 + up) }; // from i, a rise of `up`
+    let fits = |i: u32, j: u32| { let (a, b) = (&v[i as usize], &v[j as usize]); (a.at.y + a.high).min(b.at.y + b.high) - a.at.y.max(b.at.y) > if standing {1.75} else {0.52} };
+    let run = |back: bool, seen: &mut Vec<bool>, from: u32| { let mut st = vec![from]; seen[from as usize] = true; while let Some(i) = st.pop() { for (j, up) in near(i) { if seen[j as usize] || !fits(i, j) { continue; } let ok = if back { can(j, -up) } else { can(i, up) }; if ok { seen[j as usize] = true; st.push(j); } } } };
     let Some(from) = (0..v.len() as u32).min_by(|i, j| { let q = |i: u32| (v[i as usize].at - (start - Vec3::Y * 1.5)).length(); q(*i).total_cmp(&q(*j)) }) else { return (vec![], vec![], 0) };
     let (mut out, mut home) = (vec![false; v.len()], vec![false; v.len()]); run(false, &mut out, from); run(true, &mut home, from);
     if let Ok(q) = std::env::var("NEAR") { let q: Vec<f32> = q.split(',').map(|x| x.parse().unwrap()).collect(); let c = vec3(q[0], q[1], q[2]); // a little plan: heights in decimetres over c, * = reached
@@ -115,6 +80,3 @@ fn survey(s: &dyn Scene, seed: u32, start: Vec3, half: f32, both: Option<&mut Ve
             let wish = vec3(-b.yaw.sin(), 0.0, -b.yaw.cos()) * if i % 600 < 380 { 3.0 } else if i % 600 < 480 { 4.6 } else { 0.0 }; left = b.goes(&g, wish, low, 1.0 / 60.0); if i > 9 { held += left; } if let Some((f, _)) = g.known(&b.need(), Vec3::ZERO) { c = Feel { lo: f.lo, step: f.step, v: f.v.clone() }; } let t = Turned { f: &c, q }; if b.fall || b.climb { run = 0; continue; } all += 1; old += (t.at(b.feet + Vec3::Y * 0.32) > 0.05 && t.at(b.feet + Vec3::Y * b.high) > 0.03) as i32; if b.clear(&t).is_some() { fit += 1; run = 0; } else { run += 1; if run > worst.0 { worst = (run, b.feet, b.high); } } }
         (landed, all, old, fit, worst, b.feet.distance(p), held) }) }).collect(); hs.into_iter().map(|h| h.join().unwrap()).collect() });
     let (mut a, mut n, mut lost) = (0, 0, 0.0f32); for (p, (landed, all, old, fit, w, far, held)) in at.iter().zip(&sums) { println!("{} {p:.1}: landed {landed}, {all} pictures on the ground, the old two points {:.2} %, room {:.2} %, at worst {:.1} s without at {:.2} as tall as {:.2}; ended {far:.0} m off, waited {held:.2} s for the rock", s.id(), *old as f32 * 100.0 / (*all).max(1) as f32, *fit as f32 * 100.0 / (*all).max(1) as f32, w.0 as f32 / 60.0, w.1, w.2); a += all; n += fit; lost += held; } println!("room in {:.2} % of all", n as f32 * 100.0 / a as f32); assert!(n as f32 > a as f32 * 0.97 && lost < 0.05, "waited {lost} s for the rock"); }
-
-}
-#[cfg(test)] pub(super) use checks::{crawl_points, round_trip, flood};

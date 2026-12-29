@@ -68,20 +68,7 @@ fn castCell(k: u32) -> f32 { return bitcast<f32>(casts[prims[k].seed + 3u]) * pr
 var<private> corrosion_: vec4f;
 fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
   let s = castSkin(prims[k], castL(k, p - n * castCell(k) * 0.3), FOOT_); castC_ = s.clear; var m = mat0(s.c * mix(vec3f(1.0), vec3f(0.70, 0.69, 0.66), s.wet), 0.5 - 0.42 * s.wet); m.wet = s.wet;
-  if (prims[k].mat == 7u) {
-    // The cast carries the same soil load as neighbouring dripstone.
-    // In marble the host supplies white lime. Keep the value of each band.
-    var lime = s.c;
-    if (prims[k].par.w > 1024.0) {
-      let water = mineralWater(prims[k].par.w);
-      lime = water.rgb * dot(s.c, vec3f(0.32, 0.56, 0.12)) * 1.45;
-      m.wet *= sqrt(water.w);
-    }
-    // The film lies in runs on both faces. Old, cloudy calcite stays
-    // dull between them. Clear layers return less diffuse light.
-    m.rough = mix(0.53, 0.085, smoothstep(0.10, 0.68, m.wet));
-    m.albedo = lime * (0.72 - 0.19 * m.wet);
-  } else if (prims[k].par.w > 1024.0) {
+  if (prims[k].par.w > 1024.0) {
     let water = mineralWater(prims[k].par.w);
     let relief = clamp(dot(s.c, vec3f(0.24, 0.62, 0.14)) * 1.65 + 0.47, 0.50, 1.32);
     m.wet = water.w * (0.42 + 0.58 * s.wet);

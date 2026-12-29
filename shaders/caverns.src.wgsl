@@ -873,10 +873,11 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       }
       let round_ = h.tag.x > 0.5; if (round_) { a *= mix(0.45, 0.95, tone(id * 0.77)); if (h.tag.y < -15.0) { /* carried here from everywhere upstream */ let t = tone(id * 0.31); a = mix(a, srgb(vec3f(0.40, 0.32, 0.24)), 0.55 * step(0.84, t)); /* grain, and the beds of the rock it came from */ let u = gn(l * 34.0); let s = gn(vec3f(l.x * 3.0, l.y * 26.0 + 5.0 * l.z, l.z * 3.0) + 13.0); a *= 1.0 + 0.30 * u + 0.34 * s * step(0.4, fract(t * 9.0)) + 0.25 * gn(l * 95.0); a = mix(a, srgb(vec3f(0.20, 0.19, 0.18)), 0.7 * step(t, 0.12)); a = mix(a, mud * (1.0 + 0.4 * f), 0.22 + 0.5 * smoothstep(0.25, -0.75, h.lp.y / h.dim.y + 0.5 * B[1])); } } let silt = smoothstep(0.72, 0.97, n.y + 0.35 * f) * select(select(0.92, 0.42, h.tag.x < 0.0), 0.25, round_); a = mix(a, mud * (1.05 + 0.4 * f), sat(silt + c.cav * 0.7)); return wetten(mat0(a, 0.84), sat(B[8] * 1.7 + select(0.05, 0.4, round_)) * 0.8); }
     case 7u: {
-      // The cast supplies the actual growth bands, down to the last rim.
-      if (h.tag.y <= 1024.0) { return wetten(mat0(srgb(vec3f(0.72, 0.649, 0.55)), 0.61), 0.35); }
+      if (h.tag.y <= 1024.0) { let e = select(h.lp.y + h.dim.y, 0.0, h.tag.x > 0.5) + 0.006 * B[0]; let b = smoothstep(-0.05, 0.30, gn(vec3f(e * 34.0, id * 30.0, 1.0)) + 0.25 * B[1]) * 0.75 + 0.25 * smoothstep(0.0, 0.3, B[1]); let lower = smoothstep(0.10, 0.0, e); return wetten(mat0(mix(mix(srgb(vec3f(0.80, 0.71, 0.565)), srgb(vec3f(0.585, 0.385, 0.235)), b * 0.7), srgb(vec3f(0.85, 0.775, 0.65)), lower * 0.6) * (1.0 + 0.12 * B[1]), 0.36), 0.35); }
       let water = mineralWater(h.tag.y);
-      return wetten(mat0(water.rgb * 0.64, 0.72), water.w);
+      let e = h.lp.y + h.dim.y + 0.006 * B[0];
+      let layer = 0.91 + 0.14 * sin(e * 310.0 + 0.6 * B[1]);
+      return wetten(mat0(mix(water.rgb * layer, vec3f(0.74, 0.71, 0.66), 0.28 * smoothstep(0.05, 0.0, e)), 0.64), water.w);
     }
     case 11u: { return mat0(srgb(vec3f(0.42, 0.40, 0.355)) * (0.85 + 0.4 * B[0] + 0.4 * B[1]), 0.95); }
     case 12u: { let k = smoothstep(-0.30, 0.10, 0.6 * B[0] + 0.35 * B[1]); var q = mat0(mix(srgb(vec3f(0.42, 0.41, 0.39)), srgb(vec3f(0.40, 0.215, 0.115)) * (1.0 + 0.6 * B[2]), k), mix(0.45, 0.95, k)); q.metal = 1.0 - k; return q; }

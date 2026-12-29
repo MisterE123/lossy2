@@ -7,14 +7,7 @@ fn main() {
     let seed = get("seed").map_or(7, |v| {
         if cmd=="play" { return menu::title::number(&v); }
         v.parse::<u32>().unwrap_or_else(|_| { eprintln!("--seed: a whole number from 0 to {}, not {v}", u32::MAX); std::process::exit(2) })
-    }); if cmd == "stroll" {
-        if let Err(e) = scenes::stroll::command(seed, get) {
-            eprintln!("stroll: {e}");
-            std::process::exit(2);
-        }
-        return;
-    }
-    if cmd == "complexmap" { return scenes::complex_map::command(seed, &a, get); } let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
+    }); if cmd == "complexmap" { return scenes::complex_map::command(seed, &a, get); } let id = get("scene").unwrap_or("proof".into()); let Some(s) = scenes::get(&id) else { eprintln!("scenes: {}", scenes::all().iter().map(|s| s.id()).collect::<Vec<_>>().join(" ")); std::process::exit(2) }; let (sp, sy) = if cmd == "play" { (Vec3::ZERO, 0.0) } else { s.spawn(seed) };
     let pos = get("pos").map(|v| { let q: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect(); vec3(q[0], q[1], q[2]) }).unwrap_or(sp); let out = get("out").unwrap_or(format!("/tmp/{id}.png"));
     match cmd.as_str() {
         "wall" => {
@@ -50,21 +43,6 @@ fn main() {
         "hear" => sound::hear(&*s, seed, match get("view").and_then(|v| s.views(seed).into_iter().find(|q| q.0 == v)) { Some(q) => (q.1, q.2), None => (pos, num("yaw", sy)) }, num("secs", 30.0), &get("out").unwrap_or(format!("/tmp/{id}.wav")), &get),
         "coverings" => covers::all(),
         /* which solids are near places, without a graphics card: what --pos "x,y,z;x,y,z" --near 0.4 */ "what" if get("px").is_some() => { let v: Vec<f32> = get("pos").unwrap_or_default().split(',').filter_map(|x| x.trim().parse().ok()).collect(); let eye = Vec3::new(v[0], v[1], v[2]); let far = num("far", 14.0); let plan = trace::plan(&*s, seed, &Aabb::around(eye, Vec3::splat(far + 2.0))); let c = engine::Cam { eye, yaw: num("yaw", 0.0), pitch: num("pitch", 0.0), fov: 62.0, torch: 1.0, arm: 1.0, turn: glam::Quat::IDENTITY }; /* pixels of a picture of 1600 x 900 */ let (f, r, u) = c.axes(); let k = 31f32.to_radians().tan() / 450.0; for t in get("px").unwrap().split(';') { let q: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect(); if q.len() != 2 { continue; } let d = (f + r * ((q[0] - 800.0) * k) + u * ((450.0 - q[1]) * k)).normalize(); match scenes::caverns::sight(&plan, eye, d, far) { None => println!("{t}: nothing within {far} m"), Some((h, q)) => println!("{t}: {h:.2}, {:.2} m off: op {} layer {} mat {} ({}) kind {} at {:.2} size {:.2} round {:.2} par {:.2} seed {}", h.distance(eye), q.op, q.layer, q.mat, s.called(q.mat), q.kind, q.pos, q.size, q.round, q.par, q.seed) } } }
-        // the map of the water round a place, without a graphics card: wet --pos x,y,z --half 1.5. For each cell its surface and bottom
-        "wet" => {
-            let p = trace::plan(&*s, seed, &Aabb::around(pos, Vec3::splat(8.0)));
-            let n = (num("half", 1.5) / 0.25) as i32;
-            println!("{} waters, x from {:.2}", p.waters.len(), pos.x - n as f32 * 0.25);
-            for j in -n..=n {
-                let mut line = format!("{:8.2} ", pos.z + j as f32 * 0.25);
-                for i in -n..=n {
-                    let (x, z) = (pos.x + i as f32 * 0.25, pos.z + j as f32 * 0.25);
-                    let w = p.waters.iter().filter_map(|w| w.over(&p.marks, x, z)).filter(|c| (c.0 - pos.y).abs() < 3.0).max_by(|a, b| a.0.total_cmp(&b.0));
-                    line += &w.map_or("|     dry    ".into(), |c| format!("|{:5.2}{}{:5.2} ", c.0, if c.2 { " " } else { "_" }, c.1));
-                }
-                println!("{line}");
-            }
-        }
         "what" => for t in get("pos").unwrap_or_default().split(';') { let v: Vec<f32> = t.split(',').filter_map(|x| x.trim().parse().ok()).collect(); if v.len() != 3 { continue; } let c = Vec3::new(v[0], v[1], v[2]); let p = trace::plan(&*s, seed, &Aabb::around(c, Vec3::splat(5.0))); println!("{c:.2}"); let mut near: Vec<(f32, &plan::Prim)> = p.prims.iter().map(|q| (sdf::prim(q, c), q)).filter(|q| q.0.abs() < num("near", 0.4)).collect(); near.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs())); for (d, q) in near.iter().take(24) { println!("   {d:6.3} m  op {} layer {} mat {} ({}) kind {} at {:.2} size {:.2} round {:.2} blend {:.2} par {:.2} seed {}", q.op, q.layer, q.mat, s.called(q.mat), q.kind, q.pos, q.size, q.round, q.blend, q.par, q.seed); } for (n, at, r) in p.named.iter().filter(|n| n.1.distance(c) < n.2 + 2.0) { println!("   named {n} at {at:.2}, {r:.1} m"); } },
         "map" => { let n = num("px", 900.0) as u32; trace::save(&out, n, n, &trace::map(&*s, seed, pos, num("size", 80.0), n, get("cut").as_deref() == Some("z"))); println!("{out}"); }
         // the finder: measures the finished cave and lists what it finds. --only start|Plateau|Maze..: one country; --half m; --seed n

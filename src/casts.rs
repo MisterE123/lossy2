@@ -28,31 +28,13 @@ impl Recipe {
         v.push(seed);
         v
     }
-    pub fn curtain(name: &str, why: forms::base::Why, seed: u32, thread: u32, roof: Vec<Vec3>, depth: f32) -> Recipe {
+    pub fn curtain(name: &str, why: forms::base::Why, seed: u32, roof: [f32; 11]) -> Recipe {
         let mut key = vec![hash(&Self::form_key(name, &why, seed))];
-        key.extend([thread, depth.to_bits()]);
-        for p in &roof { key.extend(p.to_array().map(f32::to_bits)); }
+        key.extend(roof.map(f32::to_bits));
         let name = name.to_owned();
         Recipe { key: hash(&key), make: Arc::new(move |l| {
-            coarser(l, || forms::sheet::on_roof(&name, &why, seed, thread, &roof, depth))
+            coarser(l, || forms::sheet::grow_on(&name, &why, seed, &roof))
         }) }
-    }
-
-    pub fn limit_drop(&mut self, limit: f32) {
-        self.key = hash(&[self.key, limit.to_bits(), 0x2a1]);
-        let make = self.make.clone();
-        self.make = Arc::new(move |l| {
-            let (mut c, level) = make(l)?;
-            if -c.lo.y > limit {
-                let k = limit / -c.lo.y;
-                c.lo *= k;
-                c.cell *= k;
-                c.glow *= k;
-                for v in &mut c.d { *v *= k; }
-                for (p, _) in &mut c.drops { *p *= k; }
-            }
-            Some((c, level))
-        });
     }
 
     /// `make` gets the factor by which its cells are to be larger than its finest: 1, 2, 4 or 8

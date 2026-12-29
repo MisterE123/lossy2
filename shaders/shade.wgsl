@@ -342,7 +342,7 @@ fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
 fn moist(s0: Px) -> Px { var s = s0; if (wu.org.w == 0 || s.r > 16.0 || s.metal < -0.2) { return s; } /* how much water lies round it, and how high: from a ring of places, for one cell alone would show its corners */ let at = (s.p.xz + s.g.xz * 0.12) / WD; var cov = 0.0; var hi = 0.0; var a = 0.4; for (var i = 0; i < 13; i++) { let r = 4.6 * sqrt(f32(i) / 13.0); let p = at + r * vec2f(cos(a), sin(a)) - 0.5; a += 2.39996; let c = vec2i(floor(p)); let f = p - floor(p); for (var q = 0; q < 4; q++) { let o = vec2i(q & 1, q >> 1u); let b = wvBed(c + o); if (b.w < 0.5) { continue; } let w = abs(1.0 - f32(o.x) - f.x) * abs(1.0 - f32(o.y) - f.y); cov += w; hi += w * (b.y + wsa[wvAt(c + o)].x); } } if (cov < 0.5) { return s; } let H = s.p.y - hi / cov; if (H < -0.26 || H > 0.30) { return s; } let reach = smoothstep(0.22, 0.72, cov / 13.0 + 0.16 * gn(s.p * 4.1 + 3.0) + 0.08 * gn(s.p * 13.0)); let up = 0.035 * exp2(1.6 * gn(s.p * 2.3) + 0.8 * gn(s.p * 9.0)); let k = (1.0 - smoothstep(up * 0.35, up * 1.4, H)) * reach * smoothstep(-0.26, -0.04, H); if (k <= 0.0) { return s; } let ice = smoothstep(0.0, 0.06, s.alb.b - s.alb.r); s.alb *= mix(1.0, mix(0.45, 0.92, ice), k); /* wet stone shines, wet sand hardly */ s.rough = mix(s.rough, clamp(s.rough * 0.8, 0.30, 0.78), k * k); return s; }
 // Where a stream runs down steep rock no more than a hand deep, the rock carries it: its sheet lies in the rock there, and its cells have no depth (`pond` in caverns_water.rs). The rock itself is seen, streaming wet: darker, smooth, and over it threads of water that go down with the slope
 fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2 || s.g.y < -0.25) { return s; } if (wu.rain.w > 0.0) {
-    let spray = sat(impactAt(s.p, true) * 38.0);
+    let spray = sat(wetRockAt(s.p) * 38.0);
     s.alb *= 1.0 - 0.64 * spray;
     s.rough = mix(s.rough, 0.17, spray);
   }
@@ -447,11 +447,11 @@ fn filmed(s0: Px, c: vec2i) -> Px { var s = s0; if (s.r > 40.0 || s.metal < -0.2
     fold += w*vec3f(wide+0.53*mid+0.32*small,mid+0.73*small,small);
   }
   let rope = exp2(clamp(4.2*fold.x+2.6*fold.y-0.69,-3.0,2.0));
-  let gas = max(air/wet*0.25,mix(air/wet,film.gas,local))*rope;
+  let gas = mix(air/wet,film.gas,local)*rope;
   let full = k*smoothstep(0.001,0.032,thick);
   s.alb *= 1.0-full*(0.43+0.23*slope);
   s.rough = mix(s.rough,0.11+0.065*(1.0-fine),full);
-  s.n = normalize(mix(s.n,s.g,0.67*full)+full*(side*(0.72*fold.x+0.25*fold.z)+down*0.46*fold.y));
+  s.n = normalize(mix(s.n,s.g,0.67*full)+full*(0.12+0.88*smoothstep(0.0002,0.006,gas.x+gas.y))*(side*(0.72*fold.x+0.25*fold.z)+down*0.46*fold.y));
   if (gas.x + gas.y > 0.0) {
     // A fixed oblique plane keeps the pattern continuous across
     // changes of the rock normal, even far from the world origin.
@@ -633,7 +633,7 @@ fn mappedAir(w: Water, p: vec3f) -> vec2f {
       gas += side.x * side.y * gasDepth(wetLoad(w, c + a));
     }
   }
-  if (wu.rain.w > 0.0) { gas += vec2f(0.64, 0.36) * impactAt(p, false); }
+
   return gas;
 }
 // Optical path through fine bubbles below and a mobile layer of larger
@@ -886,8 +886,12 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
   // What lies on the water, and from it where the bent sight line ends below. The fine detail is asked for once only (each call of closer() is a whole copy of the scene's surfaces to the driver).
   var n = vec3f(0.0, 1.0, 0.0); var optical: SplitRay; var rough = 0.05; var wash = vec3f(0.0); var cover = 0.0; var sig = 0.0; var crest = 0.0; var gas = vec2f(0.0); var froth = 1.0; var scum = vec3f(0.78); var wv: Wave; wv.ok = false; var c1 = c; var d1 = d;
   if (wi >= 0) { let p = vw.eye.xyz + d * wt; let w = waters[wi]; if (w.flow <= 1.0 || w.mask.x > 0u) { wv = waveAt(p.xz); wv.ok = wv.ok && abs(wv.rest + wv.e - select(p.y, w.level, w.flow > 1.0)) < select(0.15, 0.6, w.flow > 1.0); } /* what legs and drops do to the sea is laid over its own waves */ let sway = wv; if (w.flow > 1.0) { wv.ok = false; } let T = T0 * 0.35 * w.flow; let f1 = keepw(wt, 0.32); let f2 = keepw(wt, 0.07); var dn = vec2f(gn(vec3f(p.xz * 3.1, T)), gn(vec3f(p.xz * 3.1, T + 9.0))) * 0.012 * w.flow * f1 + vec2f(gn(vec3f(p.xz * 14.0, T * 2.0)), gn(vec3f(p.xz * 14.0, T * 2.0 + 9.0))) * 0.010 * w.flow * f2;
-      // running water: its surface slopes, and small waves travel down it; two drifts take turns, so that none is drawn out for ever
-      if (wv.ok) { dn = wv.g + rippled(p.xz, wv.v, wv.deep, T0, keepw(wt, 0.18), keepw(wt, 0.06)) + shimmer(p.xz, T0, f1, f2) + ringed(p.xz, wv.rest, wv.deep, 2.0 * wt * vw.px.z); sig = rippleLost(wv.v, wv.deep, keepw(wt, 0.18), keepw(wt, 0.06)); rough = max(rough, pow(0.00003 + sig * sig, 0.25));
+      // Resolved slopes turn the ray. Only the unresolvable energy
+      // broadens the highlight. A fast smooth film stays clear.
+      if (wv.ok) {
+        dn = wv.g;
+        sig = roughWater(wv);
+        rough = max(rough,pow(0.00003+sig*sig,0.25));
       }
       else if ((w.mask.w & 0xffffu) > 0u) { let e = 0.2; let o = wetUp(w, p.xz); let g = vec2f(wetUp(w, p.xz + vec2f(e, 0.0)) - o, wetUp(w, p.xz + vec2f(0.0, e)) - o) / e; let sl = length(g); let run = 0.30 + smoothstep(0.004, 0.05, sl) * (0.4 + min(sl * 2.0, 0.8)); { let to = g / max(sl, 0.004); let h0 = fract(T0 * 0.6); let h1 = fract(T0 * 0.6 + 0.5); let k = abs(h0 * 2.0 - 1.0); let k1 = keepw(wt, 0.18); let k2 = keepw(wt, 0.06); let a = p.xz + to * h0 * 0.5; let b = p.xz + to * h1 * 0.5 + 3.7;
         dn += g * 0.6 + run * mix(vec2f(gn(vec3f(a * 5.5, 1.0)), gn(vec3f(a * 5.5, 5.0))) * 0.075 * k1 + vec2f(gn(vec3f(a * 17.0, 2.0)), gn(vec3f(a * 17.0, 7.0))) * 0.05 * k2, vec2f(gn(vec3f(b * 5.5, 1.0)), gn(vec3f(b * 5.5, 5.0))) * 0.075 * k1 + vec2f(gn(vec3f(b * 17.0, 2.0)), gn(vec3f(b * 17.0, 7.0))) * 0.05 * k2, k); } }
@@ -901,14 +905,14 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
           sig = sqrt(seaV_);
           rough = pow(0.00003 + seaV_, 0.25);
           if (sway.ok) {
-            dn += sway.g + ringed(p.xz, sway.rest, sway.deep, 2.0 * wt * vw.px.z);
+            dn += sway.g;
           }
           let bank = select(50.0, s.r - wt, s.ok && s.r >= wt && abs(s.p.y - w.level) < 0.65);
           // The wash along the rock is air in the water like all other white.
           gas += vec2f(0.009, 0.018) * washSea(p.xz, T0, amp, sea.w, bank) * select(1.0, 0.22, sunk_);
         } else {
         let foot = wt * vw.px.z * sqrt(max(wt / max(vw.eye.y - w.level, 0.4), 1.0)); let sea = swell(p.xz, T0, amp, foot); let wind = vec2f(0.94, 0.34) * T0; var fine = vec2f(0.0); var a = 0.055; var f = 2.6; for (var k = 0; k < 4; k++) { let kp = keepw(foot / vw.px.z, 0.8 / f); let q = p.xz * f - wind * (0.5 + 0.28 * f32(k)) * sqrt(f) + f32(k) * 7.7; fine += vec2f(gn(vec3f(q, T0 * 0.5 + f32(k))), gn(vec3f(q.yx + 31.0, T0 * 0.5))) * a * kp; seaV_ += a * a * 0.35 * (1.0 - kp * kp); a *= 0.80; f *= 2.3; }
-        dn = sea.yz + fine * smoothstep(0.0, 0.4, shoreD(p.xz)) * min(0.45 + amp * 2.2, 1.3); sig = sqrt(seaV_) * min(0.45 + amp * 2.2, 1.3); rough = pow(0.00003 + 2.0 * sig * sig * 0.5, 0.25); crest = max(sea.x / max(amp, 0.02), 0.0); if (sway.ok) { dn += sway.g + ringed(p.xz, sway.rest, sway.deep, 2.0 * wt * vw.px.z); }
+        dn = sea.yz + fine * smoothstep(0.0, 0.4, shoreD(p.xz)) * min(0.45 + amp * 2.2, 1.3); sig = sqrt(seaV_) * min(0.45 + amp * 2.2, 1.3); rough = pow(0.00003 + 2.0 * sig * sig * 0.5, 0.25); crest = max(sea.x / max(amp, 0.02), 0.0); if (sway.ok) { dn += sway.g; }
         // The breaker supplies the air. Its shape and timing still belong to swell.
         gas += vec2f(0.009, 0.018) * sat(sea.w);
         }
@@ -1005,7 +1009,7 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
       // Suspended air lies below the mirror. Sample down the refracted
       // ray as well as at entry so the plume has depth when seen obliquely.
       if (!sunk_ && wv.ok && gas.x>0.00008) {
-        let depth = min(max(0.0,end-wt),min(0.48,wv.deep/max(0.35,-d1.y)));
+        let depth = min(max(0.0,end-wt),min(wv.moment/max(gas.x,1e-6),wv.deep)/max(0.35,-d1.y));
         let below = waveAt(p.xz+0.55*depth*d1.xz);
         let deeper = select(gas.x,below.gas.x,below.ok && abs(below.rest-wv.rest)<0.28);
         let airDepth = 0.48*gas.x+0.52*deeper;

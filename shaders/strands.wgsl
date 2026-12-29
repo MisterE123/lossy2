@@ -2,7 +2,7 @@
 @group(2) @binding(0) var<storage, read> lips: array<Lip>;
 @group(2) @binding(1) var<storage, read_write> parcels: array<Parcel>;
 @group(2) @binding(2) var<storage, read_write> account: array<atomic<i32>>;
-const BOOK = 262144u;
+const BOOK = 458752u;
 const DT = 1.0 / 60.0;
 fn rockAir(x: vec3f) -> f32 {
   var d = 1e3;
@@ -39,9 +39,10 @@ fn receiver(x: vec3f) -> i32 {
   }
   return -1;
 }
-// Counters behind the square: born, received, outside/rock, debited,
-// and a deterministic candidate for a small ring.
-fn pay(l: Lip, p: Parcel, amount: i32, k0: i32, warm: bool) {
+// Microlitres and momentum in uL m/s. Subtract the entire outgoing
+// parcel before rounding. Split by cumulative shares so all integers sum.
+fn settle(l: Lip, p: Parcel, rebound: Parcel, k0: i32, warm: bool) {
+  let amount = p.ul-rebound.ul;
   if (warm || amount == 0) { return; }
   var k = k0;
   if (k < 0) { k = receiver(p.p); }
@@ -51,33 +52,91 @@ fn pay(l: Lip, p: Parcel, amount: i32, k0: i32, warm: bool) {
     return;
   }
   atomicAdd(&account[BOOK+7u],amount);
-  let at = 4u*u32(k);
-  let speed = max(0.0,-p.v.y);
-  let a = f32(amount);
-  let lost = max(0.0,speed*speed-0.36);
-  let gas = a * min(1.65,0.16*lost);
-  atomicAdd(&account[at],amount);
-  atomicAdd(&account[at+1u],i32(round(a*p.v.x*0.1)));
-  atomicAdd(&account[at+2u],i32(round(a*p.v.z*0.1)));
-  atomicAdd(&account[at+3u],i32(round(gas)));
-  if (p.state >= TORN_DROP && speed > 0.7 && length(wsa[k].yz) < 0.28) {
-    atomicMax(&account[BOOK+4u], (min(amount,32767)<<16u) | k);
+  let v = f32(p.ul)*p.v - f32(rebound.ul)*rebound.v;
+  let energy = 0.5*(f32(p.ul)*dot(p.v,p.v)-f32(rebound.ul)*dot(rebound.v,rebound.v));
+  let down = max(-v.y,0.0);
+  let speed = max(-p.v.y,0.0);
+  let diameter = select(sqrt(1.27324*l.flux*laneWidth(l)/max(speed,0.1)),p.diameter*0.001,p.state>=TORN_DROP);
+  let reach = min(8.0,diameter*speed/0.32);
+  let air = f32(amount)*gasRatio(p);
+  let c = cellOf(vec3u(u32(k)&255u,u32(k)>>8u,0u));
+  let f = clamp(p.p.xz/WD-vec2f(c)-0.5,vec2f(-0.5),vec2f(0.5));
+  let ticket = vec4f(f32(amount),v.x,v.z,down);
+  var paid = vec4i(0);
+  var share = 0.0;
+  for (var i=0; i<9; i++) {
+    // Keep the centre until last. It takes any share falling on a bank.
+    let j = select(i+select(0,1,i>=4),4,i==8);
+    let offset = vec2i(j%3-1,j/3-1);
+    var id = k;
+    if (i<8) {
+      id = poolCell(c+offset,wbd[k].y);
+      if (id<0 || abs(wbd[id].y-wbd[k].y)>0.08) {continue;}
+    }
+    let x = abs(vec2f(offset)-f);
+    let w = select(0.5*(1.5-x)*(1.5-x),0.75-x*x,x<vec2f(0.5));
+    let next = select(share+w.x*w.y,1.0,i==8);
+    let total = vec4i(round(ticket*next));
+    let a = total-paid;
+    let at = 7u*u32(id);
+    atomicAdd(&account[at],a.x);
+    atomicAdd(&account[at+1u],a.y);
+    atomicAdd(&account[at+2u],a.z);
+    atomicAdd(&account[at+3u],a.w);
+    atomicAdd(&account[at+4u],i32(round(energy*(next-share)*0.1)));
+    atomicAdd(&account[at+5u],i32(round(down*reach*(next-share))));
+    atomicAdd(&account[at+6u],i32(round(air*next))-i32(round(air*share)));
+    paid = total;
+    share = next;
   }
+}
+fn pay(l: Lip,p: Parcel,k: i32,warm: bool) {
+  var empty: Parcel;
+  settle(l,p,empty,k,warm);
 }
 fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
   let time = f32(t)*DT;
   let q = l.flux*laneWidth(l)*DT*f32(l.stride)*1e9;
   // Carry fractional microlitres between births instead of biasing a trickle.
   let phase = f32((t/l.stride)&32767u);
-  let amount = i32(floor(q)+floor((phase+1.0)*fract(q))-floor(phase*fract(q)));
+  var amount = i32(floor(q)+floor((phase+1.0)*fract(q))-floor(phase*fract(q)));
   let c = vec2i(floor(l.p.xz/WD));
   let b = wvBed(c);
   let k = wvAt(c);
   let source = (l.links & 8u) != 0u && b.w > 0.9 && abs(b.y-l.p.y)<0.21 && wsa[k+DRIFT].z < 0.5;
-  if (!warm) {
-    atomicAdd(&account[BOOK],amount);
-    if (source) { atomicAdd(&account[4u*k],-amount); }
+  if ((l.links&16u)!=0u) {
+    let along = normalize(l.v.xz);
+    let up = wvBed(vec2i(floor(l.p.xz/WD-along*1.5)));
+    let next = wvBed(vec2i(floor(l.p.xz/WD+along*1.5)));
+    let flight = 1.5*WD / max(dot(wsa[k].yz,along),0.1);
+    if (!source || min(up.w,next.w)<0.9 || b.x-next.x <= max(up.x-b.x,0.0)
+        + max(wsa[k+SILT].z,0.025) + 4.905*flight*flight) {var empty: Parcel; return empty;}
   }
+  var cargo = 0u;
+  if (source) {
+    let h = wsa[k+SILT].z;
+    let air = airOf(wsa[k].w);
+    cargo = u32(round(sat((air.x+air.y)/max(h,FILM))*65535.0));
+    if (!warm) {
+      // Reserve only whole available microlitres. Every rejected share
+      // stays at the lip, including when several lanes share one cell.
+      let at = 7u*k;
+      let old = atomicSub(&account[at],amount);
+      let take = clamp(i32(floor(h*WD*WD*1e9))+old,0,amount);
+      atomicAdd(&account[at],amount-take);
+      amount = take;
+      let current = wsa[k].yz;
+      let momentum = vec2i(round(current*f32(amount)));
+      atomicSub(&account[at+1u],momentum.x);
+      atomicSub(&account[at+2u],momentum.y);
+      atomicSub(&account[at+4u],i32(round(0.05*f32(amount)*dot(current,current))));
+      atomicSub(&account[at+6u],i32(round(f32(amount)*f32(cargo)/65535.0)));
+      atomicAdd(&account[BOOK+3u],amount);
+      // The integral of net depth change plus debits is gross receipt.
+      atomicAdd(&account[BOOK+1u],amount);
+    }
+  }
+  if (!warm) {atomicAdd(&account[BOOK],amount);}
   let seed = f32(l.seed & 4095u);
   let speed = length(l.v);
   let depth = clamp(l.flux/max(speed,0.15),0.002,0.12);
@@ -92,24 +151,23 @@ fn launchParcel(l: Lip, t: u32, warm: bool) -> Parcel {
   v += side*(0.20*speed*gn(s*vec3f(1.45,1.8,1.0)+4.6));
   if (l.v.y > -0.01) {
     x.y += depth*(0.58+0.33*eddy.y+0.14*fine);
-    if ((l.links&16u)!=0u) {
-      // Small cascades leave the current near the top of the cascade.
-      v.y += min(0.6,speed*0.26)*(0.62+eddy.z);
-      x += l.v*(0.046*eddy.x);
-      x.y += 0.014;
-    }
     if (source) {
       x.y += clamp(wsa[k].x,-0.016,0.036);
       let drift = clamp(wsa[k].yz-l.v.xz,vec2f(-0.45),vec2f(0.45));
       v += vec3f(drift.x,0.0,drift.y)*0.32;
     }
   }
+  // A step leaves with exactly the current debited from the column.
+  // At a supplied opening the map sets the available head. Eddies
+  // can turn this velocity but cannot increase its kinetic energy.
+  v *= min(1.0,speed/max(length(v),1e-6));
+  if ((l.links&16u)!=0u) {v = vec3f(wsa[k].y,0.0,wsa[k].z);}
   let shear = 0.39*min(2.5,speed/sqrt(9.81*depth));
-  return Parcel(x,amount,v,FREE,select(0.0,shear,(l.links&16u)!=0u),t,0.0,0.0);
+  return Parcel(x,amount,v,FREE,select(0.0,shear,(l.links&16u)!=0u),t|(cargo<<16u),0.0,0.0);
 }
 fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   var p = old;
-  let r = h33(vec3f(l.u*113.0,f32(p.born),f32(l.seed & 4095u)));
+  let r = h33(vec3f(l.u*113.0,f32(birthOf(p)),f32(l.seed & 4095u)));
   p.age += DT;
   let speed = length(p.v);
   let drag = select(0.009,0.29/max(p.diameter,0.3),p.state >= TORN_DROP);
@@ -130,7 +188,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   if (p.v.y < 0.0 && p.p.y <= top && p.age > DT && (k >= 0 || wet)) {
     let jump = p.state != SPLASH && speed>1.25 && r.z<0.84;
     let thrown = select(0,i32(f32(p.ul)*(0.025+0.065*r.y)),jump);
-    pay(l,p,p.ul-thrown,k,warm);
+    let incident = p;
     p.ul = thrown;
     if (thrown > 0) {
       let a = r.x*6.28318;
@@ -140,6 +198,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
       p.diameter = 0.4+3.4*r.z;
       p.age = 0.0;
     } else { p.state = 0; }
+    settle(l,incident,p,k,warm);
     return p;
   }
   // Sweep the last part of a fast cascade. Air samples saturate six cm
@@ -201,12 +260,13 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
     p.hurt += DT*speed/(6.0*pow(max(l.flux,1e-6),0.32));
     if (p.hurt > 1.42+0.88*r.z) {
       p.state = TORN_DROP;
-      p.v += (r-0.5)*min(1.2,speed*0.14);
+      let scattered = p.v+(r-0.5)*min(1.2,speed*0.14);
+      p.v = scattered*min(1.0,length(p.v)/max(length(scattered),1e-6));
       p.diameter = 1.25+4.2*r.y*r.y;
     }
   }
   if (!wvIn(c) && !wet && p.p.y < l.end.y-0.08 && p.v.y<0.0) {
-    pay(l,p,p.ul,k,warm);
+    pay(l,p,k,warm);
     p.ul = 0;
     p.state = 0;
   }
@@ -230,7 +290,7 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
   if (now%l.stride==0u && ((now/l.stride)&(ROWS-1u))==(g.x&(ROWS-1u))) {
     if (p.ul>0) {
       atomicAdd(&account[BOOK+5u],p.ul);
-      pay(l,p,p.ul,-1,false);
+      pay(l,p,-1,false);
     }
     p = launchParcel(l,now,false);
   }
@@ -239,38 +299,44 @@ fn travelParcel(l: Lip, old: Parcel, warm: bool) -> Parcel {
 }
 @compute @workgroup_size(8,8) fn receiveStrands(@builtin(global_invocation_id) g: vec3u) {
   let k = g.x+g.y*256u;
-  if (k==0u) {
-    let hit = atomicExchange(&account[BOOK+4u],0);
-    if (hit>0) {
-      let id = hit & 65535;
-      let c = cellOf(vec3u(u32(id)&255u,u32(id)>>8u,0u));
-      let slot = 327680u + ((u32(wu.rain.y)/2u)&7u)*2u;
-      wsa[slot] = vec4f((vec2f(c)+0.5)*WD,wu.at.z,0.013);
-      wsa[slot+1u] = vec4f(wbd[id].y);
-    }
-  }
   let film = atomicExchange(&account[BOOK+32u+k],0);
   if (film>0) {
     let y = wu.at.x+f32((film&65535)-32768)*0.001;
     wsa[SKIN_AT+k] = vec4f(y,wu.at.z,f32(film>>16u)*1e-5,wvKey(cellOf(g)));
   }
-  let at = 4u*k;
+  let at = 7u*k;
   let ul = atomicExchange(&account[at],0);
   let mx = atomicExchange(&account[at+1u],0);
   let mz = atomicExchange(&account[at+2u],0);
-  let gas = atomicExchange(&account[at+3u],0);
-  if (ul==0 && mx==0 && mz==0 && gas==0) { return; }
+  let j = atomicExchange(&account[at+3u],0);
+  let energy = atomicExchange(&account[at+4u],0);
+  let moment = atomicExchange(&account[at+5u],0);
+  let gas = atomicExchange(&account[at+6u],0);
+  if (ul==0 && gas==0 && j==0 && mx==0 && mz==0 && energy==0) {return;}
   let scale = 1e-9/(WD*WD);
   var m = wsa[k+SILT];
   var a = wsa[k];
-  let dh = max(-m.z,f32(ul)*scale);
-  let depth = m.z+dh;
-  let push = vec2f(f32(mx),f32(mz))*(10.0*scale);
-  let v = (m.z*a.yz+push)/max(depth,0.006);
-  let air = airOf(a.w)+f32(gas)*scale*vec2f(0.64,0.36);
-  wsa[k] = vec4f(a.x+dh,select(a.yz,clamp(v,vec2f(-3.5),vec2f(3.5)),ul>0),airWord(air));
+  let h = m.z;
+  let depth = max(0.0,h+f32(ul)*scale);
+  let v = (h*a.yz+vec2f(f32(mx),f32(mz))*scale)/max(depth,1e-8);
+  let lost = max(0.0,f32(energy)*10.0*scale + 0.5*(h*dot(a.yz,a.yz)-depth*dot(v,v)));
+  deposit(k,f32(j)*scale,lost,f32(moment)/max(1.0,f32(j)),depth);
+  var bubbles = airOf(a.w);
+  if (gas<0) {
+    let keep = max(0.0,1.0+f32(gas)*scale/max(bubbles.x+bubbles.y,1e-9));
+    bubbles *= keep;
+    wsa[k+MIX].x *= keep;
+  } else {
+    bubbles.x += f32(gas)*scale;
+    wsa[k+MIX].x += f32(gas)*scale*min(depth,f32(moment)/max(f32(j),1.0));
+  }
+  wsa[k] = vec4f(a.x+f32(ul)*scale,select(vec2f(0),v,depth>FILM),airWord(bubbles));
   m.z = depth;
   wsa[k+SILT] = m;
-  atomicAdd(&account[BOOK+1u],max(ul,0));
-  atomicAdd(&account[BOOK+3u],max(-ul,0));
+  atomicAdd(&account[BOOK+1u],ul);
+
+  atomicAdd(&account[BOOK+8u],mx);
+  atomicAdd(&account[BOOK+9u],mz);
+  atomicAdd(&account[BOOK+10u],j);
+  atomicAdd(&account[BOOK+11u],energy);
 }
