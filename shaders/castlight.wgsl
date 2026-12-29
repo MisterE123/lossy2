@@ -1,9 +1,9 @@
 // The light in grown bodies, for the light pass only and near the eye: fine shape, light through the stone, clear stone. A first, cheap version of forms/src/look.rs
 var<private> bodyK_: u32 = 0u; var<private> bodyA_: vec3f; var<private> bodyC_: f32 = 0.0;
 // its fine shape, as fine as its cells or as a pixel, whichever is coarser; where it melts into the rock the common shape n0 counts
-fn castN(k: u32, p: vec3f, n0: vec3f, px: f32) -> vec3f { let e = max(castCell(k) * select(0.8, 1.75, prims[k].par.w > 1024.0), px); var g = vec3f(1e-9); for (var i = 0; i < 4; i++) { let t = tet(i); g += t * castAt(k, p + t * e * 0.6); } let near = smoothstep(0.0, 0.005, castR_ - castD_); return normalize(mix(n0, normalize(g), near) + vec3f(1e-9)); }
+fn castN(k: u32, p: vec3f, n0: vec3f, px: f32) -> vec3f { let e = max(castCell(k) * 0.8, px); var g = vec3f(1e-9); for (var i = 0; i < 4; i++) { let t = tet(i); g += t * castAt(k, p + t * e * 0.6); } let near = smoothstep(0.0, 0.005, castR_ - castD_); return normalize(mix(n0, normalize(g), near) + vec3f(1e-9)); }
 // clefts between knobs, finer than the splats know them
-fn castOpen(k: u32, p: vec3f, n: vec3f) -> f32 { var o = 0.0; var w = 1.0; var r = select(0.0022, max(0.0022, castCell(k) * 1.35), prims[k].par.w > 1024.0); for (var i = 0; i < 4; i++) { o += w * max(r - castAt(k, p + n * r), 0.0) / r; w *= 0.62; r *= 2.2; } return clamp(1.0 - o * 0.5, 0.15, 1.0); }
+fn castOpen(k: u32, p: vec3f, n: vec3f) -> f32 { var o = 0.0; var w = 1.0; var r = 0.0022; for (var i = 0; i < 4; i++) { o += w * max(r - castAt(k, p + n * r), 0.0) / r; w *= 0.62; r *= 2.2; } return clamp(1.0 - o * 0.5, 0.15, 1.0); }
 fn bent(d: vec3f, n: vec3f, e: f32) -> vec3f { let r = refract(d, n, e); if (dot(r, r) < 0.1) { return reflect(d, n); } return r; }
 // how much stone lies on the way to a light, and where that way comes out
 fn castThick(k: u32, p: vec3f, l: vec3f) -> vec2f { var t = 0.0; var s = 0.0; var st = max(castCell(k), 0.0015); for (var i = 0; i < 22; i++) { st *= 1.13; t += st; if (castAt(k, p + l * t) < 0.0) { s += st; } if (t > 0.16) { break; } } return vec2f(s, t); }

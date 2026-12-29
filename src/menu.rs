@@ -4,11 +4,10 @@ use crate::gpu::Gpu;
 use title::{Deck,Screen};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 /// the places in their order: id, name, one line
-pub const MUSEUM: bool = true;
-const LIST: &[(&str, &str, &str)] = &[
+pub const PLACES: [(&str, &str, &str); 17] = [
     ("caves", "Grottos", "Memories of water and time"),
     ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"),
-    ("complex", "The Complex", "Preservations of a past"),
+    ("bunker", "The Complex", "Preservations of a past"),
     ("sewers", "The Underworks", "All that best forgotten"),
     ("dark", "The Rooms", ""),
     ("aquarium", "Aquarius", "Wonders of the deep"),
@@ -22,9 +21,7 @@ const LIST: &[(&str, &str, &str)] = &[
     ("school", "School", ""),
     ("playcastle", "Play", ""),
     ("library", "The Books", "Remembrance of all there was"),
-    ("castle", "The House", "Memories of space"),
-    ("museum", "The Museum", "")];
-pub const PLACES: &[(&str, &str, &str)] = LIST.split_at(LIST.len() - (!MUSEUM as usize)).0;
+    ("castle", "The House", "Memories of space")];
 /// What the place is called on the glass
 pub fn name(id: &str) -> &str { PLACES.iter().find(|p| p.0 == id).map_or(id, |p| p.1) }
 /// Coming into a place: nothing but "Falling" in the dark, then the place itself without a word, and only when one has been there for a while what it is called. Seconds since the dark lifted
@@ -45,19 +42,6 @@ impl Sheet {
 }
 fn width(f: &FontRef, s: &str, size: f32) -> f32 { let sf = f.as_scaled(PxScale::from(size)); s.chars().map(|c| sf.h_advance(f.glyph_id(c))).sum() }
 fn wrapped(f: &FontRef, s: &str, size: f32, w: f32) -> Vec<String> { let mut v = vec![String::new()]; for word in s.split_whitespace() { let l = v.last_mut().unwrap(); let t = if l.is_empty() { word.to_string() } else { format!("{l} {word}") }; if width(f, &t, size) > w && !l.is_empty() { v.push(word.into()); } else { *l = t; } } v }
-/// Ink for a plate in the world, in the same face as the reading screen.
-/// Four bits per pixel, eight pixels to a word, left to right.
-pub fn plate(lines: &[&str]) -> Vec<u32> {
-    let f = FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap();
-    let mut sheet = Sheet { w: 768, h: 288, px: vec![0; 768 * 288 * 4] };
-    for (i, &s) in lines.iter().enumerate() {
-        let size = if i == 0 { 57.0 } else { 36.0 };
-        let scale = size * (708.0 / width(&f, s, size).max(1.0)).min(1.0);
-        sheet.text(&f, s, 30.0, 61.0 + i as f32 * 46.0, scale, [1.0; 3], 1.0);
-    }
-    sheet.px.chunks_exact(32).map(|row| row.chunks_exact(4).enumerate()
-        .fold(0, |v, (i, p)| v | ((p[3] >> 4) as u32) << (i * 4))).collect()
-}
 struct Glass { pipe: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, ub: wgpu::Buffer }
 pub struct Menu { pub deck: Deck, page: Page, scroll: f32, mouse: (f32, f32), rows: Vec<(f32, f32, f32, f32, usize)>, face: FontRef<'static>, slant: FontRef<'static>, glass: Option<Glass>, srgb: bool, tex: Option<(wgpu::Texture, wgpu::BindGroup, (u32, u32))>, drawn: String,
     /// seconds since the place was entered; what is said of the volume and for how long

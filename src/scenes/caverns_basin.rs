@@ -124,14 +124,13 @@ fn cliff(seed: u32, q: &Sea, rock: &CoastRock, line: &[(Vec3, Vec3)], rm: u32, k
             let lip = CoastRock::parting(base + (Vec3::Y - dir * lean) * h);
             let dip = CoastRock::bed(lip, dir) * Quat::from_euler(glam::EulerRot::YXZ, yaw, tilt, roll);
             let start = v.len();
-            scar(v, lip + dip * Vec3::Y * e.y, dip, e, 2, rm);
+            scar(v, lip + dip * Vec3::Y * e.y, e, 2, rm);
             for face in &mut v[start..] { face.par.y = -7.0; }
             let at = base - n * (e.z + 1.8);
             if !beach && !fallen && e.x * e.y > 1.7 && clear(at, (e.x * 0.8).hypot(e.z) + 1.6) {
                 let size = vec3(e.x * 0.8, 2.8, e.z);
                 let fall = dip * Quat::from_rotation_z((roll * 15.0).clamp(-0.55, 0.55));
-                v.push(Prim::block(at - Vec3::Y * 1.84, fall, size, 5,
-                    hash(&[key, i as u32]), 0.04).mat(rm).layer(L_SKIN).blend(0.09));
+                v.push(broken(hash(&[key, i as u32]), at - Vec3::Y * 1.84, fall, size, rm).mat(rm).layer(L_SKIN).blend(0.09));
                 fallen = true;
             }
         }
@@ -154,7 +153,7 @@ fn cliff(seed: u32, q: &Sea, rock: &CoastRock, line: &[(Vec3, Vec3)], rm: u32, k
     let (p, n) = at(0.5); let w = long * 0.5 + 9.0; let y = -q.deep(p, 0.0); v.push(Prim::ellipsoid(p - n * 3.0 + Vec3::Y * (y - 4.0), yawq(facing(n)), vec3(w, 4.0, 19.0)).mat(SAND).tag(1.0, 0.0).layer(L_FILL).blend(RUNS));
     if beach { let up = r.range(0.7, 1.3); v.push(Prim::ellipsoid(p + n * 1.5 + Vec3::Y * (up - 7.0), yawq(facing(n)), vec3(w * 0.72, 7.0, 15.0)).mat(SAND).tag(1.0, 0.0).layer(L_FILL).blend(RUNS)); }
     // what came down lies at the foot; the waves carry off the small pieces
-    for _ in 0..if beach { 1 } else { r.int(0, 3) } { let (p, n) = at(r.f()); let w = r.range(2.2, 6.0).max(if beach { 4.0 } else { 0.0 }); if mouth(p) < w + 1.5 { continue; } /* a pile has a level floor that reaches out beyond its rim. A beach slopes: there it is founded so deep that the sand covers that floor down to the water */ let base = if beach { -1.8 } else { y }; let high = (r.range(1.6, 4.6) + if beach { 1.8 } else { 0.0 }).min(w * 0.75); pile(v, p - n * r.range(-0.8, 1.8) + Vec3::Y * base, r.f() * 6.0, (w, w * r.range(0.6, 0.95)), high, 1.6, (0.0, q.y + base), r.range(0.9, 2.6).min(w * 0.42), 0.0); }
+    for _ in 0..if beach { 1 } else { r.int(0, 3) } { let (p, n) = at(r.f()); let w = r.range(2.2, 6.0).max(if beach { 4.0 } else { 0.0 }); if mouth(p) < w + 1.5 { continue; } /* a pile has a level floor that reaches out beyond its rim. A beach slopes: there it is founded so deep that the sand covers that floor down to the water */ let base = if beach { -1.8 } else { y }; let high = (r.range(1.6, 4.6) + if beach { 1.8 } else { 0.0 }).min(w * 0.75); pile(v, p - n * r.range(-0.8, 1.8) + Vec3::Y * base, r.f() * 6.0, (w, w * r.range(0.6, 0.95)), high, 1.6, (0.0, q.y + base), r.range(0.9, 2.6).min(w * 0.42), 0.0, breaking(p + Vec3::Y * (base + high + w), rm, 0.0)); }
 }
 /// Where a cave comes out beside a notch or a chute, a bit of rock may have been cut free on all sides. Whatever hangs together with neither the walls nor the bed has long fallen: it is dug away. Looked for on a grid of half a metre; where the rock or the air is thick a coarser one will do. What only a skin joins to the wall hangs too
 fn hanging(seed: u32, f: &Feat, b: &Bay) -> Vec<Prim> {
@@ -250,7 +249,7 @@ fn stack(seed: u32, rock: &CoastRock, p: Vec3, w: f32, h: f32, rm: u32, key: u32
             let d = r.range(0.32, 0.83) * half.min(1.8);
             let at = end + rot * vec3(r.range(-0.97, 0.97) * half, -0.12, r.range(-0.4, 0.83) * run);
             let turn = rot * yawq(r.range(-0.85,0.85)) * Quat::from_rotation_z(r.range(-0.6,0.6));
-            v.push(Prim::block(at, turn, vec3(d, d * 0.76, d * 1.35), 5, r.u(), 0.04)
+            v.push(breaking(at + Vec3::Y * run, rm, 0.3).fragment(r.u(), at, turn, d)
                 .mat(rm).layer(L_SKIN).blend(0.06));
         }
     }

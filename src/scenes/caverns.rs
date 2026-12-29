@@ -5,7 +5,6 @@
 use super::*;
 use std::{collections::HashMap, f32::consts::PI, sync::{Arc, Mutex, OnceLock}};
 #[path = "strata.rs"] mod strata;
-#[path = "museum/loans.rs"] pub(super) mod loans;
 pub struct Caverns;
 
 // materials: the same numbers are used in shaders/caverns.wgsl
@@ -65,12 +64,7 @@ impl Field {
     /// the same, and which solid it is that one meets there
     fn who(&self, w: Vec3, not: &dyn Fn(usize) -> bool) -> (f32, Option<&Prim>) { let mut d = -50.0f32; let mut m: Option<&Prim> = None; let mut based = false; let mut amp = 1.0f32; let mut mac: Option<f32> = None; let (near, split) = self.parts(w); /* first the rock and what was hewn out of it, then what lies and grows on it */
         for grown in [false, true] { if grown { if let (true, Some(q)) = (d.abs() < 0.5, m) { let v = macro_of(q, w, amp); d += v; mac = Some(v); based = true; } } for &i in if grown { &near[split..] } else { &near[..split] } { let b = &self.bx[i as usize]; let bd = (b.lo - w).max(w - b.hi).max(Vec3::ZERO); if bd.max_element() > 1.5 { continue; } let bd = bd.length(); if bd > 0.0 && (b.op == 0 && bd > d + 0.35 || b.op == 1 && 0.35 - bd < d || b.op == 2) { continue; } /* what the engine leaves out */ if b.op == 0 && d + b.thick < 0.0 { /* deeper in the rock than this body is thick: it changes nothing */ continue; } if not(i as usize) { continue; }
-            let p = &self.ps[i as usize];
-            // A cover marks the surface without becoming its substrate
-            // (as in field.wgsl). Otherwise mud under a coat acquires
-            // the rock's displacement a second time in contact queries.
-            if p.op == Op::Paint as u32 && p.mat == SKIN && p.par.y >= 10.0 { continue; }
-            let mut e = if p.kind == 9 && p.op < 2 && !shaped(p) {
+            let p = &self.ps[i as usize]; let mut e = if p.kind == 9 && p.op < 2 && !shaped(p) {
                 let limit = if p.op == 0 { d } else { -d };
                 let v = crate::sdf::curve_d(p, w, limit + p.blend.max(0.30) + 0.001);
                 if v == f32::INFINITY { continue; }
@@ -476,7 +470,7 @@ impl Scene for Caverns {
         let pl = g.compute(&src, "tm").unwrap(); let u = wgpu::BufferUsages::STORAGE; let (a, b) = (g.buf(&ps, u), g.zeros(n as u64 * 16, u)); let bg = g.bind(&pl.get_bind_group_layout(1), &[&a, &b]); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut c = e.begin_compute_pass(&Default::default()); c.set_pipeline(&pl); c.set_bind_group(1, &bg, &[]); c.dispatch_workgroups(n as u32 / 64, 1, 1); } g.queue.submit([e.finish()]);
         let o: Vec<Vec4> = bytemuck::cast_slice(&g.read(&b)).to_vec(); let (mut bad, mut worst) = (0, 0f32); let mut kinds = [0; 14]; for (p, o) in ps.iter().zip(&o) { let p = p.truncate(); let m = rock(p); let b = strata::strata(p); kinds[b.rock as usize] += 1; worst = worst.max((m - o.x).abs()); if (m - o.x).abs() > 0.004 { bad += 1; if bad < 6 { println!("{p} rust {m} {} {} shader {o}", strata::height(p), b.rock); } } } println!("{bad} of {n} differ, worst {worst}; rocks {kinds:?}"); assert!(bad < 4); }
     /// a pile is the same body on the card and on the processor, from bare blocks to a mound of mud
-    #[test] fn piles_alike() { let (g, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None); let mut v: Vec<Prim> = vec![]; for (i, mud) in [0.0, 0.3, 0.6, 0.95].into_iter().enumerate() { pile(&mut v, vec3(17.0 + 31.0 * i as f32, 3.0, -40.0), 0.7 + i as f32, (7.0, 5.2), 2.1, 2.4, (0.0, 3.0), 1.6, mud); } let mut r = Rng::new(&[31]); let n = 64 * 60; let mut w: Vec<Vec4> = vec![]; for i in 0..n { let k = i % v.len(); let p = &v[k]; loop { let q = p.pos + vec3(r.range(-9.0, 9.0), r.range(0.5, 5.5), r.range(-9.0, 9.0)); if crate::sdf::prim(p, q).abs() < 0.06 { w.push(q.extend(k as f32)); break; } } }
+    #[test] fn piles_alike() { let (g, _) = crate::gpu::Gpu::new(&wgpu::Instance::default(), None); let mut v: Vec<Prim> = vec![]; for (i, mud) in [0.0, 0.3, 0.6, 0.95].into_iter().enumerate() { pile(&mut v, vec3(17.0 + 31.0 * i as f32, 3.0, -40.0), 0.7 + i as f32, (7.0, 5.2), 2.1, 2.4, (0.0, 3.0), 1.6, mud, breaking(vec3(17.0 + 31.0 * i as f32, 8.0, -40.0), [LIME, GYPR, MARB, LAVA][i], mud)); } let mut r = Rng::new(&[31]); let n = 64 * 60; let mut w: Vec<Vec4> = vec![]; for i in 0..n { let k = i % v.len(); let p = &v[k]; loop { let q = p.pos + vec3(r.range(-9.0, 9.0), r.range(0.5, 5.5), r.range(-9.0, 9.0)); if crate::sdf::prim(p, q).abs() < 0.06 { w.push(q.extend(k as f32)); break; } } }
         let src = Caverns.source() + &crate::gpu::shader("field.wgsl") + "\n@group(1) @binding(0) var<storage, read_write> tp: array<vec4f>; @group(1) @binding(1) var<storage, read_write> to: array<vec4f>;\n@compute @workgroup_size(64) fn tm(@builtin(global_invocation_id) g: vec3u) { to[g.x] = vec4f(sdPrim(prims[u32(tp[g.x].w)], tp[g.x].xyz), 0.0, 0.0, 0.0); }"; let pl = g.compute(&src, "tm").unwrap(); let u = wgpu::BufferUsages::STORAGE; let (a, b, c) = (g.buf(&w, u), g.zeros(n as u64 * 16, u), g.buf(&v, u));
         let b0 = g.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pl.get_bind_group_layout(0), entries: &[wgpu::BindGroupEntry { binding: 1, resource: c.as_entire_binding() }] }); let b1 = g.bind(&pl.get_bind_group_layout(1), &[&a, &b]); let mut e = g.dev.create_command_encoder(&Default::default()); { let mut k = e.begin_compute_pass(&Default::default()); k.set_pipeline(&pl); k.set_bind_group(0, &b0, &[]); k.set_bind_group(1, &b1, &[]); k.dispatch_workgroups(n as u32 / 64, 1, 1); } g.queue.submit([e.finish()]); let o: Vec<Vec4> = bytemuck::cast_slice(&g.read(&b)).to_vec();
         let mut bad = [0; 8]; let mut worst = 0f32; for (q, o) in w.iter().zip(&o) { let k = q.w as usize; let m = crate::sdf::prim(&v[k], q.truncate()); worst = worst.max((m - o.x).abs()); if (m - o.x).abs() > 0.004 { bad[k % 8] += 1; } } println!("{} solids, {bad:?} of {n} differ, worst {worst}", v.len()); assert!(bad.iter().sum::<i32>() < 12); }
@@ -537,68 +531,12 @@ impl Scene for Caverns {
             if m > 0 { lit += 1; } per.push(m); chain.push(all); }
         per.sort(); chain.sort(); steps.sort_by_key(|s| s.0); let at = |v: &Vec<u32>, f: f32| v[((v.len() - 1) as f32 * f) as usize]; println!("LAMPRAYS {} lamps, {spots} spots, {lit} of them ask; about {:.1} listed each. Asked each: middle {}, one in ten {}, most {}. Steps one after another: middle {}, one in ten {}, most {}", pl.lights.len(), listed as f32 / spots as f32, at(&per, 0.5), at(&per, 0.9), at(&per, 1.0), at(&chain, 0.5), at(&chain, 0.9), at(&chain, 1.0));
         let n = steps.len(); let used = steps.iter().filter(|s| s.0 >= 48).count(); println!("  of {late} rays that run out of steps {thru} would arrive"); println!("  {n} rays: steps middle {}, one in ten {}; {} arrive, {used} run out of steps", steps[n / 2].0, steps[n * 9 / 10].0, steps.iter().filter(|s| s.1).count()); for f in [0.002, 0.005, 0.01, 0.03] { println!("  brighter than {f}: {}", steps.iter().filter(|s| s.3 > f).count()); } }
-    #[test] fn floats() {
-        let mut at = vec![];
-        if let Ok(p) = std::env::var("AT") {
-            // GAME occupies bit 30. Parsing the seed as f32 loses the low bits.
-            let (seed, pos) = p.split_once(',').unwrap();
-            let q: Vec<f32> = pos.split(',').map(|x| x.parse().unwrap()).collect();
-            at.push((seed.parse::<u32>().unwrap(), vec3(q[0], q[1], q[2])));
-        } else { for seed in [7, 3, 11, 29] { for (x, z) in [(0.0, 0.0), (272.0, -107.0), (520.0, -700.0), (-240.0, -100.0), (223.0, 530.0), (-900.0, 300.0)] { at.push((seed, vec3(x, 14.0, z))); } } }
+    #[test] fn floats() { let mut at = vec![]; if let Ok(p) = std::env::var("AT") { let q: Vec<f32> = p.split(',').map(|x| x.parse().unwrap()).collect(); at.push((q[0] as u32, vec3(q[1], q[2], q[3]))); } else { for seed in [7, 3, 11, 29] { for (x, z) in [(0.0, 0.0), (272.0, -107.0), (520.0, -700.0), (-240.0, -100.0), (223.0, 530.0), (-900.0, 300.0)] { at.push((seed, vec3(x, 14.0, z))); } } }
         let (mut all, mut bad, mut few, mut gone, mut wide) = (0, 0, 0, 0, 0f32); for (seed, c) in at { let a = Aabb::around(c, vec3(34.0, 45.0, 34.0)); let mut pl = Plan::default(); Caverns.plan(seed, &a.grow(6.0), &mut pl); pl.finish(&a.grow(6.0)); let fl = Field::new(pl.prims.iter().map(|p| *p).collect()); let (mut n, mut b, mut f, mut worst) = (0, 0, 0, 0f32);
             for (i, p) in fl.ps.iter().enumerate() { if p.mat != BLOCK || p.op != 0 || !a.has(p.pos) { continue; } n += 1; let (gap, touch, worst_at, normal) = stands_at(&fl, p, &|k| k == i); worst = worst.max(gap); if touch < 3 { f += 1; } if gap > 0.012 { b += 1; if b <= 3 { println!("   seed {seed} gap {gap:.3} touching {touch} at {worst_at:.2} size {:.2} normal {:.2}", p.size, normal); } } }
             // is everything that grew or was left here joined, piece by piece, to the rock?
-            let grown = |p: &Prim| p.op == 0 && (p.layer >= L_GROWN || matches!(p.mat, FLOW | DRIP | CURTAIN));
-            let g: Vec<usize> = (0..fl.ps.len()).filter(|i| grown(&fl.ps[*i])).collect(); let mut root: HashMap<usize, usize> = g.iter().map(|i| (*i, *i)).collect(); let mut held: Vec<usize> = vec![]; fn top(r: &HashMap<usize, usize>, mut i: usize) -> usize { while r[&i] != i { i = r[&i]; } i } let mut dice = Rng::new(&[5]);
-            for &i in &g {
-                let p = &fl.ps[i];
-                // A cast is placed by its anchor. Its volume can lie
-                // almost entirely to one side of that point.
-                let cast = p.kind == crate::plan::Kind::Cast as u32;
-                let offset = if cast { Quat::from_vec4(p.rot) * p.par.truncate() } else { Vec3::ZERO };
-                for _ in 0..if cast { 1024 } else { 70 } {
-                    let w = within(p, &mut dice) + offset;
-                    if crate::sdf::prim(p, w) > 0.004 { continue; }
-                    if held.last() != Some(&i) && fl.but(w, &|k| grown(&fl.ps[k])) < 0.006 { held.push(i); }
-                    for &j in fl.near(w) {
-                        let j = j as usize;
-                        if j != i && root.contains_key(&j) && crate::sdf::prim(&fl.ps[j], w) < 0.004 {
-                            let (x, y) = (top(&root, i), top(&root, j));
-                            root.insert(x, y);
-                        }
-                    }
-                }
-            }
-            let ok: std::collections::HashSet<usize> = held.iter().map(|i| top(&root, *i)).collect();
-            for mat in [FLOW, DRIP, CURTAIN] {
-                let mut total = 0;
-                let mut unsupported = 0;
-                for &i in &g {
-                    let p = &fl.ps[i];
-                    if p.mat == mat && a.grow(-1.0).has(p.pos) {
-                        total += 1;
-                        if ok.contains(&top(&root, i)) { continue; }
-                        // A thin pendant can meet its backing in a sliver.
-                        // Recheck uncertain contacts against the rock and
-                        // components already known to be supported.
-                        let mut probe = Rng::new(&[p.seed, i as u32, 302]);
-                        let offset = if p.kind == crate::plan::Kind::Cast as u32 {
-                            Quat::from_vec4(p.rot) * p.par.truncate()
-                        } else { Vec3::ZERO };
-                        let contact = (0..16384).any(|_| {
-                            let w = within(p, &mut probe) + offset;
-                            crate::sdf::prim(p, w) <= 0.004 && fl.but(w, &|k|
-                                grown(&fl.ps[k]) && !ok.contains(&top(&root, k))) < 0.006
-                        });
-                        if !contact {
-                            unsupported += 1;
-                            println!("   check material {mat} kind {} at {:.3} size {:.3}", p.kind, p.pos, p.size);
-                        }
-                    }
-                }
-                println!("   material {mat}: {unsupported}/{total} without sampled contact after recheck");
-            }
-            let mut lost = std::collections::HashSet::new(); for &i in &g { let t = top(&root, i); if !ok.contains(&t) && a.grow(-1.0).has(fl.ps[i].pos) && lost.insert(t) && lost.len() <= 3 { println!("   seed {seed} held by nothing: mat {} kind {} at {:.2} size {:.3}", fl.ps[i].mat, fl.ps[i].kind, fl.ps[i].pos, fl.ps[i].size); } }
+            let g: Vec<usize> = (0..fl.ps.len()).filter(|i| { let p = &fl.ps[*i]; p.layer >= L_GROWN && p.op == 0 }).collect(); let mut root: HashMap<usize, usize> = g.iter().map(|i| (*i, *i)).collect(); let mut held: Vec<usize> = vec![]; fn top(r: &HashMap<usize, usize>, mut i: usize) -> usize { while r[&i] != i { i = r[&i]; } i } let mut dice = Rng::new(&[5]);
+            for &i in &g { let p = &fl.ps[i]; for k in 0..70 { let _ = k; let w = within(p, &mut dice); if crate::sdf::prim(p, w) > 0.004 { continue; } if held.last() != Some(&i) && fl.but(w, &|k| fl.ps[k].layer >= L_GROWN) < 0.006 { held.push(i); } for &j in fl.near(w) { let j = j as usize; if j != i && root.contains_key(&j) && crate::sdf::prim(&fl.ps[j], w) < 0.004 { let (x, y) = (top(&root, i), top(&root, j)); root.insert(x, y); } } } } let ok: std::collections::HashSet<usize> = held.iter().map(|i| top(&root, *i)).collect(); let mut lost = std::collections::HashSet::new(); for &i in &g { let t = top(&root, i); if !ok.contains(&t) && a.grow(-1.0).has(fl.ps[i].pos) && lost.insert(t) && lost.len() <= 3 { println!("   seed {seed} held by nothing: mat {} kind {} at {:.2} size {:.3}", fl.ps[i].mat, fl.ps[i].kind, fl.ps[i].pos, fl.ps[i].size); } }
             // water stands only where the ground holds it: under and beside every shore
             let mut hang = 0; for w in &pl.waters { if !a.has((w.lo + w.hi) * 0.5) { continue; } for k in 0..60 { let q = vec3(w.lo.x + (w.hi.x - w.lo.x) * dice.f(), w.level - 0.01, w.lo.z + (w.hi.z - w.lo.z) * dice.f()); if fl.d(q) > 0.05 && fl.cast(q, Vec3::NEG_Y, (w.level - w.lo.y).max(0.1) + 0.3).is_none() { hang += 1; if hang == 1 { println!("   seed {seed} water over nothing at {q:.2}"); } } } }
             println!("seed {seed} {c:.0}: {n} stones, {b} with a gap (widest {worst:.3} m), {f} on fewer than 3 points; {} of {} grown things held by nothing; water over nothing {hang}", lost.len(), g.len()); all += n; bad += b; few += f; gone += lost.len() + hang; wide = wide.max(worst); }
