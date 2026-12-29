@@ -690,7 +690,9 @@ fn micro(p: vec3f, n: vec3f, hit: Hit) -> f32 {
   }
   if (m == 3u || m == 23u) { bG_ = bed(p); var y = 1.0; var dr = 1.0; if (m == 3u) { y = rockh(p, h); dr = drill(p, h, y); } fill(45u, 52u); let gravel = y < 0.10 && n.y > 0.5; if (gravel) { rockcells(p); fill(54u, 55u); let scatter = smoothstep(-0.38, 0.24, bN_[54] + 0.47 * bN_[51]);
       return 0.006 * bN_[51] + (0.31 + 0.61 * scatter) * stones(tipped(h)); }
-    let planes = cleavage(p);
+    var planes = cleavage(p);
+    // no paper-thin sheets on the dressed face of a pillar: they read as grain
+    if (m == 23u) { planes.z = 0.0; }
     let r = 0.007 * (planes.y - 0.5) - 0.007 * planes.x - 0.0042 * planes.z
           + 0.006 * bN_[45] + 0.0042 * bN_[46]
           + 0.0026 * bN_[47] + 0.0019 * bN_[48] + 0.00034 * bN_[49];
@@ -862,7 +864,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
     let dry = stone*face*stain*(1.0-0.63*planes.x-0.44*planes.z-0.41*seam+0.51*vein);
     return wetten(mat0(max(dry*cav,vec3f(0.009)),0.81),0.14*smoothstep(0.19,0.48,bN_[58]));
   }
-  if (m == 3u || m == 23u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; let planes = cleavage(p);
+  if (m == 3u || m == 23u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; var planes = cleavage(p); if (m == 23u) { planes.z = 0.0; }
     if (gravel) { rockcells(p); }
     else { bC_[0].z = planes.y; bC_[1].z = planes.y; }
     var a = mix(srgb(vec3f(0.30, 0.29, 0.275)), srgb(vec3f(0.46, 0.43, 0.38)), smoothstep(-0.35, 0.40, bN_[52] * 0.35 + bN_[53] * 0.25 + 0.55 * (bC_[0].z - 0.5) + 0.25 * (bC_[1].z - 0.5))); a = wash(a, vec3f(0.51, 0.37, 0.225), smoothstep(0.02, 0.34, bN_[54] + 0.35 * bN_[55]) * 0.68); a = wash(a, vec3f(0.64, 0.61, 0.56), smoothstep(0.42, 0.55, bN_[56]) * 0.35); if (!gravel) {
@@ -874,7 +876,7 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
       if (m == 23u) {
         a *= vec3f(0.91,0.77,0.63) * (1.0 + 0.44*bN_[54]);
       }
-    } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.18 * smoothstep(0.1, 0.39, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.93), w*0.27); }
+    } if (m == 23u) { a *= 1.0 + 0.55 * gn(p * 2.3) + 0.3 * gn(p * 9.0); } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.18 * smoothstep(0.1, 0.39, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.93), w*0.27); }
   if (m == 8u) {
     fill(68u,69u);
     return mat0(wash(vec3f(0.018), vec3f(0.36, 0.33, 0.28), smoothstep(0.0, 0.8, ng.y) * 0.5 + 0.2 * smoothstep(0.1, 0.4, bN_[68])), 0.72);
