@@ -1,5 +1,13 @@
 # What is new
 
+## BM
+
+Smoother pictures while moving.
+
+- **While you move, a picture takes much less time:** 46 ms instead of 76 on one recorded walk, 36 instead of 51 in the giant hall. The game looked for the same rock surfaces again and again.
+- **"The Caverns, first try" is gone** from the list, with its old map maker. The Grottos keep everything they had.
+
+
 ## BL
 
 A body, and a new Complex.

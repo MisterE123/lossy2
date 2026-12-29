@@ -7,7 +7,6 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 pub const MUSEUM: bool = true;
 const LIST: &[(&str, &str, &str)] = &[
     ("caves", "Grottos", "Memories of water and time"),
-    ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"),
     ("complex", "The Complex", "Preservations of a past"),
     ("sewers", "The Underworks", "All that best forgotten"),
     ("dark", "The Rooms", ""),
@@ -237,7 +236,7 @@ impl Menu {
             m.page=Page::Shut; m.deck.caving=None; m.go("caves",true); save("Falling",m.sheet(w,h)); m.there(); m.lifted=true; m.since=5.0; save("Named",m.sheet(w,h)); m.falls=false; m.lifted=false;
             for (label,p) in [("First",Title),("Pause",Pause),("New",New),("Places",Places),("Keys",Keys),("Worlds",Worlds),("Title",Title),("Picture",Picture)] {
                 if p==Worlds {
-                    for (k,id) in ["caverns","caves","forest","library"].into_iter().enumerate() {
+                    for (k,id) in ["sewers","caves","forest","library"].into_iter().enumerate() {
                         let stand=crate::stay::Stand::eye(glam::Vec3::ZERO,0.0,0.0);
                         m.deck.worlds.push(crate::saves::Point { kit:crate::kit::Kit::start(), auto:false, mode:crate::mode::Mode::Creative, word:String::new(), id:id.into(), seed:1073741823-k as u32,
                             stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true, name:String::new(), gone:false });
