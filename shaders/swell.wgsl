@@ -92,7 +92,7 @@ fn dayPoint(q:vec2f, scale:f32) -> vec2f {
 fn seaSlope(x:vec2f,t:f32,d:vec3f,foot:f32,sea:vec4f,w:Wave) -> vec2f {
   var g = sea.yz + windSea(x,t,d,foot,sea.yz,seaSample(x,1u)*0.64*seaWind());
   if (w.ok && abs(w.rest+ w.e-waters[0].level)<0.6) {
-    g += waterSlope(w,x);
+    g += w.g+ringed(x,w.rest,w.deep,2.*foot);
   }
   return g;
 }
