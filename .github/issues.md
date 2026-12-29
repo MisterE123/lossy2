@@ -293,6 +293,7 @@ The player, after a long walk through it: "Much better ocean waves. Sea life and
 ## The first start of a new version takes minutes [engine, speed]
 All shaders are prepared once per version and then kept in `coverings` (`wgpu_pipeline_cache_*.shaders`). Measured 28 Dec 2026 with a busy processor: 325 s of black screen with a title before the first picture, 17 s when they are kept. Longest: `main` 292 s, `bricks` 219 s, `airmap` 161 s, `dress` 112 s, `voxels` 110 s, `bake` 106 s (they run side by side). Not yet measured on a quiet computer.
 Wanted: say on the screen what is being done and how far it is; prepare the caves first and let the walker in as soon as the needed ones are there; find out why `main` and `bricks` take so long (loops unrolled by the driver); keep what did not change between versions.
+It is the same for each level the first time it is entered: 150 s for the Museum on a busy computer. Four programs take nearly all of it (dress, main, sought, light: about 100 s each, side by side); the others take half a second. A way to look at: begin with plain versions of these four, and change over when the full ones are ready.
 
 ## A sea cave that halves the frame rate [sea, caves, speed]
 In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 52 ms a picture, 25 everywhere else round this sea: 14 to 20 pictures a second.
@@ -300,7 +301,7 @@ In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 
 ## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
 Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
 
-## The Rig: its shaders do not compile [other places]
+## done: The Rig: its shaders do not compile [other places]
 Two functions are named `coat`. Last checked on 25 December.
 
 ## #48
@@ -346,7 +347,7 @@ A covering was left out where rock lay deep under a later smooth cut. In the mea
 ## Fallen blocks are cubes, whatever rock they fell from [caves, realism]
 Since BD the blocks have the stone of their own cave. Their shape does not follow its beds and cracks yet.
 
-## A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
+## done: A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
 821.24,1.54,455.72 1.186 0.454 in seed 7: the rock is there and can be stood on, pieces of its surface are not drawn. Not the cause that made holes in ice.
 
 ## A brook with a gap of one and a half metres [water, caves]
