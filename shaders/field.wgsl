@@ -17,7 +17,19 @@ fn seaOff(w: Water, q: vec2f) -> f32 { let o = w.mask.x - 1u; let v = q - vec2f(
 fn wetCell(w: Water, q: vec2f) -> u32 { if (any(q < w.lo.xz) || any(q >= w.hi.xz)) { return 0u; } if (!celled(w)) { return select(0u, 0x3ff8000u, w.mask.x == 0u || seaOff(w, q) < 12.0); } let c = vec2u((q - w.lo.xz) / 0.25); if (any(c >= w.mask.yz)) { return 0u; } let v = idx[w.mask.x - 1u + c.x + w.mask.y * c.y]; /* a flood has not come here yet */ if ((w.mask.w >> 31u) == 1u && f32(v >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) { return v & 0xffffu; } return v; }
 fn wetTop(c: u32) -> bool { return (c >> 24u & 1u) == 1u; }
 fn wetIn(c: u32) -> bool { return (c >> 25u & 1u) == 1u; }
-// water that only runs over the rock, as a film: it has no depth of its own (`pond` in caverns_water.rs)
+// Sloping sheets keep the air and the film behind the current (pond).
+fn wetLoad(w: Water, c: vec2i) -> u32 {
+  if (!celled(w) || (w.mask.w & 0xffffu) == 0u || any(c < vec2i(0)) || any(c >= vec2i(w.mask.yz))) { return 0u; }
+  let i = w.mask.x - 1u + u32(c.x) + w.mask.y * u32(c.y);
+  if ((w.mask.w >> 31u) != 0u && f32(idx[i] >> 26u) * 0.025 > f32((w.mask.w >> 16u) & 8191u) * 0.001) { return 0u; }
+  return idx[i + 2u * w.mask.y * w.mask.z];
+}
+fn gasDepth(bits: u32) -> vec2f {
+  let d = vec2f(f32(bits & 63u), f32((bits >> 6u) & 63u)) / 63.0;
+  return d * d * 0.085;
+}
+// The hidden surface used to meet the bank has zero encoded depth.
+// A physical film can still run over it at a different height.
 fn wetFilm(w: Water, c: u32) -> bool { return wetIn(c) && (c >> 16u & select(255u, 15u, (w.mask.w >> 31u) == 1u)) == 0u; }
 fn wetMurk(w: Water, q: vec2f) -> f32 { if (!celled(w) || (w.mask.w >> 31u) == 1u) { return w.murk; } return f32(wetCell(w, clamp(q, w.lo.xz + 0.01, w.hi.xz - 0.01)) >> 26u) * 0.0125 + f32((w.mask.w >> 16u) & 0x1fffu) * 0.001; }
 fn wetRaw(w: Water, c: vec2i) -> f32 { let k = clamp(c, vec2i(0), vec2i(w.mask.yz) - 1); let i = w.mask.x - 1u + u32(k.x) + w.mask.y * u32(k.y); let v = idx[i]; if (v == 0u) { return 0.0; } let y = f32(v & 0xffffu) * 0.001 - 32.768; if ((w.mask.w >> 31u) == 0u) { return y; } /* a flood does not rise by the same everywhere (Water::up in plan.rs) */ return y + (w.hi.y - 0.02 - w.level - f32((w.mask.w >> 16u) & 0x1fffu) * 0.001) * f32(bitcast<i32>(idx[i + w.mask.y * w.mask.z]) >> 24u) / 127.0; }

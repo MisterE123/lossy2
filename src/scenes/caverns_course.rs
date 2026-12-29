@@ -23,7 +23,7 @@ impl Dew { fn reach(&self) -> f32 { self.s.w * self.s.long }
     go: Vec2, /// how far a flood must have risen before it is wet, and how much of the whole rise it makes here
     need: f32, share: f32, /// over which of its sides it goes down (x + 1, x - 1, z + 1, z - 1)
     lip: u8, /// where the water only runs over the rock as a film: how high the water lies there, in the rock, and its share of a flood's rise (0: it has no surface at any stand; else it is the surface of the pool below)
-    under: Option<(f32, f32)>, sheet: u32 }
+    under: Option<(f32, f32)>, bubbles: Vec2, sheet: u32 }
 struct Laid { v: Vec<Bead>, mouths: Vec<Mouth> }
 /// Where a flood goes over an edge that holds the everyday water, or over which none runs at other times: one strand for every step along it (`y`, `share`: how high it stands at its highest, and how much of the rise it makes)
 fn spills(seed: u32, air: &[Air], y: &[f32], share: &[f32], wet: &[bool], lo: Vec3, n: usize, mine: &dyn Fn(usize) -> bool, fl: &Field) -> Vec<Mouth> {
@@ -159,6 +159,9 @@ fn nested(a: Bond) -> Vec<Bond> { let mut v = vec![a]; loop { let a = v.last().u
 fn cycle(v: &[Bond], b: &[f64]) -> Vec<f64> { let a = &v[0]; let n = b.len(); let mut x = vec![0.0; n]; for _ in 0..if v.len() == 1 { 20 } else { 1 } { for i in 0..n { let mut s = b[i]; for (j, q) in a.r(i) { s -= q * x[*j as usize]; } x[i] = s / a.diag[i]; } } if v.len() == 1 { return x; }
     let m = v[1].diag.len(); for _ in 0..1 { let mut c = vec![0.0; m]; for i in 0..n { let mut s = b[i] - a.diag[i] * x[i]; for (j, q) in a.r(i) { s -= q * x[*j as usize]; } c[a.up[i] as usize] += s; } let mut e = cycle(&v[1..], &c); if v.len() % 2 == 0 && v.len() > 2 { /* twice at every other level */ let w = &v[1]; let d: Vec<f64> = (0..m).map(|i| c[i] - w.diag[i] * e[i] - w.r(i).iter().map(|(j, q)| q * e[*j as usize]).sum::<f64>()).collect(); for (e, d) in e.iter_mut().zip(cycle(&v[1..], &d)) { *e += d; } } for i in 0..n { x[i] += e[a.up[i] as usize]; } }
     for i in (0..n).rev() { let mut s = b[i]; for (j, q) in a.r(i) { s -= q * x[*j as usize]; } x[i] = s / a.diag[i]; } x }
+/// Discharge through the common face of two columns, in cubic metres per second.
+fn course_flux(v: f32, w: f32, top: f32, room: f32, edge: bool) -> f32 { let h = v.max(w) - top; if h <= 1e-5 { return 0.0; } if edge { /* over an edge: the law of a weir, less what stands against it from below */ let g = |y: f32| { let h = (y - top).max(0.0); h * h.sqrt() }; 1.7 * WS * (g(v) - g(w)) } else { /* along the bed: Manning. Under a roof there is no more room than that */ let h = h.min(room); let c = h.cbrt(); let d = v - w; h * c * c * d / (ROUGH * (d.abs() / WS).max(0.002).sqrt()) } }
+
 /// What runs finds its height. The higher one column stands and the lower the next, the more goes over between them; so there is just one state in which out of every column as much goes as comes in (Ortega and Rheinboldt: an M-function). Two things lead there in turns.
 /// Column by column: each is set to the one height that fits what its neighbours have now, and only those are looked at again whose neighbours have moved. That finds where water comes and where not, but a wide water has next to no resistance in itself and hangs on the map by little: it would take tens of thousands of rounds to rise as a whole, and every step would look as if it were at rest.
 /// All at once (Newton): how much more would go over everywhere if each stood a little higher is a linear system; its solution says how far every column still is from its height. That is also what tells when it is done. It gets there in a few rounds from above, from water that stands too high everywhere (`y` as given), and hardly at all from dry ground.
@@ -168,7 +171,7 @@ fn even_out(air: &[Air], free: &[u32], hold: &[f32], drink: &[f32], dew: &[(Dew,
     let mut at = vec![(0u32, 0u32); air.len()]; let mut faces: Vec<Face> = vec![]; for &a in free { let c = &air[a as usize]; let s = faces.len() as u32; for &b in &c.nb { let o = &air[b as usize]; let top = c.b.max(o.b); faces.push(Face { to: b, top, room: { let r = |a: &Air| if a.roof { a.r } else { 1e3 }; (r(c).min(r(o)) - top).max(0.02) }, edge: top - c.b.min(o.b) > STEP }); } at[a as usize] = (s, faces.len() as u32); }
     /* all ground swallows a little: a puddle that nothing feeds would else have no height of its own */ let eps = 1e-5f32; let level = |a: usize| dew[air[a].near as usize].0.t.level;
     // what goes out of a column that stands at v into one at w
-    let over = |v: f32, w: f32, f: &Face| -> f32 { let h = v.max(w) - f.top; if h <= 1e-5 { return 0.0; } if f.edge { /* over an edge: the law of a weir, less what stands against it from below */ let g = |y: f32| { let h = (y - f.top).max(0.0); h * h.sqrt() }; 1.7 * WS * (g(v) - g(w)) } else { /* along the bed: Manning. Under a roof there is no more room than that */ let h = h.min(f.room); let c = h.cbrt(); let d = v - w; h * c * c * d / (ROUGH * (d.abs() / WS).max(0.002).sqrt()) } };
+    let over = |v: f32, w: f32, f: &Face| course_flux(v, w, f.top, f.room, f.edge);
     // and how much more, if v, and if w, stood a metre higher. What runs goes with the root of the slope: its true rise at a point, half as much as k, sends a step just as far beyond the goal as it was before it, for ever; the whole k only gets half the way. Three quarters leave a third of the fault each time, near the goal and far from it
     let more = |v: f32, w: f32, f: &Face| -> (f64, f64) { let h = v.max(w) - f.top; if h <= 1e-5 { return (0.0, 0.0); } if f.edge { let g = |y: f32| 1.5 * (y - f.top).max(0.0).sqrt(); return ((1.7 * WS * g(v)) as f64, (-1.7 * WS * g(w)) as f64); } let full = h >= f.room; let h = h.min(f.room); let c = h.cbrt(); let d = v - w; let s = (d.abs() / WS).max(0.002).sqrt(); let k = h * c * c / (ROUGH * s); let by = if d.abs() / WS > 0.002 { 0.75 * k } else { k }; let up = if full { 0.0 } else { 5.0 / 3.0 * c * c * d / (ROUGH * s) }; ((by + up.max(0.0)) as f64, (-by + up.min(0.0)) as f64) };
     let mut no = vec![u32::MAX; air.len()]; for (i, a) in free.iter().enumerate() { no[*a as usize] = i as u32; } let of = |a: usize| &faces[at[a].0 as usize..at[a].1 as usize];
@@ -193,6 +196,70 @@ fn even_out(air: &[Air], free: &[u32], hold: &[f32], drink: &[f32], dew: &[(Dew,
 }
 /// water no deeper than this is a wet floor (m)
 const FILM: f32 = 0.012;
+/// Gas volume per square metre in metres, submerged fine bubbles and
+/// larger ones near the surface. Power is rho*g*Q*lost_head. At an even
+/// grade gravity pays for friction. Only the excess at a change of grade
+/// or the normal speed stopped by a sill can drive air below the surface.
+fn entrain(q: f32, loss: f32, depth: f32) -> f32 {
+    // Below a hydraulic jump most of the lost head heats the water.
+    let excess = (loss - 0.018).max(0.0);
+    let jet = (2.1 * excess * excess / (excess + 0.11)).min(0.65);
+    q * jet * ((depth - 0.009) * 24.0).clamp(0.0, 1.0)
+}
+
+/// The same face transports both sizes. Convert carried depths back to
+/// concentrations before sending them through a smaller opening.
+fn aerate(air: &[Air], y: &[f32], go: &[Vec2], wet: &[bool], n: usize) -> Vec<Vec2> {
+    let mut from = vec![Vec::new(); y.len()];
+    let mut rate = vec![0.0f32; y.len()];
+    let mut source = vec![0.0f32; y.len()];
+    let depth = |i: usize| (y[i] - air[i].b).max(0.001);
+    for (i, a) in air.iter().enumerate() {
+        if !wet[i] || a.roof && a.r <= y[i] { continue; }
+        for &j in &a.nb {
+            let j = j as usize;
+            let b = &air[j];
+            if !wet[j] || y[j] > y[i] || b.roof && b.r <= y[j] { continue; }
+            let axis = vec2((b.k % n) as f32 - (a.k % n) as f32, (b.k / n) as f32 - (a.k / n) as f32);
+            let head = y[i] - y[j];
+            let h = y[i] - a.b.max(b.b);
+            if h <= FILM { continue; }
+            let v = go[i].dot(axis).max(0.0);
+            let room = (a.r.min(b.r) - a.b.max(b.b)).max(0.02);
+            let flux = course_flux(y[i], y[j], a.b.max(b.b), room, (a.b - b.b).abs() > STEP);
+            let q = flux.max(v * h * WS) / (WS * WS);
+            if q < 1e-5 { continue; }
+            rate[i] += q / depth(i);
+            from[j].push((i, q / depth(i)));
+            let next = b.nb.iter().map(|k| *k as usize).find(|&k|
+                wet[k] && air[k].k + a.k == 2 * b.k);
+            let run = next.map_or(head, |k| (y[j] - y[k]).max(0.0));
+            let stop = (v - go[j].dot(axis).max(0.0)).max(0.0);
+            let loss = (head - run).max(0.0) + stop * stop / 19.62;
+            source[j] += entrain(q, loss, depth(j));
+        }
+    }
+    let mut gas = vec![Vec2::ZERO; y.len()];
+    if !source.iter().any(|s| *s > 0.0) { return gas; }
+    let mut last = gas.clone();
+    // Bounded by the overlap of the courses. Solve steady advection,
+    // escape from the top layer and rise from below, in seconds.
+    for _ in 0..8 {
+        std::mem::swap(&mut last, &mut gas);
+        for i in 0..y.len() {
+            if !wet[i] { continue; }
+            let mut supply = vec2(0.64, 0.36) * source[i];
+            for &(j, f) in &from[i] { supply += last[j] * f; }
+            let rise = 0.16 / depth(i).clamp(0.025, 0.22);
+            let fine = supply.x / (rate[i] + rise + 0.85);
+            let coarse = (supply.y + fine * rise) / (rate[i] + 3.6);
+            let limit = (depth(i) * 0.38).min(0.085);
+            gas[i] = vec2(fine, coarse) * (limit / (fine + coarse).max(1e-6)).min(1.0);
+        }
+    }
+    gas
+}
+
 fn solve(seed: u32, i: i32, j: i32, high: bool) -> Laid {
     let t0 = std::time::Instant::now(); let me = raw(seed, i, j, high); let Some(me) = me.as_ref() else { return Laid { v: vec![], mouths: vec![] } }; let Raw { lo, hi, n, fl, dew, air, col, lost, .. } = me; let (lo, hi, n) = (*lo, *hi, *n); let nn = air.len(); let mid = |k: usize, y: f32| vec3(lo.x + ((k % n) as f32 + 0.5) * WS, y, lo.z + ((k / n) as f32 + 0.5) * WS); let level = |a: &Air| dew[a.near as usize].0.t.level; let mine = |a: &Air| { let d = &dew[a.near as usize]; d.1 || d.0.s.room && weigh(mid(a.k, 0.0), i, j) > 0.0 }; let seat = |a: &Air| dew[a.near as usize].0.seat(mid(a.k, 0.0)); let still = |t: &Tarn| high || t.flow < RUN;
     // what the neighbours say of the same columns
@@ -207,6 +274,7 @@ fn solve(seed: u32, i: i32, j: i32, high: bool) -> Laid {
         let mut left: std::collections::BTreeSet<usize> = v.iter().copied().collect(); while let Some(&s) = left.iter().next() { let mut sheet: Col = vec![None; n * n]; let mut far = vec![9u8; n * n]; let mut own = vec![u32::MAX; n * n]; let (mut l, mut h) = (y[s], y[s]); let mut go = std::collections::VecDeque::from([s]); left.remove(&s); let mut later = vec![]; while let Some(a) = go.pop_front() { let c = &air[a]; if h.max(y[a]) - l.min(y[a]) > TALL { later.push(a); continue; } /* the same water twice over one cell, in a drowned hollow and in the open above it: the surface is the open one's. Whoever was found first had it, and where that was the hollow the pool had a hole */ if sheet[c.k].is_some_and(|q| q.2 || !shows(a)) { later.push(a); continue; } if sheet[c.k].is_some() { later.push(own[c.k] as usize); } l = l.min(y[a]); h = h.max(y[a]); let d = &dew[c.near as usize].0; sheet[c.k] = Some((Tarn { level: y[a], ..d.t }, deep(a).max(0.02), shows(a))); own[c.k] = a as u32; for &b in &c.nb { let b = b as usize; if air[b].b < c.b - STEP && y[b] < c.b { far[c.k] = 1; if far[air[b].k] == 9 { far[air[b].k] = 0; } } else if left.contains(&b) && (y[b] - y[a]).abs() < 0.42 { left.remove(&b); go.push_back(b); } } } left.extend(later); bodies.push((sheet, far)); who.push(own); } }
     // The current: as the map has it in the middle of the way, slower where it is shallow and beside the way, and evened out between neighbours
     let mut go: Vec<Vec2> = air.iter().enumerate().map(|(a, c)| { if !wet[a] { return Vec2::ZERO; } let d = &dew[c.near as usize].0; let v = d.go * ((y[a] - c.b) / (d.t.level - d.s.p.y).max(0.05)).clamp(0.0, 1.3).cbrt().powi(2) * (1.0 - ((c.off - 0.3) / 2.0).clamp(0.0, 1.0)); vec2(v.x, v.z) }).collect(); for _ in 0..6 { let was = go.clone(); for a in 0..nn { if !wet[a] || !mine(&air[a]) { continue; } let (mut s, mut n) = (was[a] * 2.0, 2.0); for &b in &air[a].nb { if wet[b as usize] { s += was[b as usize]; n += 1.0; } } go[a] = s / n; } }
+    let bubbles = aerate(air, &y, &go, &wet, n);
     // where it comes from and where it goes
     let mut ends = if high { spills(seed, &air, &y, &share, &wet, lo, n, &|a| ours(&air[a]) && shows(a), fl) } else { vec![] }; if !high { /* water that has come into the next square is the next course's affair. The heights are the same there, so water that goes downhill over the border can never come round in a ring, and every lowest place belongs to one course only */ let mut away: std::collections::HashSet<(usize, usize)> = Default::default(); /* and a film that has spread this far from its way is drunk by the ground as it goes: that is an end too, and needs no hole */ let mut drunk = away.clone(); /* and what has come to the sea has arrived */ let sea = sea_in(seed, lo, hi); for (b, w) in who.iter().enumerate() { for (k, a) in w.iter().enumerate().filter(|q| *q.1 != u32::MAX) { let a = *a as usize; let c = &air[a]; if !ours(c) || sea(mid(k, 0.0), c.b, c.r).is_some() { away.insert((b, k)); } if c.off > HOLD && deep(a) < 0.06 { drunk.insert((b, k)); #[cfg(test)] { let p = mid(k, y[a]); SEEPS.lock().unwrap().entry(((p.x / WS).floor() as i32, (p.z / WS).floor() as i32)).or_default().push(p.y); } } } } drunk.extend(&away); let goal = [drunk, away]; ends = mouths(seed, &mut bodies, fl, lo, n, &goal); milks(&mut bodies, n); }
     let with: Option<Field> = { let v: Vec<Prim> = ends.iter().filter(|m| m.does != Does::Falls).flat_map(|m| m.made.prims.iter().filter(|p| p.op != Op::Paint as u32).copied()).collect(); if v.is_empty() { None } else { let mut all = fl.ps.clone(); all.extend(v); Some(Field::of(all, lo, hi)) } }; let raw = fl; let fl = with.as_ref().unwrap_or(fl);
@@ -214,7 +282,7 @@ fn solve(seed: u32, i: i32, j: i32, high: bool) -> Laid {
     /* where it runs down steeper than one in two and is not deep, the rock carries it: a film has no surface of its own, and drawn as one over cells of 25 cm it stood out of the rock in flat shards. So it has none there, and the rock is drawn streaming wet (`filmed` in shade.wgsl). The foot of a steep run is the pool's below it, whose surface comes up out of the rock as a flood rises, level at every stand; till then the rock streams there too. Halfway between the two it stood on edge */
     let under: Vec<Option<(f32, f32)>> = { let slope = |h: &dyn Fn(usize) -> f32| -> Vec<f32> { let mut s: Vec<f32> = (0..nn).map(|a| { if !wet[a] { return 0.0; } let c = &air[a]; let (mut x, mut z) = ((h(a), h(a), 0), (h(a), h(a), 0)); for b in c.nb.iter().map(|b| *b as usize).filter(|b| wet[*b]) { let o = air[b].k; let v = if o / n == c.k / n { &mut x } else { &mut z }; if o > c.k { v.0 = h(b); } else { v.1 = h(b); } v.2 += 1; } let g = |v: (f32, f32, i32)| (v.0 - v.1) / (WS * v.2.max(1) as f32); g(x).hypot(g(z)) }).collect();
             for _ in 0..2 { let was = s.clone(); for a in 0..nn { if !wet[a] { continue; } let (mut t, mut m) = (was[a] * 2.0, 2.0); for b in air[a].nb.iter().map(|b| *b as usize).filter(|b| wet[*b]) { t += was[b]; m += 1.0; } s[a] = t / m; } } s };
-        let top = slope(&|a| y[a]); let low = |a: usize, r: f32| y[a] - (SURGE - r) * share[a]; let mut backs = vec![false; nn]; if high { for r in [0.0, 0.4, 0.8, 1.2] { for (a, s) in slope(&|a| low(a, r)).into_iter().enumerate() { let d = low(a, r) - air[a].b; backs[a] |= wet[a] && share[a] < 0.95 && s > 0.5 && d > -0.3 && d < 1.0; } } } /* how thick it lies on the rock is measured square to the slope: at a brink with a drop of a metre 35 cm of water straight down are a skin of 8 cm */ let thin = if high { 1.0 } else { 0.3 }; let round = |a: usize| air[a].nb.iter().map(|b| *b as usize).filter(|b| wet[*b]); let mut film: Vec<bool> = (0..nn).map(|a| { /* water that goes down nowhere is a pool, however steep it comes to it: the slope is taken over a few cells, and at the foot of a fall it reached into the pool and left a hole there */ if !wet[a] || round(a).all(|b| y[a] - y[b] < 0.03) { return false; } let edge = round(a).map(|b| (y[a] - y[b]) / WS).fold(0.0, f32::max); let s = top[a].max(if edge > 0.8 { edge } else { 0.0 }); s > 0.5 && deep(a) / 1f32.hypot(s) < thin }).collect();
+        let top = slope(&|a| y[a]); let low = |a: usize, r: f32| y[a] - (SURGE - r) * share[a]; let mut backs = vec![false; nn]; if high { for r in [0.0, 0.4, 0.8, 1.2] { for (a, s) in slope(&|a| low(a, r)).into_iter().enumerate() { let d = low(a, r) - air[a].b; backs[a] |= wet[a] && share[a] < 0.95 && s > 0.5 && d > -0.3 && d < 1.0; } } } /* how thick it lies on the rock is measured square to the slope: at a brink with a drop of a metre 35 cm of water straight down are a skin of 8 cm */ let thin = if high { 1.0 } else { 0.3 }; let round = |a: usize| air[a].nb.iter().map(|b| *b as usize).filter(|b| wet[*b]); let mut film: Vec<bool> = (0..nn).map(|a| { if !wet[a] { return false; } let edge = round(a).map(|b| (y[a] - y[b]) / WS).fold(0.0, f32::max); let s = top[a].max(if edge > 0.8 { edge } else { 0.0 }); s > 0.5 && deep(a) / 1f32.hypot(s) < thin }).collect();
         /* what is left are pools, and ledges in the steep run: one smaller than a square metre and no deeper than the film is a part of it */ let mut pool = vec![0usize; nn]; for a in 0..nn { if !wet[a] || film[a] || pool[a] > 0 { continue; } pool[a] = 1; let mut v = vec![a]; let mut k = 0; while k < v.len() { for b in round(v[k]) { if !film[b] && pool[b] == 0 && (y[b] - y[v[k]]).abs() < 0.2 { pool[b] = 1; v.push(b); } } k += 1; } let n = if v.iter().any(|a| deep(*a) >= thin) { 99 } else { v.len() }; for a in v { pool[a] = n; } } for a in 0..nn { if wet[a] && !film[a] && pool[a] < 16 && round(a).any(|b| film[b] && y[b] > y[a]) && round(a).any(|b| film[b] && y[b] < y[a]) { film[a] = true; } }
         /* and a pool goes on over its edge till its surface can step down on the rock: where the film began while the rock still lay deep under it, it ended in a wall. There it rises and falls with the pool */ let mut with: Vec<Option<f32>> = vec![None; nn]; let mut go: Vec<usize> = (0..nn).filter(|a| wet[*a] && !film[*a]).collect(); while let Some(a) = go.pop() { let on: Vec<usize> = round(a).filter(|b| film[*b] && (y[*b] - y[a]).abs() < 0.42 && y[a] - air[*b].b > 0.35).collect(); for b in on { film[b] = false; with[b] = Some(with[a].unwrap_or(if backs[a] { 1.0 } else { share[a] })); go.push(b); } }
          (0..nn).map(|a| if film[a] { let pool = air[a].nb.iter().map(|b| *b as usize).filter(|b| wet[*b] && !film[*b] && !backs[*b] && y[*b] < y[a]).min_by(|a, b| y[*a].total_cmp(&y[*b])); Some(match pool { Some(b) => (y[b], share[b]), None => (air[a].b - 0.08, 0.0) }) } else if let Some(s) = with[a] { Some((y[a], s)) } else if backs[a] { Some((y[a], 1.0)) } else { None }).collect() };
@@ -228,7 +296,7 @@ fn solve(seed: u32, i: i32, j: i32, high: bool) -> Laid {
         // three cells into the ground, that the surface reaches it everywhere: the fine shape of sand and rock is not known here. The first cell always; the others only where there is ground on all sides, or water would show behind a thin wall
         for ring in 0..3 { let mut rim: Vec<usize> = act.iter().flat_map(|k| round(*k)).filter(|k| col[*k].is_none()).collect(); rim.sort_unstable(); rim.dedup(); let shore: Vec<(usize, Tarn, f32, f32, Option<(f32, f32)>)> = rim.into_iter().filter_map(|k| { let (v, p, f) = round(k).filter_map(|q| col[q].filter(|c| c.2).map(|c| (c, part[q], film[q]))).max_by(|a, b| a.0.0.level.total_cmp(&b.0.0.level))?; /* what is too thin to be counted as water is its shore */ if fl.d(mid(k, v.0.level - FILM - 0.008)) > 0.0 { return None; } if ring > 0 && round(k).any(|q| col[q].is_none() && fl.d(mid(q, v.0.level - FILM - 0.008)) > 0.0) { return None; } /* beside a film as low as the lowest of it */ let f = f.and_then(|_| round(k).filter_map(|q| film[q]).min_by(|a, b| a.0.total_cmp(&b.0))); Some((k, v.0, if high { v.1 } else { 0.1 }, p, f)) }).collect(); for (k, t, d, p, f) in shore { col[k] = Some((t, d, true)); part[k] = p; film[k] = f; if high { need[k] = round(k).map(|q| need[q]).fold(f32::INFINITY, f32::min); } act.push(k); } }
         act.sort_unstable(); let drift = |k: usize| (who[k] != u32::MAX).then(|| go[who[k] as usize]);
-        out.extend(act.iter().filter_map(|k| col[*k].map(|q| (*k, q)))/* where a spring or a hole has filled its pool over the border the cells are this course's own: the other does not know of them */ .filter(|(k, q)| who[*k] == u32::MAX && was[*k] || !other(who[*k], *k, q.0.level)).map(|(k, (t, d, open))| Bead { x: ox + (k % n) as i32, z: oz + (k / n) as i32, t, d, open, own: was[k], go: drift(k).or_else(|| round(k).find_map(drift)).unwrap_or_default(), need: need[k], share: part[k], lip: if who[k] != u32::MAX { lips[who[k] as usize] } else { 0 }, under: film[k], sheet: s as u32 })); }
+        out.extend(act.iter().filter_map(|k| col[*k].map(|q| (*k, q)))/* where a spring or a hole has filled its pool over the border the cells are this course's own: the other does not know of them */ .filter(|(k, q)| who[*k] == u32::MAX && was[*k] || !other(who[*k], *k, q.0.level)).map(|(k, (t, d, open))| Bead { x: ox + (k % n) as i32, z: oz + (k / n) as i32, t, d, open, own: was[k], go: drift(k).or_else(|| round(k).find_map(drift)).unwrap_or_default(), need: need[k], share: part[k], lip: if who[k] != u32::MAX { lips[who[k] as usize] } else { 0 }, under: film[k], bubbles: if who[k] == u32::MAX { Vec2::ZERO } else { bubbles[who[k] as usize] }, sheet: s as u32 })); }
     /* every mouth in `ends` is this course's: it has been made from its own cells */ if std::env::var("LOST").is_ok() { for m in &ends { eprintln!("MOUTH course {i} {j}: {:?} {:.2}", m.does, m.p); } } if std::env::var("PROF").is_ok() { eprintln!("PROF course {i} {j} laid in {:.2?}", t0.elapsed()); } Laid { v: out, mouths: ends }
 }
 /// the squares whose water may touch an area
@@ -236,6 +304,62 @@ fn squares_in(seed: u32, lo: Vec3, hi: Vec3, high: bool) -> Vec<(i32, i32)> { le
 /// all courses whose water may touch an area
 fn laid_in(seed: u32, lo: Vec3, hi: Vec3, high: bool) -> Vec<Arc<Laid>> { squares_in(seed, lo, hi, high).into_iter().map(|(i, j)| course(seed, i, j, high)).collect() }
 #[cfg(test)] mod course_tests { use super::*;
+    #[test]
+    fn steep_courses_carry_air_and_keep_water() {
+        for seed in [7u32, 18, 3] {
+            let s = seed | GAME;
+            let mut lots = vec![];
+            for (net, r, k) in all_points(s, Vec3::ZERO, 310.0) {
+                let run = &net.runs[r];
+                if k == 0 || run.cave.is_some() || net.line[r][k].is_none() { continue; }
+                let (a, b) = (run.pts[k - 1], run.pts[k]);
+                let slope = steep(a.p, b.p).abs();
+                if !(0.12..0.8).contains(&slope) || a.water.min(b.water) < 0.5 { continue; }
+                lots.push((hash(&[seed, run.key, k as u32]), b.p, slope));
+            }
+            lots.sort_by_key(|v| v.0);
+            let mut checked = 0;
+            for (_, p, slope) in lots.into_iter().take(12) {
+                let (x, z) = home(p);
+                let water = course(s, x, z, false);
+                let Some(b) = water.v.iter().filter(|b| b.own && b.open && b.bubbles.element_sum() > 0.0)
+                    .min_by_key(|b| ((b.x as f32 * WS - p.x).hypot(b.z as f32 * WS - p.z) * 100.0) as i32) else { continue };
+                let mut patch = vec![(0.5, 0.5, 0.0, 0.0); 81];
+                for q in water.v.iter().filter(|q| q.own && q.sheet == b.sheet) {
+                    let (i, j) = (q.x - b.x + 4, q.z - b.z + 4);
+                    if (0..9).contains(&i) && (0..9).contains(&j) {
+                        assert!(q.bubbles.is_finite() && q.bubbles.min_element() >= 0.0);
+                        let top = q.t.level - b.t.level;
+                        patch[(i + 9*j) as usize] = (top - q.d, top, q.go.x, q.go.y);
+                    }
+                }
+                crate::flow::check_rapid_volume(&patch);
+                // At this same grade and discharge an even chute stays
+                // clear. Add a step. Only its foot and downstream can fizz.
+                let mut y: Vec<_> = (0..14).map(|k| -(k as f32) * slope * WS).collect();
+                let go = vec![vec2(b.go.length().max(0.4), 0.0); 14];
+                let profile = |y: &[f32]| {
+                    let a: Vec<_> = (0..14).map(|k| Air { k, b: y[k] - 0.09, r: 20.0, roof: false,
+                        near: 0, off: 0.0, nb: [k as i32 - 1, k as i32 + 1].into_iter()
+                            .filter(|i| (0..14).contains(i)).map(|i| i as u32).collect() }).collect();
+                    aerate(&a, y, &go, &[true; 14], 14)
+                };
+                assert!(profile(&y).iter().all(|v| *v == Vec2::ZERO));
+                for v in &mut y[5..] { *v -= 0.18; }
+                let g = profile(&y);
+                assert!(g[..5].iter().all(|v| *v == Vec2::ZERO));
+                assert!(g[5].x > 0.0 && g[6].y > 0.0 && g[12].element_sum() < g[5].element_sum());
+                assert_eq!(entrain(0.0, 0.3, 0.12), 0.0);
+                assert_eq!(entrain(1.0, 0.3, 0.005), 0.0);
+                println!("seed {seed}, slope {slope:.2}, air {:.1} mm at {:.2},{:.2},{:.2}",
+                    b.bubbles.element_sum()*1000.0, b.x as f32 * WS, b.t.level, b.z as f32 * WS);
+                checked += 1;
+                if checked == 2 { break; }
+            }
+            assert!(checked > 0, "no steep course sampled for {seed}");
+        }
+    }
+
     /// A current only turns round where water joins it, leaves it or begins: along every way of the map, and between neighbouring cells of water. Over a region
     fn turns_of(seed: u32) { let s = seed | GAME; let (mut ways, mut bad) = (0, vec![]); for (i, j) in [(0, 0), (-1, 0), (-2, 1)] { let n = net(s, i, j); let mut inn: HashMap<(usize, usize), i32> = HashMap::new(); for (r, v) in n.runs.iter().enumerate() { ways += 1; for k in 0..v.pts.len() { let g = n.go[r][k]; if g.0.length() > 0.01 && g.1 == 0 { *inn.entry((r, k)).or_default() += 1; } }
             /* two streams of one way that run apart: each must have begun there */ for k in 1..v.pts.len() { let (a, b) = (n.go[r][k - 1], n.go[r][k]); if a.1 == -1 && b.1 == 1 && a.0.length() > 0.01 && b.0.length() > 0.01 && (n.stand[r][k].is_some() || n.stand[r][k - 1].is_some()) { bad.push(v.pts[k].p); } } } }

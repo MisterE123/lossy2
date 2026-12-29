@@ -87,9 +87,11 @@ Most levels have no monsters, and nothing hunts you. A place has its rules, and 
 
 **The memory is a dream,** and what you can do is wake up. The game itself never says so.
 
-**Ordinary things of one person** lie scattered through the levels: an alarm clock, a pair of reading glasses, a house key, a mug. Each is just where you would expect it, and yet it stands out: everything around it is old, and it is from this morning. No list, no counter and no marker leads you to them. Here and there hangs a child's drawing that shows where one of them belongs.
+**Ordinary things from one bedroom** lie scattered through the levels: an alarm clock, a pair of reading glasses, a house key, a mug. Each is just where you would expect it, and yet it stands out: everything around it is old, and it is from this morning. No list, no counter and no marker leads you to them.
 
-**The end:** when you have found them all, you can wake up: "Waking ... the Beginning". Nobody has to. The world stays in your list afterwards.
+**The bedroom keeps coming back.** You find the same room again and again, made from whatever the level is made of. What you have found stands in its place there. A child's drawings show what still belongs where.
+
+**The end:** when the room is complete, you can lie down in the bed, and you wake up. Nobody has to take it. You can also get up and walk on, and the world stays in your list afterwards.
 
 </details>
 

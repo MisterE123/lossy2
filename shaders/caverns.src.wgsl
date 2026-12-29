@@ -34,80 +34,8 @@ fn bed(p: vec3f) -> vec3f { // z: what lies beyond the edge
   let ts = mix(0.10, -0.17, smoothstep(8.0, 6.0, p.y - TT)); let two = 0.10 - ts < 0.01; if (a > 0.10) { return vec3f(2.0, (a - 0.10) / 0.20, select(3.0, 4.0, two)); } if (a < ts) { return vec3f(4.0, (ts - a) / 0.20, select(3.0, 2.0, two)); } return vec3f(3.0, min(0.10 - a, a - ts) / 0.20, select(4.0, 2.0, 0.10 - a < a - ts)); }
 // the colour of what lies there, seen from far enough: for the metres where one sediment gives way to another, and the film that climbs the foot of a wall
 fn soil(k: f32, a: f32, f: f32) -> vec3f { if (k < 2.5) { return mix(srgb(vec3f(0.435, 0.345, 0.235)), srgb(vec3f(0.54, 0.445, 0.325)), smoothstep(-0.22, 0.26, a)) * (1.0 + 0.4 * f); } if (k > 3.5) { return mix(srgb(vec3f(0.57, 0.485, 0.36)), srgb(vec3f(0.48, 0.40, 0.305)), smoothstep(-0.2, 0.25, a)) * (1.0 + 0.3 * f); } return srgb(vec3f(0.46, 0.375, 0.265)) * (1.0 + 0.4 * f); }
-// One column of country under every hollow. The field's fourth count
-// points past its indices, water and mist to geology() in caverns_new.rs.
-// Sample only at a surface, never inside the distance search.
-struct CountryRock { family: u32, edge: f32, high: f32 }
-fn countryRock(p: vec3f) -> CountryRock {
-  let base = fld.cnt.w;
-  let origin = bitcast<vec2i>(vec2u(idx[base], idx[base + 1u]));
-  let size = vec2u(idx[base + 2u], idx[base + 3u]);
-  let q = p.xz * 0.5;
-  let cell = vec2u(clamp(vec2i(floor(q)) - origin, vec2i(0), vec2i(size) - 2));
-  let i = base + 4u + cell.x + cell.y * size.x;
-  let m = vec4u(idx[i], idx[i + 1u], idx[i + size.x], idx[i + size.x + 1u]);
-  let f = fract(q);
-  let w = vec4f(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4f(1.0 - f.y, 1.0 - f.y, f.y, f.y);
-  let heights = vec4f(bitcast<vec4i>(m) >> vec4u(16u)) * 0.001;
-  let family = m & vec4u(255u);
-  let distances = vec4f((m >> vec4u(8u)) & vec4u(255u)) / 16.0;
-  var host = family.x;
-  var edge = dot(w, distances);
-  if (any(family != vec4u(host))) {
-    // At a contact interpolate signed distance, not material numbers.
-    let votes = w * (distances + 0.03125);
-    var best = -1.0;
-    for (var j = 0u; j < 4u; j++) {
-      let score = dot(votes, select(vec4f(-1.0), vec4f(1.0), family == vec4u(family[j])));
-      if (score > best) { best = score; host = family[j]; }
-    }
-    edge = max(best, 0.0);
-  }
-  return CountryRock(host, sat((edge - 1.0) / 14.0), p.y - dot(w, heights));
-}
-
-// A cut can carry sediment on its bottom. At its sides and on the
-// underside of a bank we see the country again. Keep individual stones,
-// fallen blocks, grown bodies, path materials and applied coatings intact.
-fn exposed(p: vec3f, up: f32, raw: Hit) -> Hit {
-  var h = raw;
-  let m = h.mat;
-  let sediment = m >= 2u && m <= 4u;
-  if (fld.cnt.w == 0u || !(sediment || m == 1u || m == 10u || (m >= 24u && m <= 27u))) { return h; }
-  if (h.tag.y < -15.0) {
-    if (m == 27u) { h.mat = 3u; }
-    return h;
-  }
-  // A detached block retains the material it fell with.
-  if (m == 27u && h.tag.x == 1.0 && h.tag.y >= 0.0) { h.tag = vec2f(0.0, 1.0); return h; }
-  let rock = countryRock(p);
-  if (rock.family == 27u) {
-    // Till dies away at the foot. A negative first tag denotes the scoured
-    // rock surface. Ice stores height over the bed, and how it was polished.
-    let high = rock.high;
-    if (high <= 0.0) {
-      h.mat = 1u;
-      h.tag = vec2f(-1.0, high);
-    } else {
-      h.mat = 27u;
-      let polished = select(0.0, 1.0, sediment || (m == 27u && h.tag.y < 0.0));
-      h.tag = vec2f(select(polished, 2.0, m == 27u && raw.tag.y == -2.0), high);
-    }
-    if (up > 0.48 && high < 0.30 && (sediment || m == 27u)) {
-      let thickness = 0.10 + 0.16 * gn(p * 1.9) + 0.055 * gn(p * 9.0);
-      if (high < thickness - 0.42 * (1.0 - up) && up > 0.63 - thickness) { h.mat = 3u; h.tag = vec2f(2.0, 0.0); }
-    }
-    return h;
-  }
-  if (sediment && !isTill(h) && up > 0.40) {
-    if (up >= 0.72 || up > 0.55 + 0.23 * gn(p * 3.1) + 0.08 * gn(p * 19.0)) { return h; }
-  }
-  h.mat = select(rock.family, 10u, m == 10u && rock.family == 1u);
-  h.tag = vec2f(0.0, rock.edge);
-  return h;
-}
 // what water can stir up from a floor (flow.wgsl): 0 nothing, for it is rock; 1 mud, 2 silt, 3 sand between gravel and rolled stones, 4 clay between blocks and in till
-fn scene_bed(p: vec3f, raw: Hit) -> u32 { let h = exposed(p, 1.0, raw); var m = h.mat; if (m >= 2u && m <= 4u) { if (h.tag.y < -15.0) { return 3u; } if (m == 3u && h.tag.x > 1.5 && h.tag.x < 2.5) { return 4u; } if (h.tag.x < 0.5) { m = u32(bed(p).x); } return select(select(3u, 2u, m == 4u), 1u, m == 2u); } if (m == 20u) { return 4u; } return 0u; }
+fn scene_bed(p: vec3f, h: Hit) -> u32 { var m = h.mat; if (m >= 2u && m <= 4u) { if (h.tag.y < -15.0) { return 3u; } if (m == 3u && h.tag.x > 1.5 && h.tag.x < 2.5) { return 4u; } if (h.tag.x < 0.5) { m = u32(bed(p).x); } return select(select(3u, 2u, m == 4u), 1u, m == 2u); } if (m == 20u) { return 4u; } return 0u; }
 fn blendsoil(m0: Mat, b: vec3f, a: f32, f: f32) -> Mat { var m = m0; let k = smoothstep(0.55, 0.0, b.y + 0.30 * f) * 0.5; if (k > 0.0) { m.albedo = mix(m.albedo, soil(b.z, a, f), k); m.rough = mix(m.rough, 0.88, k); } return m; }
 fn isSoot(h: Hit) -> bool { return h.mat == 16u && h.tag.x < 0.5; } // a wick: a thing, not a mark
 fn isRock(m: u32) -> bool { return m == 1u || m == 9u || m == 10u || m == 15u || m == 16u || (m >= 22u && m <= 27u); }
@@ -317,18 +245,7 @@ fn loose(m: u32, y: f32, mud: f32) -> bool { return y < select(0.40, 0.17, m == 
 fn rolled(h: Hit) -> bool { return h.tag.y < -15.0 && h.mat >= 2u && h.mat <= 4u; }
 // how much of a pile lies under mud here (pileSilt in prim.wgsl), 0 to 1
 fn muddy(h: Hit) -> f32 { return select(0.0, -1.0 - h.dim.x, h.mat == 20u && h.dim.x < 0.0); }
-fn scene_micro(p: vec3f, n: vec3f, raw: Hit) -> f32 {
-  let h1 = exposed(p, n.y, raw);
-  if (h1.mat == 27u && fld.cnt.w != 0u) {
-    let polish = h1.tag.x;
-    let skin = 0.003 * gn(p * 5.0) + 0.0012 * gn(p * 29.0) + 0.00085 * gn(p * 112.0);
-    return 0.012 + skin * select(1.0, select(0.65, 0.25, polish > 1.5), polish > 0.5);
-  }
-  if (h1.mat == 1u && h1.tag.x < 0.0) {
-    let top = smoothstep(0.12, 0.65, n.y);
-    return 0.012 + mix(0.002 * gn(p * 41.0), planed(p, true).y, top);
-  }
-  var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; /* one call only: written twice it doubles the longest function there is */ var k = vec2f(0.0); if (isTill(h1) && h.mat == 3u) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); k = planed(p, false); } d = micro0(p, n, h); d = mix(d, 0.024 + k.y, k.x); }
+fn scene_micro(p: vec3f, n: vec3f, h1: Hit) -> f32 { var h = h1; if (rolled(h)) { h.mat = 5u; } var d = 0.0; if (!netOnly_) { netOn_ = false; /* one call only: written twice it doubles the longest function there is */ var k = vec2f(0.0); if (isTill(h1) && h.mat == 3u) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); k = planed(p); } d = micro0(p, n, h); d = mix(d, 0.024 + k.y, k.x); }
   if (netOn_) { netK_ = mudBreak(netQ_, netD_.x, netD_.y, netD_.z, FOOT_); if (!netOnly_) { CRK = netK_.dark; d += 0.75 * netK_.t; } } return d; }
 fn micro0(p: vec3f, n: vec3f, h: Hit) -> f32 {
   if (h.mat == 31u) { return 0.0; }
@@ -352,7 +269,7 @@ fn iceLie(p: vec3f) -> f32 { return dot(p, vec3f(0.46, 0.74, 0.27)) + 52.0 * gn(
 // healed crevasses: water froze in them, or they were pressed shut: clear bands, steep, running on for tens of metres, a few centimetres thick, one in some twenty a good deal more. x: metres from the middle of the nearest (over the wall's own measure: 1 at its edge), y: its half thickness
 fn iceScar(q: f32, gap: f32, key: f32, thin: f32) -> vec2f { let i = floor(q / gap); let h = h33(vec3f(i, key, 3.0)); let w = (0.007 + 0.030 * h.y * h.y + select(0.0, 0.05 + 0.22 * h.y, h.z > 0.94)) * thin; return vec2f(abs(q - (i + 0.2 + 0.6 * h.x) * gap), w); }
 // Straight into the wall, in the same three slices from everywhere. Along the bent line of sight it changed with every step, while the picture remembers what it found for some time and renews it square by square: a chequered mosaic of blue and white along every band. In ice full of bubbles the light has forgotten its way after a hand's breadth anyhow
-fn iceDeep(p: vec3f, n: vec3f, high: f32, polish: f32) -> Mat {
+fn iceDeep(p: vec3f, n: vec3f) -> Mat {
   // inwards from the wall as a whole: from each little hollow by its own slope the bands broke off at every crest, like feathers
   var d = -n;
   // (what map() found out just now; to call coverOut here once more made the driver work on the shaders for minutes)
@@ -363,8 +280,7 @@ fn iceDeep(p: vec3f, n: vec3f, high: f32, polish: f32) -> Mat {
   let l0 = iceLie(p); let lk = (iceLie(p + d * 0.4) - l0) / 0.4; let zone = gn(p / 47.0 + 4.0) + 0.5 * gn(p / 13.0 + 11.0); let hand = gn(p * 0.55 + 21.0);
   let c0 = dot(p, vec3f(0.83, 0.20, -0.52)) + 3.0 * gn(p / 31.0 + 7.0) + 0.10 * gn(p * 0.9 + 1.0); let ck = dot(d, vec3f(0.83, 0.20, -0.52)); let e0 = dot(p, vec3f(0.35, 0.14, 0.93)) + 2.0 * gn(p / 23.0 + 17.0) + 0.06 * gn(p * 1.1 + 9.0); let ek = dot(d, vec3f(0.35, 0.14, 0.93)); let thin = clamp(0.9 + 2.0 * hand, 0.0, 1.7);
   // the foot of the glacier froze to its bed and took up dust, grit and stones: thick here, thin there
-  let foot = 1.0 - smoothstep(0.0, 0.20 + 0.80 * smoothstep(-0.30, 0.45, zone + 0.4 * hand), high);
-  let bedl = high + 0.35 * gn(p * 0.7 + 3.0) + 0.05 * gn(p * 4.0);
+  let high = p.y - table(p); let foot = exp(-max(high, 0.0) / (0.55 + 1.9 * smoothstep(-0.30, 0.45, zone + 0.4 * hand))); let bedl = high + 0.35 * gn(p * 0.7 + 3.0) + 0.05 * gn(p * 4.0);
   let veil = 0.45 * smoothstep(0.03, 0.40, gn(p / 29.0 + 33.0)); let w2 = 1.0 - smoothstep(0.03, 0.10, FOOT_); let w3 = 1.0 - smoothstep(0.008, 0.026, FOOT_);
   var T = vec3f(1.0); var L = vec3f(0.0); var face = 0.0;
   for (var i = 0; i < DEEP; i++) { let z = at[i + select(0, 3, DEEP == 2)]; let q = p + d * z.x; let l = l0 + lk * z.x; let far = 1.0 / (1.0 + 5.0 * z.y);
@@ -372,26 +288,14 @@ fn iceDeep(p: vec3f, n: vec3f, high: f32, polish: f32) -> Mat {
     let v = gn(vec3f(l * 2.9, 0.14 * q.x, 1.7 + 0.14 * q.z)) + 0.85 * far * w2 * gn(vec3f(l * 9.7, 0.31 * q.z, 8.1 + 0.2 * q.x)) + 0.55 * far * far * w3 * gn(vec3f(l * 34.0, 0.6 * q.x, 4.4 + 0.6 * q.z));
     var air = 0.70 + 0.45 * zone + 0.20 * v - 0.62 * smoothstep(-0.03, -0.20, v + 0.45 * zone + 0.05);
     let a = iceScar(c0 + ck * z.x, 5.3, 7.0, thin); let b = iceScar(e0 + ek * z.x, 9.7, 13.0, thin); let near = select(b, a, a.x - a.y < b.x - b.y); let soft = 0.002 + 0.5 * FOOT_ + 0.15 * z.y; let band = smoothstep(soft, -soft, near.x - near.y) * sat(near.y * 2.0 / (soft + 0.001)); let line = smoothstep(0.0012 + FOOT_, 0.0, near.x - 0.0012) * band * step(0.012, near.y);
-    air = mix(air, 0.06 + 0.45 * line, band);
-    // Ordinary cuts polish the skin, leaving the same leaves inside it.
-    air *= select(1.0, 0.38, polish > 1.5);
-    let s = exp(mix(-1.2, 3.4, clamp(air, 0.0, 1.0)));
+    air = mix(air, 0.06 + 0.45 * line, band); let s = exp(mix(-1.2, 3.4, clamp(air, 0.0, 1.0)));
     var c = veil * (0.4 + 0.6 * smoothstep(-0.2, 0.2, v)) * (1.0 - 0.8 * band);
     if (foot > 0.02) { let y = bedl + d.y * z.x; let g = gn(vec3f(y * 11.0, 0.5 * q.x, 0.5 * q.z)) + 0.6 * w3 * gn(vec3f(y * 43.0, 1.3 * q.z, 1.3 * q.x)); c += foot * (0.35 + 26.0 * foot * smoothstep(0.30 - 0.75 * foot, 0.62, g + 0.35 * gn(q * 19.0) * w3)); }
     // ash of an old eruption, or the dust of one summer: a dark leaf through the whole hill
     let ai = floor(l / 11.0); let ah = h33(vec3f(ai, 5.0, 1.0)); let ad = abs(l - (ai + 0.2 + 0.6 * ah.x) * 11.0 + 0.012 * gn(q * 7.0)); let aw = 0.006 + 0.028 * ah.y * ah.y; if (ah.z > 0.45) { c += 13.0 * smoothstep(aw + 0.5 * FOOT_, aw * 0.3, ad) * (0.55 + 0.9 * gn(q * 33.0) * w3) * min(1.0, 2.0 * aw / (FOOT_ + 1e-4)); }
     let k = 1.0 - exp(-(1.3 * s + 1.5 * c) * z.y); L += T * iceTone(s, c) * k / (1.0 + z.x); T *= (1.0 - k) * exp(-2.4 * iceTakes(c) * z.y); if (i == 0) { face = k; } }
   // what gets through all that comes to ice of the middling kind; the lamp's spot has spread wide by then
-  let s1 = exp(mix(-0.4, 1.9, sat(0.5 + zone)));
-  var color = L + T * iceTone(s1, 0.4 * veil + 1.5 * foot) * s1 / (s1 + 1.2);
-  if (foot > 0.02) {
-    // Stone inclusions in the basal ice, showing through its wet skin.
-    let stone = cellsn(p * vec3f(6.5, 9.0, 6.5) + 0.24 * hand);
-    let inset = smoothstep(0.40, 0.26, stone.x + 0.11 * stone.z) * foot;
-    color = mix(color, vec3f(0.045, 0.048, 0.049) * (0.55 + 1.15 * stone.z + 0.48 * gn(p * 72.0)), inset);
-  }
-  if (polish > 1.5) { color *= vec3f(0.63, 1.12, 1.13); }
-  return mat0(color, select(0.12 + 0.10 * face, 0.085 + 0.04 * face, polish > 0.5));
+  let s1 = exp(mix(-0.4, 1.9, sat(0.5 + zone))); return mat0(L + T * iceTone(s1, 0.4 * veil + 1.5 * foot) * s1 / (s1 + 1.2), 0.12 + 0.10 * face);
 }
 // the colour a rock has of itself, by its number
 const ROCC = array<vec3f, 18>(vec3f(0.655, 0.615, 0.54), vec3f(0.58, 0.54, 0.47), vec3f(0.50, 0.49, 0.465), vec3f(0.325, 0.305, 0.285), vec3f(0.475, 0.41, 0.325), vec3f(0.605, 0.57, 0.50), vec3f(0.59, 0.52, 0.425), vec3f(0.60, 0.55, 0.47), vec3f(0.655, 0.62, 0.55), vec3f(0.50, 0.425, 0.34), vec3f(0.43, 0.335, 0.265), vec3f(0.465, 0.37, 0.295), vec3f(0.56, 0.53, 0.475), vec3f(0.615, 0.565, 0.49), vec3f(0.665, 0.64, 0.59), vec3f(0.74, 0.735, 0.715), vec3f(0.33, 0.31, 0.295), vec3f(0.60, 0.70, 0.755));
@@ -416,7 +320,7 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
       if (rk >= 14u) { let z0 = p.y - table(p); let dust = smoothstep(0.55, 0.95, n.y + 0.3 * f); if (rk == 14u) { let e = cellsn((p + 0.004 * vec3f(B[14], B[20], B[6])) / 0.021); let gl = tone(e.z); a *= 0.85 + 0.3 * gl; a = mix(a, srgb(vec3f(0.42, 0.37, 0.30)), smoothstep(0.30, 0.42, lm.x) * 0.55); rough = mix(0.75, 0.16, step(0.86, gl)); a = mix(a, srgb(vec3f(0.50, 0.42, 0.32)), dust * 0.7); return wetten(mat0(max(a, vec3f(0.03)), rough), 0.25 * smoothstep(0.0, 0.3, B[17])); }
         if (rk == 15u) { let fx = (Q - dome) / 0.019 + 0.6 * B[13]; let fi = floor(fx); let fine = mix(cp(vec3f(fi, 8.0, 1.0)).x, cp(vec3f(fi + 1.0, 8.0, 1.0)).x, smoothstep(0.3, 1.0, fx - fi)) - 0.5; let wide = cp(vec3f(floor((Q - dome) / 0.9 + 0.3 * B[18]), 3.0, 9.0)).x; let k = smoothstep(-0.55, 0.45, lm.x * 1.1 + 0.55 * fine + 0.5 * (wide - 0.35) + 0.22 * B[13] + 0.1 * B[14]); a = mix(srgb(vec3f(0.485, 0.51, 0.535)), a, k) * (1.0 + 0.16 * f); a = mix(a, srgb(vec3f(0.55, 0.49, 0.40)), smoothstep(0.15, 0.40, B[12] + 0.3 * f) * 0.35); a = mix(a, mud * (1.0 + 0.4 * f), dust * 0.6); return wetten(mat0(a, 0.34), sat(0.35 + 1.4 * B[17]) * 0.8); }
         if (rk == 16u) { a = mix(a, srgb(vec3f(0.36, 0.27, 0.215)), smoothstep(0.05, 0.45, B[12] + 0.3 * f) * 0.5); a = mix(a, srgb(vec3f(0.36, 0.345, 0.32)), smoothstep(0.25, 0.45, B[13] + 0.3 * B[14]) * 0.35); return wetten(mat0(a, mix(0.62, 0.34, smoothstep(0.0, 0.3, B[3]))), 0.3 * smoothstep(0.0, 0.3, B[17])); }
-        return mat0(a, rough); }
+        var m = iceDeep(p, ng); let silt = smoothstep(0.2, 0.5, B[12]) * dust * 0.4; m.albedo = mix(m.albedo, srgb(vec3f(0.50, 0.46, 0.40)), silt); m.rough = mix(m.rough, 0.7, silt); return m; }
       let fl = flint(p, B[14] * 0.9, B[7]); if (fl > 0.0) { let k = smoothstep(0.02, 0.10, fl); a = mix(a, mix(srgb(vec3f(0.44, 0.415, 0.375)), srgb(vec3f(0.27, 0.255, 0.24)) * (1.0 + 0.7 * f + 0.4 * B[5]), smoothstep(0.02, 0.16, fl + 0.10 * B[7])), k); rough = mix(rough, 0.42, smoothstep(0.12, 0.25, fl)); }
       let F = fossil(p, LYB, rich(B[23])); if (F.e > 0.0) { let dk = rk == 3u; let glassy = !dk && fract(F.pr * 7.3) < 0.55; let lo = select(select(a * 0.42, a * 1.12, glassy), a * 0.55, dk); let hi = select(select(min(a * 1.45, vec3f(0.58, 0.54, 0.46)), a * srgb(vec3f(0.68, 0.655, 0.63)), glassy), vec3f(0.44, 0.415, 0.37), dk); let con = select(select(0.80, 0.55, F.pr > 0.36), 0.45, F.pr > 0.84); a = mix(a, mix(lo, hi, F.t), con * smoothstep(0.0, 0.0006, F.e)); if (F.pr < 0.36) { rough = mix(rough, 0.5, 0.6); } }
       let j = joint(p, B[18], B[19], B[20] + 0.8 * B[14], B[21], LYB.m); let jo = sat(1.2 * B[20] + 0.7); if (j.z > 0.70) { a = mix(a, srgb(vec3f(0.79, 0.75, 0.68)), smoothstep(0.0035 + 0.005 * j.y, 0.0022, j.x) * 0.85 * fz); } else { a = mix(a, a * srgb(vec3f(0.80, 0.70, 0.58)), j.y * smoothstep(0.30, 0.0, j.x + 0.25 * B[22]) * smoothstep(0.0, 0.3, B[13]) * 0.5); a = mix(a, a * 0.45, j.y * jo * smoothstep(0.007, 0.0, j.x)); }
@@ -448,53 +352,13 @@ fn rockOf(m: u32, p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
 }
 // The ground a glacier lies on (till() in caverns_new.rs marks it): it was ground from one grey rock, sharp grit and splinters, dark with wet; here and there a hump of the rock itself, planed, with scratches all one way for a whole country. x: how much of a hump is here, y: its scratches (m)
 fn isTill(h: Hit) -> bool { return h.mat == 3u && h.tag.x > 1.5 && h.tag.x < 2.5; }
-fn planed(p: vec3f, bare: bool) -> vec2f { let hump = select(smoothstep(0.20, 0.27, gn(vec3f(p.x, 0.0, p.z) * 0.42 + 3.0) + 0.30 * gn(p * 1.9) + 0.10 * gn(p * 9.0)), 1.0, bare); if (hump <= 0.0) { return vec2f(0.0); } let a = 2.4 * gn(vec3f(p.x, 0.0, p.z) / 700.0 + 31.0); let u = p.x * cos(a) + p.z * sin(a); let v = p.z * cos(a) - p.x * sin(a); let fine = 1.0 - smoothstep(0.002, 0.008, FOOT_); return vec2f(hump, hump * (0.0045 * gn(vec3f(u * 0.5, 7.0, v * 9.0)) - fine * 0.0016 * smoothstep(0.12, 0.42, gn(vec3f(u * 1.1, 3.0, v * 75.0))) + fine * 0.0006 * gn(vec3f(u * 2.0, 5.0, v * 210.0)))); }
-fn tillTone(m0: Mat, p: vec3f, h: Hit) -> Mat { var m = m0; let stone = h.tag.y < -15.0; let l = lum(m.albedo); var a = mix(m.albedo, vec3f(l), 0.92) * vec3f(0.84, 0.89, 0.92); if (stone) { let id = fract(f32(h.seed % 4001u) * 0.6180339); a = min(a, vec3f(0.30)) * (0.50 + 0.45 * id); if (fract(id * 17.0) > 0.95) { a = mix(a, vec3f(0.26, 0.27, 0.27), 0.6); } } else { let k = planed(p, false); a = mix(a * 1.25, vec3f(0.112, 0.120, 0.124) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(k.y, 0.0)), k.x); m.rough = mix(m.rough, 0.45, k.x); }
+fn planed(p: vec3f) -> vec2f { let hump = smoothstep(0.20, 0.27, gn(vec3f(p.x, 0.0, p.z) * 0.42 + 3.0) + 0.30 * gn(p * 1.9) + 0.10 * gn(p * 9.0)); if (hump <= 0.0) { return vec2f(0.0); } let a = 2.4 * gn(vec3f(p.x, 0.0, p.z) / 700.0 + 31.0); let u = p.x * cos(a) + p.z * sin(a); let v = p.z * cos(a) - p.x * sin(a); let fine = 1.0 - smoothstep(0.002, 0.008, FOOT_); return vec2f(hump, hump * (0.0045 * gn(vec3f(u * 0.5, 7.0, v * 9.0)) - fine * 0.0016 * smoothstep(0.12, 0.42, gn(vec3f(u * 1.1, 3.0, v * 75.0))) + fine * 0.0006 * gn(vec3f(u * 2.0, 5.0, v * 210.0)))); }
+fn tillTone(m0: Mat, p: vec3f, h: Hit) -> Mat { var m = m0; let stone = h.tag.y < -15.0; let l = lum(m.albedo); var a = mix(m.albedo, vec3f(l), 0.92) * vec3f(0.84, 0.89, 0.92); if (stone) { let id = fract(f32(h.seed % 4001u) * 0.6180339); a = min(a, vec3f(0.30)) * (0.50 + 0.45 * id); if (fract(id * 17.0) > 0.95) { a = mix(a, vec3f(0.26, 0.27, 0.27), 0.6); } } else { let k = planed(p); a = mix(a * 1.25, vec3f(0.112, 0.120, 0.124) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(k.y, 0.0)), k.x); m.rough = mix(m.rough, 0.45, k.x); }
   m.albedo = a; return wetten(m, 0.25 + 0.5 * smoothstep(-0.25, 0.30, gn(p * 0.8 + 13.0) + 0.3 * gn(p * 4.7))); }
-fn scoured(p: vec3f, up: f32) -> Mat {
-  let cut = planed(p, true).y * smoothstep(0.12, 0.65, up);
-  let a = vec3f(0.112, 0.120, 0.124) * (1.0 + 0.45 * gn(p * 5.0) + 0.35 * gn(p * 41.0)) * (1.0 - 90.0 * min(cut, 0.0));
-  return wetten(mat0(a, 0.44), 0.80);
-}
-// The wet rock shows through the last few centimetres of dirty ice.
+// Where the ice of a glacier ends against the rock its edge is thin, ragged and laps over it; the rock beside it is wet
 fn scene_material(p: vec3f, n: vec3f, ng: vec3f, h0: Hit, c: Ctx) -> Mat {
-  let exposedHit = exposed(p, ng.y, h0);
-  var h = exposedHit;
-  var damp = 0.0; if (fld.cnt.w == 0u && winL_ < 4u && mixI_ > 0.01 && mixI_ < 0.99 && isRock(h0.mat) && h0.mat != 26u && h0.mat != 16u) { let t = mixI_; let k = t + 4.0 * t * (1.0 - t) * (1.5 * gn(p * 0.9 + 5.0) + 0.9 * gn(p * 3.1) + 0.40 * gn(p * 11.0) + 0.15 * gn(p * 45.0)); if (k > 0.5) { if (h.mat != 27u) { h.mat = 27u; h.tag = vec2f(0.0); } } else { if (h.mat == 27u) { h.mat = 1u; h.tag = vec2f(0.0); } damp = smoothstep(0.10, 0.48, k); } }
-  if (h.mat == 27u) {
-    if (fld.cnt.w != 0u) { mixI_ = 1.0; }
-    let high = select(p.y - table(p), h.tag.y, fld.cnt.w != 0u);
-    let polish = select(0.0, h.tag.x, fld.cnt.w != 0u);
-    var ice = iceDeep(p, ng, high, polish);
-    if (fld.cnt.w != 0u && high < 0.14) {
-      let depth = clamp(0.075 + 0.12 * gn(p * 3.0) + 0.06 * gn(p * 17.0), 0.015, 0.14);
-      let through = 1.0 - smoothstep(0.0, depth, high);
-      let base = scoured(p, ng.y);
-      ice.albedo = mix(ice.albedo, base.albedo, through);
-      ice.rough = mix(ice.rough, base.rough, through);
-      ice.wet = mix(ice.wet, base.wet, through);
-    }
-    if (ng.y > 0.45 && polish == 1.0) {
-      // Long thin silt streaks in shallow depressions and a few trapped pebbles.
-      let bend = gn(p * 1.7 + 5.0);
-      let strand = gn(vec3f(p.x * 2.0, p.y * 38.0 + 1.7 * bend, p.z * 2.0));
-      let silt = smoothstep(0.21, 0.54, strand + 0.5 * bend) * smoothstep(0.45, 0.90, ng.y);
-      let chip = cellsn(p * 12.0 + bend * 0.32);
-      let grit = smoothstep(0.19, 0.11, chip.x) * step(0.82, chip.z) * smoothstep(0.72, 0.96, ng.y);
-      ice.albedo = mix(ice.albedo, vec3f(0.094, 0.083, 0.068), 0.52 * silt);
-      ice.albedo = mix(ice.albedo, vec3f(0.046 + 0.08 * chip.z), grit);
-      ice.rough = mix(ice.rough, 0.52, max(silt, grit));
-    }
-    return ice;
-  }
-  if (fld.cnt.w != 0u) {
-    if (h.mat == 1u && h.tag.x < 0.0) {
-      mixI_ = 0.0;
-      return scoured(p, ng.y);
-    }
-    if (h.mat == 1u || h.mat == 10u || (h.mat >= 24u && h.mat <= 26u) || isTill(h)) { mixI_ = 0.0; }
-  }
-  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, exposedHit); } 
+  var h = h0; var damp = 0.0; if (winL_ < 4u && mixI_ > 0.01 && mixI_ < 0.99 && isRock(h0.mat) && h0.mat != 26u && h0.mat != 16u) { let t = mixI_; let k = t + 4.0 * t * (1.0 - t) * (1.5 * gn(p * 0.9 + 5.0) + 0.9 * gn(p * 3.1) + 0.40 * gn(p * 11.0) + 0.15 * gn(p * 45.0)); if (k > 0.5) { if (h.mat != 27u) { h.mat = 27u; h.tag = vec2f(0.0); } } else { if (h.mat == 27u) { h.mat = 1u; h.tag = vec2f(0.0); } damp = smoothstep(0.10, 0.48, k); } }
+  let grey = isTill(h); if (rolled(h)) { h.mat = 5u; } else if (grey) { h.mat = 20u; h.tag = vec2f(0.0, -1e4); h.dim = vec3f(1.0); } var m = stuff(p, n, ng, h, c); if (grey) { m = tillTone(m, p, h0); }
   //CAST if (seaHere()) { m = tide(m, p, n, isRock(h.mat) || h.mat == 20u || h.mat == 5u, h.mat == 4u); }
   if (damp > 0.0) { return wetten(m, 0.8 * damp); } return m;
 }
@@ -549,37 +413,95 @@ fn stuff(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
   return q;
 }
 // Falling water (caverns_fall.rs finds its way through the rock, fall.rs has the same law of flight and width: Leg::at, girth). par: half width where it leaves, how long it is in the air (s), the way it goes out (yaw), litres a second; color: how fast it leaves, level and down (m/s; less than 0: it leaps up first), and how far it falls before it is in pieces (m).
-// First it hangs together in a few clear ropes, which draw closer and thinner as they grow faster (width with the root of v0 / v); one sees through them, only their edges flash. Then they part into knots and strings of drops, which spread and look white.
+// Adjacent strips sample the full flight. They overlap at the lip,
+// narrow into cords as they accelerate, then lose coherence in flight.
 fn fallw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
-  let id = f32(q.seed % 4096u); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let T = max(q.par.y, 0.01); let W = q.par.x; let Q = q.par.w; let v = vec3f(sin(q.par.z), 0.0, cos(q.par.z)); let u = vec3f(v.z, 0.0, -v.x); let vh = q.color.x; let v0 = max(length(q.color.xy), 0.2); var s: Soft;
-  let turn = floor(t / T + r.x); let g = h33(vec3f(f32(i), id, 9.0 + turn)); let g2 = h33(vec3f(f32(i), id, 10.0 + turn)); var tau = fract(t / T + r.x) * T; var y = (q.color.y + 4.905 * tau) * tau;
-  // knots: the water of a moment runs together, more and more
-  let torn = smoothstep(q.color.z * 0.45, q.color.z * 1.7, y); let K = max(floor(T * 15.0), 1.0); let own = h33(vec3f(floor(r.x * K), id, 21.0 + floor(g.x * 5.0))); tau = clamp(tau + ((floor(r.x * K) + 0.25 + 0.5 * own.x) / K - r.x) * T * 0.85 * torn, 0.0, T); y = (q.color.y + 4.905 * tau) * tau;
-  let down = q.color.y + 9.81 * tau; let sp = max(length(vec2f(vh, down)), 0.2); let N = 1.0 + floor(min(5.0 * sqrt(Q) + 8.0 * W, 6.0)); /* no two ropes alike: the first carries most */ let lane = floor(pow(g.x, 1.6) * N); let gl = h33(vec3f(lane, id, 1.0)); let neck = clamp(sqrt(v0 / sp), 0.30, 1.0); let gone = sp * tau; let rr = (0.0035 + 0.0085 * sqrt(Q / N)) * neck * (0.6 + 0.8 * gl.y);
-  let wide = 0.050 * max(y - q.color.z * 0.6, 0.0) * min(0.5 + 0.5 * sqrt(Q), 1.2); let at = (((lane + 0.5 + (gl.x - 0.5) * 0.7) / N) * 2.0 - 1.0) * W * neck + min(0.20 * gone, 0.022) * sin(y * (7.0 + 6.0 * gl.y) - t * (1.3 + 2.0 * gl.z) + lane * 2.4); let off = (g.y + g.z - 1.0) * (rr * 1.7 + wide * torn) + (own.y - 0.5) * wide * torn; let deep = (g2.x + g2.y - 1.0) * (rr * 1.7 + wide * torn) + (gl.y - 0.5) * W * 0.35 * neck;
-  s.p = q.pos + u * (at + off) + v * (vh * tau + deep) - vec3f(0.0, y, 0.0); let way = (v * vh - vec3f(0.0, down, 0.0)) / sp; let turned = r2.z * PI;
-  // a rope is drawn long, a drop as far as it flies while one looks; neither above its opening nor under the water it falls into
-  let len = min(mix(0.014 + sp * 0.020, 0.004 + sp * 0.0095, torn) * (0.6 + 0.8 * g2.z), min(tau, T - tau) * sp + 0.010); let thin = mix(rr * (0.35 + 0.75 * r2.x), 0.0012 + 0.0034 * r2.x * r2.x + 0.12 * rr, torn); s.a = (u * cos(turned) + v * sin(turned)) * thin * 1.3; s.b = way * len;
-  let flash = pow(h33(vec3f(f32(i), id, floor(t * 14.0 + r2.x * 9.0))).x, 9.0); s.body = q_clear() * mix(0.34 + 0.55 * r2.y * r2.y + 5.0 * flash, 0.75 + 1.3 * r2.y * r2.y + 2.5 * flash, torn); s.alpha = mix(0.34 + 0.16 * gl.z, 0.44, torn) * smoothstep(-0.002, 0.012, gone); s.cover = mix(0.42, 0.55, torn); s.lift = 0.05 * smoothstep(0.25, 0.0, gone); return s; }
+  let id = f32(q.seed % 4096u);
+  let T = max(q.par.y, 0.01);
+  let Q = q.par.w;
+  let v = vec3f(sin(q.par.z), 0.0, cos(q.par.z));
+  let side = vec3f(v.z, 0.0, -v.x);
+  let lanes = min(n, u32(1.0 + floor(min(5.0 * sqrt(Q) + 8.0 * q.par.x, 6.0))));
+  let lane = i % lanes;
+  let count = f32(1u + (n - 1u - lane) / lanes);
+  let line = h33(vec3f(f32(lane), id, 2.0));
+  let stepT = T / count;
+  let u = (f32(i / lanes) + fract(t / stepT + line.x)) / count;
+  let tau = u * T;
+  let born = t - tau;
+  let pulse = sin(17.0 * born + id) + 0.54 * sin(43.0 * born + line.y * 5.0);
+  let y = (q.color.y + 4.905 * tau) * tau;
+  let down = q.color.y + 9.81 * tau;
+  let speed = max(length(vec2f(q.color.x, down)), 0.2);
+  let neck = clamp(sqrt(max(length(q.color.xy), 0.2) / speed), 0.30, 1.0);
+  let span = q.color.z * (0.8 + 0.4 * line.y + 0.15 * pulse);
+  let torn = smoothstep(0.58 * span, 1.45 * span, y);
+  let cord = smoothstep(0.0, 0.48 * span, y);
+  let g = h33(vec3f(f32(lane), id, floor(t / stepT + line.x) - f32(i / lanes)));
+  let width = q.par.x * neck;
+  let strip = width / f32(lanes);
+  let across = (2.0 * f32(lane) + 1.0 - f32(lanes)) * strip;
+  let spread = 0.05 * max(y - q.color.z * 0.6, 0.0) * min(0.5 + 0.5 * sqrt(Q), 1.2);
+  let wave = (8.0 + 3.0 * line.z) * born + 5.3 * line.x;
+  let off = across + cord * (strip * (line.z - 0.5) + 0.015 * sin(wave));
+  var s: Soft;
+  s.p = q.pos + side * (off + torn * spread * (g.x - 0.5))
+      + v * (q.color.x * tau + 0.006 * cord * pulse + torn * spread * (g.y - 0.5))
+      - vec3f(0.0, y, 0.0);
+  let way = normalize(v * q.color.x - vec3f(0.0, down, 0.0) + side * (0.001 + 0.13 * cord * cos(wave)));
+  let radius = mix(1.85 * strip, min(strip, sqrt(0.001 * Q / (PI * speed * f32(lanes)))), cord);
+  let thick = mix(radius * (1.0 + 0.16 * pulse), 0.0016 + 0.0032 * g.z, torn);
+  let size = min(1.55 * stepT * speed, min(tau, T - tau) * speed + 0.005);
+  s.a = (side + v * (0.38 * cord * sin(wave))) * max(thick, 0.001);
+  s.b = way * mix(size, min(size, 0.003 + 0.0038 * speed), torn);
+  let normal = normalize(cross(s.a, way) + 0.00001);
+  let eye = normalize(EYE - s.p);
+  let face = abs(dot(normal, eye));
+  let light = 0.13 + 0.065 * pulse + 0.40 * pow(1.0 - face, 3.0) + 1.55 * pow(face, 58.0);
+  s.body = q_clear() * mix(light, 0.45 + g.z, torn);
+  s.alpha = mix(0.32, 0.52, torn) * (0.88 + 0.12 * pulse);
+  s.cover = mix(0.22, 0.52, torn);
+  s.lift = 0.018 * (1.0 - cord);
+  return s;
+}
 fn q_clear() -> vec3f { return vec3f(1.10, 1.17, 1.17); }
 // Water that runs down rock: a skin one hardly sees, with waves that roll down in it faster than itself, and threads that wander. par: the way of this piece, and half the width where it begins; size.y: half the width where it ends; color: the way out of the rock, as long as the water is fast; seed: from bit 12 how far it has come (cm)
 fn filmw(q: Alive, i: u32, n: u32, t: f32) -> Soft {
-  let id = f32(q.seed % 4096u); let r = h33(vec3f(f32(i), id, 5.0)); let r2 = h33(vec3f(f32(i), id, 6.0)); var s: Soft; let L = max(length(q.par.xyz), 1e-3); let d = q.par.xyz / L; let sp = max(length(q.color), 0.05); let nn = q.color / sp; let side = normalize(cross(d, nn) + vec3f(1e-5));
-  let go = t * sp * (0.75 + 0.5 * r2.x) / L + r.x; let g = h33(vec3f(f32(i), id, 7.0 + floor(go))); let u = fract(go); let W = mix(q.par.w, q.size.y, u); let far = f32(q.seed >> 12u) * 0.01 + u * L; let N = 2.0 + floor((q.par.w + q.size.y) * 22.5); let lane = floor(g.x * N); let gl = h33(vec3f(lane, id, 2.0)); let bend = sin(far * (6.0 + 7.0 * gl.x) + lane * 2.4 + 0.25 * sin(t * 0.8 + lane)); let at = clamp(((lane + 0.5) / N * 2.0 - 1.0) * W * 0.85 + bend * W * 0.30 + (g.y + g.z - 1.0) * 0.012, -W * 1.15, W * 1.15);
-  let roll = pow(0.5 + 0.5 * sin((far - t * sp * 1.5) * (38.0 + 14.0 * gl.y) + lane * 1.7 + 2.0 * bend), 3.0); s.p = q.pos + d * u * L + side * at + nn * 0.005; let edge = 1.0 - 0.6 * smoothstep(0.6, 1.1, abs(at) / max(W, 0.01)); let along = normalize(d + side * (0.25 * cos(far * (6.0 + 7.0 * gl.x) + lane * 2.4) * W * 6.0));
-  if (r2.y < 0.55) { s.a = side * (0.004 + 0.008 * r2.z); s.b = along * (0.018 + 0.030 * r2.x); s.body = q_clear() * (0.55 + 0.45 * gl.z + 0.8 * roll); s.alpha = 0.20 * edge * (0.45 + 0.55 * roll); s.cover = 0.35; }
-  else { let flash = h33(vec3f(f32(i), id, floor(t * 11.0 + r2.x * 9.0))).x; s.a = side * (0.0010 + 0.0016 * r2.z); s.b = along * (0.006 + 0.016 * r2.x); s.body = q_clear() * (1.0 + 6.0 * pow(flash, 5.0)); s.alpha = 0.60 * edge * (0.12 + 0.88 * roll) * smoothstep(0.25, 0.75, flash); s.cover = 0.3; }
-  s.lift = 0.09; return s; }
-// Where it strikes. par: half width there, how hard (m/s), the way it came, litres a second; color.x: 1 on water, 0 on rock, then color.yz: which way that leans. Drops leap, more and higher the harder it strikes; on water rings run out, and air that was dragged under comes up as froth beside it. Only much water from high up makes mist: none after a fall of a metre and a half, however much, all of it after six
+  let id = f32(q.seed % 4096u); var s: Soft; let L = max(length(q.par.xyz), 1e-3); let d = q.par.xyz / L; let sp = max(length(q.color), 0.05); let nn = q.color / sp; let side = normalize(cross(d, nn) + vec3f(1e-5));
+  // The distance along the whole run fixes the folds across the joins
+  // of the rock contacts. A centre strip opens around each shoulder.
+  let lanes = min(n, u32(2.0 + floor((q.par.w + q.size.y) * 14.0)));
+  let lane = i % lanes;
+  let count = f32(1u + (n - 1u - lane) / lanes);
+  let u = (f32(i / lanes) + 0.5) / count;
+  let W = mix(q.par.w, q.size.y, u);
+  let x = (2.0 * f32(lane) + 1.0) / f32(lanes) - 1.0;
+  let far = f32(q.seed >> 12u) * 0.01 + u * L;
+  let phase = 8.5 * far + id + 0.38 * sin(2.8 * t + far);
+  let fold = sin(phase) * 0.21 + x * cos(2.3 * phase) * 0.12;
+  let at = W * (x + fold * (1.0 - x * x));
+  let roll = sin(31.0 * (far - t * sp * 1.28) + 3.0 * x + phase);
+  let along = normalize(d + side * (W * 1.25 * cos(phase)));
+  s.p = q.pos + d * u * L + side * at + nn * (0.004 + 0.003 * roll);
+  s.a = side * (1.95 * W / f32(lanes));
+  s.b = along * min(L * 1.55 / count, L * min(u, 1.0 - u) + 0.012);
+  let curl = sin(phase + x * 9.0 + 0.7 * roll);
+  let normal = normalize(nn + side * (0.38 * curl) + along * (0.29 * roll));
+  let face = abs(dot(normal, normalize(EYE - s.p)));
+  let flash = 1.65 * pow(face, 62.0) + 0.36 * pow(1.0 - face, 4.0);
+  s.body = q_clear() * (0.12 + 0.065 * roll + flash);
+  s.alpha = (0.33 + 0.085 * roll) * (1.0 - 0.58 * abs(x));
+  s.cover = 0.27;
+  s.lift = 0.021;
+  return s;
+}
+// Where it strikes. par: half width there, how hard (m/s), the way it came, litres a second; color.x: 1 on water, 0 on rock, then color.yz: which way that leans. Drops leap, more and higher the harder it strikes; the moving sheet takes the air driven in under the foot. Only much water from high up makes mist: none after a fall of a metre and a half, however much, all of it after six
 fn strikew(q: Alive, i: u32, n: u32, t: f32) -> Soft {
   let id = f32(q.seed % 4096u); let r = h33(vec3f(f32(i), id, 13.0)); let r2 = h33(vec3f(f32(i), id, 14.0)); let k = (f32(i) + 0.5) / f32(n); let wet = q.color.x > 0.5; let W = q.par.x; let sp = q.par.y; let Q = q.par.w; let force = sqrt(Q) * sp; var s: Soft; let a0 = r.x * 6.2832; let e0 = vec3f(cos(a0), 0.0, sin(a0));
   let lean = vec3f(q.color.y, 0.0, q.color.z) * (1.0 - q.color.x); let foot = q.pos + e0 * W * 0.8 * sqrt(r.y);
-  if (k < 0.40 || !wet) { // drops that leap. Heavy ones fall back soon, on a parabola
+  // Drops, with a small fraction of mist at powerful impacts.
+  if (k < 0.92 || !wet || sp < 5.4) {
     let up = min(0.35 + 0.33 * sp, 2.6) * (0.35 + 0.65 * r2.x); let P = up / 4.905; let turn = floor(t / P + r.z); let tau = fract(t / P + r.z) * P; let g = h33(vec3f(f32(i), id, 15.0 + turn)); let a = g.x * 6.2832; let out = up * (0.15 + 0.65 * g.y); let e = vec3f(cos(a), 0.0, sin(a)); let vel = e * out + lean * up * 0.8 + vec3f(0.0, up - 9.81 * tau, 0.0); s.p = foot + (e * out + lean * up * 0.8) * tau + vec3f(0.0, up * tau - 4.905 * tau * tau, 0.0); let thin = 0.0009 + 0.0022 * g.z * g.z; s.b = vel * 0.006 + normalize(vel) * thin; s.a = normalize(cross(vel, vec3f(sin(a0), 0.2, cos(a0))) + vec3f(1e-5)) * thin; s.body = q_clear() * (0.8 + 2.6 * r2.y * r2.y); s.alpha = 0.55 * step(fract(r2.z + turn * 0.381), 0.45 + 0.2 * force); s.cover = 0.4; s.lift = 0.02; return s; }
-  if (k < 0.62) { // rings: four on their way at any time, broken, flat on the water, gone before a metre
-    let m = floor(r.y * 4.0); let P = 1.9; let f = fract(t / P + (m + 0.35 * h33(vec3f(m, id, 1.0)).x) * 0.25); let R = W + 0.03 + f * (0.42 + 0.10 * min(force, 4.0)); let o = vec3f(-e0.z, 0.0, e0.x); let wob = 0.05 * sin(a0 * 3.0 + m * 2.0) + 0.03 * sin(a0 * 7.0 + id); s.p = q.pos + e0 * R * (1.0 + wob) + vec3f(0.0, 0.006, 0.0); s.a = e0 * (0.003 + 0.010 * f); s.b = o * R * (0.05 + 0.07 * r2.x); s.body = q_clear() * 0.75; s.alpha = min(0.10 + 0.07 * force, 0.30) * (1.0 - f) * (1.0 - f) * smoothstep(0.0, 0.06, f) * smoothstep(0.25, 0.6, 0.5 + 0.5 * sin(a0 * 2.0 + m * 1.9 + id) + 0.3 * r2.y); s.cover = 0.15; return s; }
-  if (k < 0.93 || force < 2.2) { // froth: bubbles that come up round the foot, drift out and burst
-    let P = 0.5 + 1.1 * r2.x; let turn = floor(t / P + r.z); let f = fract(t / P + r.z); let g = h33(vec3f(f32(i), id, 17.0 + turn)); let a = g.x * 6.2832; let R = W * 0.7 * sqrt(g.y) + (0.03 + 0.075 * min(force, 4.5)) * (0.25 + 0.75 * f) * (0.3 + 0.9 * g.z); s.p = q.pos + vec3f(cos(a) * R, 0.004, sin(a) * R); let b = (0.0022 + 0.0075 * r2.y * r2.y * min(0.5 + 0.35 * force, 1.6)); s.a = vec3f(b, 0.0, 0.0); s.b = vec3f(0.0, 0.0, b * (0.8 + 0.4 * r2.z)); s.body = q_clear() * (0.55 + 0.7 * r2.z); s.alpha = min(0.22 + 0.14 * force, 0.62) * smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.65, f); s.cover = 0.75; return s; }
   let P = 4.0 + 3.0 * r2.x; let f = fract(t / P + r.z); let big = smoothstep(2.2, 9.0, force) * smoothstep(5.4, 10.8, sp); s.p = foot + e0 * (0.15 + 0.9 * f * r2.y) + vec3f(0.0, 0.05 + 0.55 * f * r2.z, 0.0); s.a = vec3f(0.08 + 0.26 * f); s.body = q_clear() * 0.9; s.alpha = 0.045 * big * smoothstep(0.0, 0.15, f) * smoothstep(1.0, 0.4, f); s.cover = 0.5; return s; }
 // day falling through a hole: motes and thin mist in a widening shaft, turning slowly. par: radius above, height, how much wider below
 fn shaft(q: Alive, i: u32, n: u32, t: f32) -> Soft { let id = f32(q.seed); let r = h33(vec3f(f32(i), id, 3.0)); let r2 = h33(vec3f(f32(i), id, 4.0)); let f = fract(r.y + t * (0.004 + 0.004 * r2.x)); let R = q.par.x * (1.0 + (q.par.z - 1.0) * f); let a = r.x * 6.2832 + 0.02 * t * (r2.y - 0.5); let rr = R * sqrt(r.z); var s: Soft; s.p = q.pos + vec3f(cos(a) * rr + 0.05 * f * q.par.y, -f * q.par.y, sin(a) * rr + 0.05 * f * q.par.y); let edge = smoothstep(1.0, 0.55, rr / R) * smoothstep(0.0, 0.10, f) * smoothstep(1.0, 0.8, f);
