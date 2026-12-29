@@ -301,7 +301,7 @@ In the second cave of the walk (about 194,-3,1182, seed 7) the card needs 46 to 
 ## The Night Aquarium: buildings round an endless car park [the night aquarium, feature]
 Bright courts, tanks seen from several sides and from the works behind them, shy animals, crossings to the caves, The Lot and The Shore.
 
-## done: The Rig: its shaders do not compile [other places]
+## The Rig: its shaders do not compile [other places]
 Two functions are named `coat`. Last checked on 25 December.
 
 ## #48
@@ -347,7 +347,7 @@ A covering was left out where rock lay deep under a later smooth cut. In the mea
 ## Fallen blocks are cubes, whatever rock they fell from [caves, realism]
 Since BD the blocks have the stone of their own cave. Their shape does not follow its beds and cracks yet.
 
-## done: A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
+## A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
 821.24,1.54,455.72 1.186 0.454 in seed 7: the rock is there and can be stood on, pieces of its surface are not drawn. Not the cause that made holes in ice.
 
 ## A brook with a gap of one and a half metres [water, caves]
@@ -355,3 +355,9 @@ Seed 18 at -15.6,66.5,-494.2: the water ends above a step in the bed and begins 
 
 ## Some piles of rubble stick out into another passage [caves, realism]
 Where a second way was dug beside a pile, its body can hang out as a shelf, flat below. A rule that moved or left out such piles took the bed from under some springs and falls and left a dry spot below the sea, so it is not in BD. It stands in commit 78569a8 (`seated`): the water has to be asked first.
+
+## done: A ledge of rubble in the gypsum maze is drawn hollow
+The distance of a loose pile jumped from outside to inside at its edge, so the surface between was never found. The edge is now a true bound (heap_limits in src/plan.rs).
+
+## done: The Rig: its shaders do not compile
+Both names were changed.
