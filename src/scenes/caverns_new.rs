@@ -674,7 +674,8 @@ impl Dress {
                     par: vec4(s, fronds as f32, wet, 17.0) });
             } else {
                 if drip > 0.82 && wet > 0.63 { continue; }
-                let cost = r.int(14, 34) as u32;
+                // A forked root or twig, then one or two folded leaves.
+                let cost = 4 + 12 * r.int(1, 2) as u32;
                 if used + cost > budget * 2 / 3 { continue; }
                 used += cost;
                 self.o.tufts.push(Alive { pos: f + n * 0.024, kind: 1,
@@ -783,16 +784,16 @@ impl Dress {
                 self.cushion(lamp, at, q.seed, true, &mut used, cap);
                 // Windblown leaves lodge behind the stipe bases. Scatter
                 // from a nearby floor hit so they follow the foot of a block.
-                if q.kind == 0 && used + 32 + 22 * ((end - i) as u32) < cap {
+                if q.kind == 0 && used + 28 + 22 * ((end - i) as u32) < cap {
                     let mut r = Rng::new(&[q.seed, 0x7a1]);
                     let p = at + r.dir2() * 0.13 + Vec3::Y * 0.24;
                     let Some(g) = self.f.floor(p) else { continue };
                     let n = self.f.n(g);
                     if n.y < 0.65 || at.distance(g) > 0.24 || disc_sky(lamp, g, n).1 > 0.78 { continue; }
-                    self.o.tufts.push(Alive { pos: g + n * 0.032, kind: 1, seed: r.u(), count: 32,
+                    self.o.tufts.push(Alive { pos: g + n * 0.024, kind: 1, seed: r.u(), count: 28,
                         size: Vec3::splat(0.48), color: vec3(0.073, 0.027, 0.009),
                         par: vec4(r.range(0.52, 0.89), n.x, n.z, 6.0) });
-                    used += 32;
+                    used += 28;
                 }
             }
             // Sample in groups. The signed distance at opposite edges
@@ -1278,6 +1279,12 @@ mod daylight_tests {
             assert_eq!(lamps.len(), 1);
             assert!(f.body.prims.iter().all(|p| p.mat != 29));
             let d = dressed(seed, &f);
+            for q in d.tufts.iter().filter(|q| q.kind == 1) {
+                assert!(matches!(q.count, 16 | 28));
+                if std::env::var_os("FERNS").is_some() {
+                    println!("litter {:.3} {:.3} {} {}", q.pos, q.par, q.count, q.seed);
+                }
+            }
             let blades: u32 = d.tufts.iter().map(|q| q.count).sum();
             let motes: u32 = d.alive.iter().filter(|q| q.kind == 1).map(|q| q.count).sum();
             let mut wall = [0; 2];

@@ -63,10 +63,14 @@ fn castL(k: u32, p: vec3f) -> vec3f { return unrot(p - prims[k].pos, prims[k].ro
 fn castAt(k: u32, p: vec3f) -> f32 { return sdCast(prims[k], castL(k, p)); }
 fn castCell(k: u32) -> f32 { return bitcast<f32>(casts[prims[k].seed + 3u]) * prims[k].round; }
 // the stone of a body: a film of water darkens it a little and makes it shine (the numbers of forms/src/look.rs)
+// Before weathering, w is the fraction occupied by a grown body.
+// Afterwards it is opacity of the film, xyz its change of normal.
+var<private> corrosion_: vec4f;
 fn castMat(k: u32, p: vec3f, n: vec3f) -> Mat {
   let s = castSkin(prims[k], castL(k, p - n * castCell(k) * 0.3), FOOT_); castC_ = s.clear; var m = mat0(s.c * mix(vec3f(1.0), vec3f(0.70, 0.69, 0.66), s.wet), 0.5 - 0.42 * s.wet); m.wet = s.wet;
   // a splat cannot be looked into: clear stone in a dark cave is darker than its own colour
-  if (all(EYE == vec3f(0.0))) { m.albedo *= 1.0 - 0.55 * s.clear; } return m;
+  if (all(EYE == vec3f(0.0))) { m.albedo *= 1.0 - 0.55 * s.clear; }
+  return m;
 }
 fn plain(h: Hit) -> Hit { var o = h; if (h.tag.x >= 10.0 && h.tag.x < 100.0) { o.tag.x = 0.0; } return o; } // from 10 on the tag names a covering (cover.wgsl), which is not the scene's business; from 100 on it is the number of a board, which is
 fn any_macro(p: vec3f, h: Hit) -> f32 { var o = 0.0; if (h.mat < CASTS && !based) { o = scene_macro(p, plain(h)); } covR_ = o; if (plain_ && h.mat < CASTS && covL_ == 0) { return o + select(plainT_, -plainM_, plainM_ > 0.0 && h.d + o > plainM_ + min(0.12, care_)); } /* a grown body never wears the covering of the wall behind it */ if (covN_ == covL_ || covW_ < 0 || h.mat >= CASTS) { return o; } return o + coverLift(p, h.d, o); }
@@ -75,7 +79,18 @@ fn any_micro(p: vec3f, n: vec3f, h: Hit) -> f32 { if (h.mat >= CASTS) { return 0
   netOnly_ = false; if (mud > 0.0) { m = mix(m, mudOver(p, g), mud); mudK_ *= mud; } m += coverGrain(p); return m * smoothstep(0.0, 0.02, castD_ - h.d); }
 // and the stone of the body thins out over the rock as a crust, some millimetres wide and never twice the same
 fn any_material(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
-  if (h.mat >= CASTS) { return castMat(h.mat & 0x7fffffffu, p, n); } var m = mat0(vec3f(0.2), 0.7); if (covA_ < 0.985) { m = scene_material(p, n, ng, plain(h), c); } if (covN_ > 0 && covA_ > 0.0) { m = coverSkin(m, p); } castC_ = 0.0; let near = castD_ - h.d; if (near > 0.03) { return m; }
+  corrosion_ = vec4f(0.0);
+  var m = bodyMaterial(p, n, ng, h, c);
+  let fraction = corrosion_.w;
+  if (fraction > 0.0 && fld.more.w != 0u) {
+    m = scene_calcite(m, p, n);
+    castC_ *= 1.0 - corrosion_.w;
+  }
+  return m;
+}
+fn bodyMaterial(p: vec3f, n: vec3f, ng: vec3f, h: Hit, c: Ctx) -> Mat {
+  if (h.mat >= CASTS) { corrosion_.w = 1.0; return castMat(h.mat & 0x7fffffffu, p, n); } var m = mat0(vec3f(0.2), 0.7); if (covA_ < 0.985) { m = scene_material(p, n, ng, plain(h), c); } if (covN_ > 0 && covA_ > 0.0) { m = coverSkin(m, p); } castC_ = 0.0; let near = castD_ - h.d; if (near > 0.03) { return m; }
   let w = 1.0 - smoothstep(0.0, 0.010 + 0.007 * gn(p * 37.0) + 0.005 * gn(p * 110.0), near); if (w <= 0.0) { return m; } let b = castMat(castK_, p, n); castC_ = 0.0;
+  corrosion_.w = mix(corrosion_.w, 1.0, w);
   return Mat(mix(m.albedo, b.albedo, w), mix(m.rough, b.rough, w), m.metal * (1.0 - w), mix(m.wet, b.wet, w), m.glow * (1.0 - w), m.sss);
 }
