@@ -68,7 +68,7 @@ impl Frame {
     }
 }
 
-struct Build<'a> {out: &'a mut Plan, key: u32, r: Rng}
+struct Build<'a> {items: Option<&'a mut Vec<&'static str>>, out: &'a mut Plan, key: u32, r: Rng}
 
 impl Build<'_> {
     fn add(&mut self, p: Prim, m: u32) {
@@ -141,6 +141,12 @@ impl Scene for Complex {
     }
 
     fn plan(&self, seed: u32, a: &Aabb, out: &mut Plan) {
+        build(seed, a, out, None)
+    }
+}
+
+pub(super) type Inventory = std::collections::HashMap<super::complex_map::Key, Vec<&'static str>>;
+pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut Inventory>) {
         let area = a.grow(26.);
         let mut parcels = parcels(seed, &area);
         // A way owns its two mouths. Carry their bearings into the hall so
@@ -171,14 +177,19 @@ impl Scene for Complex {
                 let bounds = Prim::cuboid(f.at(0., h*0.5, 0.), f.q, vec3(s.plan.half.y as f32, h*0.5, s.plan.half.x as f32), 0.);
                 if !area.hits(bounds.lo, bounds.hi) {continue}
                 let (key, r) = build(s.key.1);
-                Build {out, key, r}.space(&p, s, f, h, address(seed, p.owner, 0));
+                let items = log.as_deref_mut().map(|book| {
+                    let list = book.entry(s.key).or_default();
+                    list.clear();
+                    list.extend(s.fittings.iter().map(|t| t.kind).filter(|k| matches!(*k, "Platform"|"Grated sump"|"Pillar")));
+                    list
+                });
+                Build {out, key, r, items}.space(&p, s, f, h, address(seed, p.owner, 0));
             }
             for (i, o) in p.openings[..own].iter().enumerate() {
                 let f = Frame {p: world(origin(&p)+o.at, o.sill), q: Quat::from_rotation_y(yaw(o.normal))};
                 if !area.grow(5.).has(f.p) {continue}
                 let (key, r) = build(i+1_000_000);
-                Build {out, key, r}.opening(&p, o, f);
+                Build {out, key, r, items: None}.opening(&p, o, f);
             }
         }
     }
-}

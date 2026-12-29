@@ -6,7 +6,19 @@ use std::f32::consts::PI;
 use crate::menu::title::Caving;
 use winit::{application::ApplicationHandler, event::*, event_loop::*, keyboard::{KeyCode as K, PhysicalKey}, window::*};
 /// what the body feels, in its own upright world: there up is always y, however it is turned in the place itself
-pub struct Turned<'a> { pub f: &'a Feel, pub q: Quat }
+pub trait Field {
+    fn at(&self, p: Vec3) -> f32;
+    fn tell(&self, p: Vec3) -> Option<f32>;
+    fn holds(&self, n: &Need) -> bool;
+    fn grad(&self, p: Vec3) -> Vec3;
+}
+impl Field for Feel {
+    fn at(&self, p: Vec3) -> f32 { Feel::at(self, p) }
+    fn tell(&self, p: Vec3) -> Option<f32> { Feel::tell(self, p) }
+    fn holds(&self, n: &Need) -> bool { Feel::holds(self, n) }
+    fn grad(&self, p: Vec3) -> Vec3 { Feel::grad(self, p) }
+}
+pub struct Turned<'a> { pub f: &'a dyn Field, pub q: Quat }
 impl Turned<'_> { /// does this block of rock lie round this body, or is it still the one of the place it came from? (ground.rs)
     pub fn holds(&self, b: &Body) -> bool { self.f.holds(&b.need()) }
     pub fn at(&self, p: Vec3) -> f32 { self.f.at(self.q * p) } fn tell(&self, p: Vec3) -> Option<f32> { self.f.tell(self.q * p) } fn grad(&self, p: Vec3) -> Vec3 { self.q.inverse() * self.f.grad(self.q * p) } }

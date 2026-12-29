@@ -38,6 +38,10 @@ impl Bay {
 }
 
 impl Build<'_> {
+    fn item(&mut self, name: &'static str) {
+        if let Some(list) = &mut self.items { list.push(name); }
+    }
+
     pub(super) fn room(&mut self, p: &Parcel, s: &Space, f: Frame, w: f32, l: f32,
                       h: f32, builder: u32, wear: f32, water: f32) {
         if w < 1.14 || l < 1.1 || h < 2.23 {return}
@@ -69,7 +73,7 @@ impl Build<'_> {
                     && bay.clear(end_x,l-0.61,length*0.5+0.05,0.51);
                 if turn {
                     let head = f.on(end_x,0.,l-0.61,side*FRAC_PI_2);
-                    self.cot(head,width,length,h>2.54,loss,builder);
+                    self.item("cot"); self.cot(head,width,length,h>2.54,loss,builder);
                     fitted=true;
                 }
                 for k in [side, -side] {
@@ -85,7 +89,7 @@ impl Build<'_> {
                         let len = (run-1.93).min(1.53);
                         if len>0.83 {
                             let rack = f.on(k*(w-0.265),0.,z+run*0.5-len*0.5-0.12,-k*FRAC_PI_2);
-                            self.shelving(rack,len,0.42,loss,true);
+                            self.item("shelving"); self.shelving(rack,len,0.42,loss,true);
                         }
                         continue
                     }
@@ -99,13 +103,14 @@ impl Build<'_> {
                         // The more accessible row was stripped first.
                         let exposed = k!=side && i==0;
                         let second = !ward && h>2.54 && (!exposed || loss<0.29);
-                        self.cot(bed, width, length, second, loss, builder);
+                        self.item("cot"); self.cot(bed, width, length, second, loss, builder);
                         fitted = true;
                     }
                 }
                 if !fitted && bay.clear(0., l-0.58, length*0.5, width*0.5) {
-                    self.cot(f.on(0., 0., l-0.58, FRAC_PI_2), width, length, !ward, loss, builder);
+                    self.item("cot"); self.cot(f.on(0., 0., l-0.58, FRAC_PI_2), width, length, !ward, loss, builder);
                 } else if fitted && !turn && w>1.92 && bay.clear(0.,l-0.224,w-1.12,0.193) {
+                    self.item("kit shelf");
                     // Kit shelf and a run of pegs between the heads of the beds.
                     let x = (w-1.12)*(0.67+0.14*(1.-loss));
                     let room_end = room_end.on(-side*(w-1.12-x),0.,0.,0.);
@@ -134,7 +139,7 @@ impl Build<'_> {
                     for i in 0..count {
                         let z = mid+run*0.5-0.39-(i as f32+0.5)*span;
                         let a = f.on(side*(w-0.99),0.,z,-side*FRAC_PI_2);
-                        self.refectory(a,span-0.16,loss);
+                        self.item("refectory"); self.refectory(a,span-0.16,loss);
                     }
                     fitted = true;
                 }
@@ -142,7 +147,7 @@ impl Build<'_> {
                 while !lengthwise && z > 1.45-l {
                     let skew = side*(0.018+0.075*loss);
                     if bay.clear(shift, z, len*0.5+0.08, 0.97) {
-                        self.refectory(f.on(shift, 0., z, skew), len, loss);
+                        self.item("refectory"); self.refectory(f.on(shift, 0., z, skew), len, loss);
                         fitted = true;
                     }
                     z -= 2.44;
@@ -150,7 +155,7 @@ impl Build<'_> {
                 if !fitted {
                     let (z, run) = bay.side(side, 1.46);
                     if run>1.47 && w>2.07 {
-                        self.refectory(f.on(side*(w-0.97), 0., z, FRAC_PI_2), run.min(2.3)-0.08, loss)
+                        self.item("refectory"); self.refectory(f.on(side*(w-0.97), 0., z, FRAC_PI_2), run.min(2.3)-0.08, loss)
                     } else {
                         // Wall table and narrow bench behind the crossing aisle.
                         let a = room_end;
@@ -164,7 +169,7 @@ impl Build<'_> {
                 }
                 let x = w-0.449;
                 if (lengthwise || x>len*0.5+0.389) && bay.clear(-side*x, l-0.484, 0.37,0.37) {
-                    self.stove(f.on(-side*x, 0., l-0.484, side*FRAC_PI_2), h);
+                    self.item("stove"); self.stove(f.on(-side*x, 0., l-0.484, side*FRAC_PI_2), h);
                 } else if fitted {
                     // The brackets and shelf at the serving end.
                     let y = self.r.range(1.19,1.37);
@@ -180,12 +185,12 @@ impl Build<'_> {
                 let back = l-0.78;
                 let span = (w*1.45).min(3.35);
                 if w>l && bay.clear(0.,back,span*0.5,0.55) {
-                    self.bench(f.on(0.,0.,back,PI),span,loss);
+                    self.item("bench"); self.bench(f.on(0.,0.,back,PI),span,loss);
                     let run = (2.*l-2.01).min(2.27);
                     let z = back-0.69-run*0.5;
                     let x = side*(w-0.32);
                     if run>1.02 && bay.clear(x,z,0.29,run*0.5) {
-                        self.shelving(f.on(x,0.,z,-side*FRAC_PI_2),run,0.52,loss,false);
+                        self.item("shelving"); self.shelving(f.on(x,0.,z,-side*FRAC_PI_2),run,0.52,loss,false);
                     }
                     return
                 }
@@ -195,13 +200,13 @@ impl Build<'_> {
                     let a = f.on(k*(w-0.44), 0., z, -k*FRAC_PI_2);
                     if !fitted {
                         let len = (run-0.1).min(self.r.range(2.15, 3.24));
-                        self.bench(a, len, loss);
+                        self.item("bench"); self.bench(a, len, loss);
                         fitted = true;
                     } else {
-                        self.shelving(a, (run-0.07).min(2.48), 0.49, loss, false);
+                        self.item("shelving"); self.shelving(a, (run-0.07).min(2.48), 0.49, loss, false);
                     }
                 }
-                if !fitted {self.bench(room_end.on(0.,0.,0.44,0.),w*1.18,loss)}
+                if !fitted {self.item("bench"); self.bench(room_end.on(0.,0.,0.44,0.),w*1.18,loss)}
             }
             "Kitchen"|"Pantry"|"Wash" => {
                 for k in [side, -side] {
@@ -209,15 +214,15 @@ impl Build<'_> {
                     if run<1.1 {continue}
                     let a = f.on(k*(w-0.48), 0., z, -k*FRAC_PI_2);
                     if !fitted {
-                        self.sink(a, (run*0.42).min(0.86));
+                        self.item("sink"); self.sink(a, (run*0.42).min(0.86));
                         fitted=true;
-                    } else if use_=="Kitchen" {self.stove(a, h)}
-                    else {self.shelving(a, (run-0.11).min(2.6), 0.55, loss, false)}
+                    } else if use_=="Kitchen" {self.item("stove"); self.stove(a, h)}
+                    else {self.item("shelving"); self.shelving(a, (run-0.11).min(2.6), 0.55, loss, false)}
                 }
-                if !fitted {self.sink(room_end.on(0.,0.,0.45,0.), w.min(0.84))}
+                if !fitted {self.item("sink"); self.sink(room_end.on(0.,0.,0.45,0.), w.min(0.84))}
             }
             "Water"|"Reservoir"|"Flood basin" => {
-                self.cistern(f, w, l, h, water, side, &bay.doors);
+                self.item("cistern"); self.cistern(f, w, l, h, water, side, &bay.doors);
             }
             "Engines"|"Pumps"|"Pump"|"Fuel"|"Cooling"|"Filter"|"Water gallery" => {
                 let tank = matches!(use_, "Fuel"|"Cooling"|"Filter");
@@ -233,24 +238,24 @@ impl Build<'_> {
                     let z = if use_=="Engines" {(z+if reserve {0.84} else {-0.23}).min(l-1.12-length*0.5).min(z+run*0.5-length*0.5).max(z-run*0.5+length*0.5)} else {z};
                     let a = f.on(k*(w-radius-service), 0., z, 0.);
                     if tank || (fitted && use_!="Engines") {
-                        self.vessel(a, radius, h, use_=="Filter");
+                        self.item("vessel"); self.vessel(a, radius, h, use_=="Filter");
                     } else {
-                        self.motor(a, radius, length, h, loss, reserve);
+                        self.item("motor"); self.motor(a, radius, length, h, loss, reserve);
                     }
                     fitted=true;
                 }
                 let radius = original;
                 if use_=="Engines" && w>2.58 && l>3. && bay.clear(0.,l-0.68,w-0.32,0.66) {
-                    self.gantry(room_end,w,h,loss,side);
+                    self.item("gantry"); self.gantry(room_end,w,h,loss,side);
                 } else if !fitted && bay.clear(0.,l-radius-0.17,radius,radius) {
-                    self.vessel(f.on(0.,0.,l-radius-0.17,0.),radius,h,true);
+                    self.item("vessel"); self.vessel(f.on(0.,0.,l-radius-0.17,0.),radius,h,true);
                 }
             }
             "Guard"|"Post"|"Command"|"Sentry"|"Orderly"|"Dispatch"|"Radio"|"Telephone"|
             "Exchange"|"Signals"|"Relay"|"Switch room"|"Battery"|"Receiving" => {
                 let width = (w-0.61).min(1.58);
                 if bay.clear(0., l-0.43, width, 0.39) {
-                    self.board(room_end, width, matches!(use_, "Post"|"Sentry"|"Guard"|"Dispatch"|"Orderly"), loss);
+                    self.item("board"); self.board(room_end, width, matches!(use_, "Post"|"Sentry"|"Guard"|"Dispatch"|"Orderly"), loss);
                 }
             }
             "Shells"|"Racks"|"Stores"|"Store"|"Spares"|"Cables"|"Cable"|"Food"|"Cloaks"|
@@ -259,11 +264,11 @@ impl Build<'_> {
                     let (z, run) = bay.side(k, 0.74);
                     if run<0.96 {continue}
                     if matches!(use_, "Cable"|"Cables") || k<0. && use_=="Spares" {
-                        self.drum(f.on(k*(w-0.58), 0., z, FRAC_PI_2), run.min(1.6)*0.36);
+                        self.item("drum"); self.drum(f.on(k*(w-0.58), 0., z, FRAC_PI_2), run.min(1.6)*0.36);
                     } else {
                         let depth = self.r.range(0.4, 0.67);
                         let a = f.on(k*(w-depth*0.5-0.08), 0., z, -k*FRAC_PI_2);
-                        self.shelving(a, (run-0.11).min(4.7), depth, loss, use_=="Cloaks");
+                        self.item("shelving"); self.shelving(a, (run-0.11).min(4.7), depth, loss, use_=="Cloaks");
                     }
                 }
             }
