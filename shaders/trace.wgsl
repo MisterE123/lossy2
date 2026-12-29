@@ -115,7 +115,7 @@ fn torchAt(p: vec3f) -> vec4f { // direction to it, and its strength here
 fn direct(p: vec3f, n: vec3f, v: vec3f, m: Mat) -> vec3f {
   var L = vec3f(0.0); if (u.torch.w > 0.0) { let t = torchAt(p); if (t.w > 1e-5 && dot(n, t.xyz) > 0.0) { let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; L += ggx(n, v, t.xyz, m, 0.002) * u.torch.rgb * t.w * vis(p + n * 0.004, tp); } }
   for (var i = 0u; i < u.cnt.y; i++) { let q = lights[i]; let x = q.pos + (rnd() * 2.0 - 1.0) * q.radius * 0.6; let w = x - p; let r = length(w); if (r > q.reach) { continue; } let l = w / r; if (dot(n, l) <= 0.0) { continue; }
-    var s = 1.0 / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { s *= 6.0 * spotShare(q, dot(-l, q.dir)); } if (s * lum(q.color) < 2e-5) { continue; }
+    var s = 1.0 / (4.0 * PI * (r * r + q.radius * q.radius)); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } if (s * lum(q.color) < 2e-5) { continue; }
     L += ggx(n, v, l, m, q.radius / r * 0.5) * q.color * s * vis(p + n * 0.004, x - l * q.radius * 1.05); }
   return L;
 }
@@ -133,7 +133,7 @@ fn hemi(n: vec3f, r: vec3f) -> vec3f { let a = r.x * 2.0 * PI; let z = r.y * 2.0
 fn scatter(o: vec3f, d: vec3f, t: f32) -> vec3f { // dust in the air, one sample along the ray
   if (u.fog.w <= 0.0) { return vec3f(0.0); } let r = rnd(); let T = min(t, 30.0); let s = T * r.x; let p = o + d * s; var L = vec3f(0.0);
   if (u.torch.w > 0.0) { let k = torchAt(p); let tp = u.eye.xyz + u.right.xyz * 0.19 - u.up.xyz * 0.27 + u.fwd.xyz * 0.12; if (k.w > 1e-4) { L += u.torch.rgb * min(k.w, 6.0) * vis(p, tp) * 0.016; } }
-  if (u.cnt.y > 0u) { let i = min(u32(r.y * f32(u.cnt.y)), u.cnt.y - 1u); let q = lights[i]; let w = q.pos - p; let rr = length(w); if (rr < q.reach) { var a = 1.0 / (4.0 * PI * (rr * rr + 0.05)); if (q.kind == 1u) { a *= 6.0 * spotShare(q, dot(-w / rr, q.dir)); } L += q.color * a * vis(p, q.pos - w / rr * q.radius * 1.05) * f32(u.cnt.y) * 0.08; } }
+  if (u.cnt.y > 0u) { let i = min(u32(r.y * f32(u.cnt.y)), u.cnt.y - 1u); let q = lights[i]; let w = q.pos - p; let rr = length(w); if (rr < q.reach) { var a = 1.0 / (4.0 * PI * (rr * rr + 0.05)); if (q.kind == 1u) { a *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-w / rr, q.dir)); } L += q.color * a * vis(p, q.pos - w / rr * q.radius * 1.05) * f32(u.cnt.y) * 0.08; } }
   return L * u.fog.rgb * u.fog.w * T * exp(-u.fog.w * s);
 }
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) g: vec3u) {

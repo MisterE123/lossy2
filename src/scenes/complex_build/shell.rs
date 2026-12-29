@@ -169,7 +169,7 @@ impl Build<'_> {
                     self.pool(basin,w,l,0.42,0.42);
                     self.seep(basin.at(0.,h-0.15,0.),basin.p.y);
                 },
-                "Pillar" => self.pillar(Frame {p: c, q: f.q}, 0.8, 0.8, h),
+                "Pillar" => self.bx(Frame {p: c, q: f.q}, [0., h*0.5, 0.], [0.8, h*0.5, 0.8], 23),
                 "Platform" => self.bx(Frame {p: c, q: f.q}, [0., 0.065, 0.], [0.85, 0.075, 3.5], CONC),
                 "Grated sump" => self.bx(Frame {p: c, q: f.q}, [0., t.height as f32, 0.], [1.5, 0.014, 2.], IRON),
                 _ => {}
@@ -284,67 +284,31 @@ impl Build<'_> {
         let head=if small_branch {h-0.21}else{h};
         self.out.add(f.block([0., head*0.5, 0.], [throat, head*0.5, d]).carve().layer(7).mat(CONC).seed(self.key));
         if o.door==Door::Open && (through || p.spaces.iter().filter(|s|o.pair.contains(&s.key)).all(|s|s.shape==Shape::Run)) {return}
-        if o.door==Door::Open {
-            let m = CONC;
-            for side in [-1., 1.]{self.bx(f, [side*(w+0.024), h*0.5, 0.], [0.048, h*0.5, if through {0.09} else {0.16}], m)}
-            return
-        }
-        use crate::doors::{self,PLANK,PANEL,RIVET,FLUSH,BLAST};
-        let depth: f32 = if through {0.09} else {0.16};
-        let room = p.spaces.iter().find(|s|s.key==o.pair[1]);
-        // What the builder's joiners and fitters had at that date, for
-        // that use. One paint stock served a whole contract.
-        let year = p.work.map_or(1938, |a| a.year);
-        let stock = hash(&[year as u32, p.work.map_or(0, |a| a.purpose.len() as u32), 61]);
-        let neat = room.is_some_and(|s| ["Office","Exchange","Ward","Chapel","Library"].iter().any(|u| s.usage.contains(u)));
-        let style = match o.door {
-            Door::Sealed => BLAST,
-            Door::Steel => if year < 1946 {RIVET} else {FLUSH},
-            _ => if neat {PANEL} else if year >= 1962 {FLUSH} else {PLANK},
-        };
-        let t = doors::thickness(style);
-        let paint = match style {
-            PANEL => [3, 2, 0][(stock % 3) as usize],
-            RIVET | BLAST => [4, 5, 0][(stock % 3) as usize],
-            FLUSH => [1, 5, 0][(stock % 3) as usize],
-            _ => [0, 1, 2][(stock % 3) as usize],
-        };
-        let (m, jamb, stop) = match style {
-            PLANK | PANEL => (WOOD, 0.072, 0.030),
-            BLAST => (5, 0.135, 0.050),
-            _ => (5, 0.062, 0.030),
-        };
-        // Frame: a rebate the leaf closes into, its stop behind it, a
-        // sill, and the grouted gap between frame and masonry.
-        let zr = depth - t - 0.005;
-        for side in [-1., 1.] {
-            self.bx(f, [side*(w+(jamb-stop)*0.5), h*0.5, (zr-depth)*0.5], [(jamb+stop)*0.5, h*0.5, (zr+depth)*0.5], m);
-            self.bx(f, [side*(w+(jamb-0.010)*0.5), h*0.5, (zr+depth+0.002)*0.5], [(jamb+0.010)*0.5, h*0.5, (depth+0.002-zr)*0.5], m);
-            self.bx(f, [side*(w+jamb+0.012), (h+jamb)*0.5, 0.], [0.013, (h+jamb)*0.5, depth-0.007], CONC);
-        }
-        self.bx(f, [0., h+(jamb-stop)*0.5, (zr-depth)*0.5], [w+jamb, (jamb+stop)*0.5, (zr+depth)*0.5], m);
-        self.bx(f, [0., h+(jamb-0.010)*0.5, (zr+depth+0.002)*0.5], [w+jamb, (jamb+0.010)*0.5, (depth+0.002-zr)*0.5], m);
-        self.bx(f, [0., h+jamb+0.012, 0.], [w+jamb+0.025, 0.013, depth-0.007], CONC);
-        self.bx(f, [0., 0.012, 0.], [w, 0.012, depth+0.004], if m==WOOD {WOOD} else {IRON});
-        if m != WOOD {
-            // Fixing bolts into the lugs built in behind.
-            for side in [-1., 1.] {
-                for y in [0.22, h*0.5+0.13, h-0.2] {
-                    self.bx(f, [side*(w+jamb*0.5), y, depth+0.006], [0.011, 0.011, 0.005], IRON);
-                }
+        let metal = matches!(o.door, Door::Sealed|Door::Steel);
+        let m = if metal {5} else if o.door==Door::Ordinary {WOOD} else {CONC};
+        let depth = if through {0.09} else {0.16};
+        for side in [-1., 1.]{
+            self.bx(f, [side*(w+0.024), h*0.5, 0.], [0.048, h*0.5, depth], m);
+            if metal {
+                self.bx(f, [side*w, h*0.5, -depth], [0.05, h*0.5, 0.018], IRON)
             }
         }
-        if style == BLAST {
-            // The frame is cast into a collar thicker than the wall face.
-            for side in [-1., 1.] {
-                self.bx(f, [side*(w+jamb+0.11), (h+jamb)*0.5, depth-0.04], [0.09, (h+jamb)*0.5, 0.055], CONC);
-            }
-            self.bx(f, [0., h+jamb+0.09, depth-0.04], [w+jamb+0.20, 0.07, 0.055], CONC);
-        }
+        // No square head across the springing of a through arch.
+        if o.door==Door::Open {return}
+        self.bx(f, [0., h+0.054, 0.], [w+0.14, 0.072, depth], m);
+        self.bx(f, [0., 0.017, 0.], [w, 0.024, depth], IRON);
         // A leaf needs a full swing clear of the through route.
-        let sealed = style == BLAST;
+        let room = p.spaces.iter().find(|s|s.key==o.pair[1]);
+        let sealed = o.door == Door::Sealed;
         let swing = room.is_some_and(|s|s.shape==Shape::Room && s.plan.half.x>o.width && s.plan.axis.dot(o.normal)>0.98);
         if sealed {
+            for side in [-1., 1.] {
+                self.bx(f, [side*(w-0.023), h*0.5, depth], [0.014, h*0.5, 0.013], 8);
+                for y in [0.33, h*0.5, h-0.33] {
+                    self.bx(f, [side*(w+0.048), y, depth], [0.067, 0.048, 0.034], IRON);
+                }
+            }
+            self.bx(f, [0., h-0.022, depth], [w, 0.015, 0.013], 8);
             if w < 0.57 || w > 1.05 {return}
             // A junction has no free swing on either face. Only the seat remains.
             if room.is_some_and(|s|s.plan.axis.dot(o.normal).abs() < 0.8) {return}
@@ -352,41 +316,60 @@ impl Build<'_> {
             return
         }
         // Swing back into the feeder, clear of the transverse way and stair apron.
-        let turned = sealed && room.is_some_and(|s|matches!(s.shape, Shape::Stair {..}));
-        let f = if turned {f.on(0., 0., 0., PI)} else {f};
-        // Hinge away from a cross door close beside the entry.
-        let mut right = false;
+        let f = if sealed && room.is_some_and(|s|matches!(s.shape, Shape::Stair {..})) {
+            f.on(0., 0., 0., PI)
+        } else {f};
+        // Keep the inside return clear for a cross door beside the entry.
+        // Hinges are on the left return, opening into the reserved aisle.
+        // Keys precede the material and damage hashes. No static leaf is
+        // left in the field at either limit of the swing.
+        if swing && w>=0.61 && w<1.0 && h>=2. && room.is_some_and(|s|s.plan.half.y>w as f64+0.4)
+            && !p.openings.iter().any(|r| r.pair.contains(&o.pair[1]) && r.at!=o.at && (r.at-o.at).length()<2.15) {
+            let pivot=f.at(-w+0.058,0.046,depth+0.052);
+            let axis=f.q*Vec3::Z;
+            let key=((self.key as u64)<<32) | hash(&[self.key,117]) as u64;
+            self.out.things.push(crate::moving::Hinge{key,pivot,yaw:axis.x.atan2(axis.z),width:2.*w-0.107,height:h-0.061,metal});
+            for y in [0.34,h-0.31] {
+                self.bar(f,[-w+0.058,y-0.117,depth+0.052],[-w+0.058,y+0.117,depth+0.052],0.036,IRON);
+            }
+            return
+        }
+        let mut k = if self.r.chance(0.5) {1.} else {-1.};
         if swing {
-            for other in p.openings.iter().filter(|r|r.pair.contains(&o.pair[1]) && r.at!=o.at && r.door!=Door::Bricked) {
+            for other in p.openings.iter().filter(|r|r.pair.contains(&o.pair[1]) && r.door!=Door::Bricked) {
                 let d = f.q.conjugate()*world(other.at-o.at,0.);
-                if d.x < -w && d.z<2.*w+0.67 {right = true}
+                if d.x.abs()>w && d.z<2.*w+0.67 {k = -d.x.signum()}
             }
         }
-        let k: f32 = if right {1.} else {-1.};
-        let pivot = f.at(k*(w-0.014), 0.029, depth+crate::moving::PROUD);
-        let axis = f.q*Vec3::Z;
-        let key = ((self.key as u64)<<32) | hash(&[self.key,117]) as u64;
-        let (width, height) = (2.*w-0.028, h-0.043);
-        self.out.things.push(crate::moving::Hinge{key,pivot,yaw:axis.x.atan2(axis.z),width,height,style,paint,right});
-        // The half of each hinge that is fixed to the frame, and the
-        // keep that the latch or the dogs drop behind.
-        for y in doors::hinges(style, height) {
-            let y = y + 0.029;
-            let fat = if sealed {0.028} else {0.011};
-            self.bar(f, [k*(w-0.010), y-0.12, depth+0.012], [k*(w-0.010), y-0.052, depth+0.012], fat, IRON);
-            self.bx(f, [k*(w+0.022), y-0.085, depth+0.006], [0.034, 0.034, 0.005], IRON);
-        }
-        if sealed {
-            for y in [0.34, height*0.5, height-0.34] {
-                self.bx(f, [-k*(w+0.035), y+0.029, depth+0.040], [0.022, 0.050, 0.040], IRON);
-            }
-        } else {
-            let y = if style==PLANK {1.09} else {1.02};
-            self.bx(f, [-k*(w+0.006), y, depth+0.006], [0.016, 0.048, 0.006], IRON);
-            self.bx(f, [-k*(w+0.012), y, depth+0.020], [0.006, 0.030, 0.012], IRON);
-        }
+        let a = f.on(k*(w-0.045), 0., depth+0.048, k*self.r.range(1.546, 1.57));
         if hash(&[self.key,27])%9==0 {
-            self.source(f.at(k*(w-0.2),1.19,depth+0.3),if style>=RIVET {"hinge"} else {"creak"},0.32,27);
+            self.source(a.at(-k*0.21,1.19,0.16),if metal {"hinge"} else {"creak"},0.32,27);
+        }
+        let t = if metal {0.045} else {0.019};
+        let x = -k*(w-0.044);
+        self.bx(a, [x, h*0.5+0.025, 0.], [w-0.044, h*0.5-0.032, t], m);
+        for y in [0.31, h-0.29]{
+            self.bx(a, [x, y, t], [w-0.09, 0.043, 0.015], m);
+            self.bar(a, [0., y-0.11, 0.], [0., y+0.11, 0.], 0.03, IRON);
+        }
+        self.bar(a, [1.8*x, 0.98, -t-0.05], [1.8*x, 0.98, t+0.05], 0.018, IRON);
+        self.bar(a, [1.8*x, 0.98, t+0.05], [1.8*x+k*0.15, 0.96, t+0.05], 0.016, GRIP);
+        if sealed {
+            for edge in [0.15, 1.85] {
+                self.bx(a, [x*edge, h*0.5, -t], [0.038, h*0.5-0.12, 0.022], IRON);
+            }
+            for y in [0.25, h-0.25] {
+                self.bar(a, [x, 1., -t-0.045], [x, y, -t-0.045], 0.013, IRON);
+                self.bx(a, [x, y, -t], [0.088, 0.034, 0.062], IRON);
+            }
+            self.add(Prim::torus(a.at(x, 1., -t-0.083), a.q*Quat::from_rotation_x(FRAC_PI_2), 0.16, 0.014, PI), GRIP);
+            self.bar(a, [x-0.16, 1., -t-0.083], [x+0.16, 1., -t-0.083], 0.012, IRON);
+            self.bar(a, [x, 1., -t-0.083], [x, 1., 0.], 0.025, IRON);
+        }
+        if metal {
+            self.add(Prim::torus(a.at(x, 1., t+0.08), a.q*Quat::from_rotation_x(FRAC_PI_2), 0.145, 0.012, PI), GRIP);
+            self.bar(a, [x, 1., t], [x, 1., t+0.08], 0.024, IRON);
+            self.bar(a, [x-0.145, 1., t+0.08], [x+0.145, 1., t+0.08], 0.01, IRON)
         }
     }
 }

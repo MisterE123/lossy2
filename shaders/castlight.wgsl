@@ -33,7 +33,7 @@ fn castLight(s: Px, d: vec3f, j: vec3f) -> vec3f {
       }
     }
     // standing lamps: only the few nearest, and only as far as their light comes here at all
-    for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q0 = lights[i]; if (q0.kind == 3u) { continue; } let w = q0.pos - s.p; let r = length(w); if (r > q0.reach) { continue; } let l = w / r; var e = 1.0 / (4.0 * PI * (r * r + q0.radius * q0.radius)); if (q0.kind == 1u) { e *= 6.0 * spotShare(q0, dot(-l, q0.dir)); }
+    for (var i = 0u; i < min(u32(vw.misc.y), 4u); i++) { let q0 = lights[i]; if (q0.kind == 3u) { continue; } let w = q0.pos - s.p; let r = length(w); if (r > q0.reach) { continue; } let l = w / r; var e = 1.0 / (4.0 * PI * (r * r + q0.radius * q0.radius)); if (q0.kind == 1u) { e *= 6.0 * smoothstep(q0.cone, mix(q0.cone, 1.0, 0.35), dot(-l, q0.dir)); }
       /* what cannot be seen beside the light that lies on the stone already is not asked for: first by what the lamp could give at most, then by what the stone lets through. */
       let v0 = bodyA_ / PI * q0.color * e * 0.30 * (1.0 - 0.6 * max(dot(n, l), 0.0)); let least = max(2.5e-4, 0.03 * lum(bodyA_ * (s.irr + E)) / PI); if (lum(v0) < least) { continue; }
       let a = castThick(k, q, l); let v = v0 * castThru(a.x, g); if (lum(v) < least) { continue; } /* does the lamp shine as far as here? The way to it was walked once, for every pixel and four lamps: 157 of 170 ms in a lit hall. But the light laid on this place knows it: where a lamp reaches, what stands round throws some of it back, also into the shade */ L += v * smoothstep(0.015, 0.10, lum(s.irr) / max(lum(q0.color) * e, 1e-6)); } }

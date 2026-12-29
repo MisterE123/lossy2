@@ -13,34 +13,17 @@ struct Conduit {
     rock: u32,
 }
 
-/// how far a stream may run dry on the surface before it is taken to be gone (m)
-const SINK_STEP: f32 = 7.0;
-/// how far a tunnel keeps from the border of its region (m)
-const RIM: f32 = 7.0;
 fn conduits(seed: u32, n: &Net, all: &[(Pt, usize, usize)], par: &[usize],
-    near: &HashMap<(i32,i32), Vec<usize>>, lands: &Lands, (i,j): (i32,i32)) -> Vec<Conduit> {
+    near: &HashMap<(i32,i32), Vec<usize>>, lands: &Lands) -> Vec<Conduit> {
     let count = all.len();
     let wet = |a: usize| {
         if a >= count { return a < par.len() && n.pond[a-count].is_some(); }
         let (_,r,k) = all[a];
         n.line[r][k].is_some() || n.stand[r][k].is_some()
     };
-    // A stream that only has a short dry step to the next water, over an edge or
-    // across a ledge, goes on in the open: it needs no tunnel, neither to leave
-    // by nor to come out of again.
-    let at = |a: usize| if a < count { all[a].0.p } else { n.halls[a-count].p };
     let mut fed = vec![false; count];
-    let mut goes = vec![false; count];
-    for a in 0..par.len() {
-        if !wet(a) { continue; }
-        let (mut from, mut b, mut far) = (a, par[a], 0.0);
-        while b != usize::MAX {
-            far += at(from).distance(at(b));
-            if far > SINK_STEP && from != a { break; }
-            if b < count { fed[b] = true; }
-            if a < count && wet(b) { goes[a] = true; break; }
-            (from, b) = (b, par[b]);
-        }
+    for (a,&b) in par.iter().enumerate() {
+        if b < count && wet(a) { fed[b] = true; }
     }
     // Keep the buried reach away from mapped air on this and adjacent storeys.
     let clear = |v: Vec3, width: f32| {
@@ -52,31 +35,13 @@ fn conduits(seed: u32, n: &Net, all: &[(Pt, usize, usize)], par: &[usize],
             })))) && !n.halls.iter().any(|h| v.y>h.p.y-1.0 && v.y<h.p.y+h.h+0.6 &&
                 flat(v-h.p).length()<h.r*h.long.max(1.0)+width+0.8)
     };
-    // Not even the open first reach may cross ground that lies lower than its
-    // water: it would run out there and fall.
-    let drains = |v: Vec3, width: f32| {
-        let c = ((v.x/6.0).floor() as i32,(v.z/6.0).floor() as i32);
-        let under = |floor: f32, h: f32| floor < v.y-0.45 && floor+h+0.7 > v.y;
-        (-1..=1).any(|i| (-1..=1).any(|j| near.get(&(c.0+i,c.1+j)).is_some_and(|ids|
-            ids.iter().any(|&id| { let t=all[id].0;
-                under(t.p.y,t.h) && flat(v-t.p).length()<t.w*1.18+width+0.2 })))) ||
-            n.halls.iter().any(|h| under(h.p.y,h.h) && flat(v-h.p).length()<h.r*h.long.max(1.0)+width)
-    };
-    // A region's map knows only its own ways, and those of the next one come
-    // right up to the border: no tunnel goes near it.
-    let rim: Vec<Vec3> = (0..192).flat_map(|k| {
-        let t=k as f32/192.0;
-        [(t,0.0),(1.0,t),(1.0-t,1.0),(0.0,1.0-t)]
-            .map(|(x,z)| warp(vec3((i as f32+x)*REG,0.0,(j as f32+z)*REG),seed))
-    }).collect();
-    let within = |v: Vec3| rim.iter().all(|&q| flat(v-q).length_squared()>RIM*RIM);
     let mut ends = Vec::new();
     for (a,&(_,r,k)) in all.iter().enumerate() {
         let Some(y) = n.line[r][k] else { continue };
         let run = &n.runs[r];
         let p = run.pts[k];
         if run.pts.len()<2 || n.go[r][k].0.length_squared() < 1e-9 { continue; }
-        let sink = !goes[a];
+        let sink = !wet(par[a]);
         if sink != fed[a] { continue; }
         let before = k.saturating_sub(1);
         let after = (k+1).min(run.pts.len()-1);
@@ -113,7 +78,7 @@ fn conduits(seed: u32, n: &Net, all: &[(Pt, usize, usize)], par: &[usize],
                 let path = vec![base,lip,elbow,bend,tail];
                 if !path[1..].windows(2).all(|w| (0..=6).all(|s| {
                     let t=w[0].lerp(w[1],s as f32/6.0);
-                    (t.distance(base)<bank || clear(t,width)) && !drains(t,width) && within(t)
+                    t.distance(base)<bank || clear(t,width)
                 })) { continue; }
                 best=Some(path); break;
             }
@@ -141,7 +106,7 @@ fn conduits(seed: u32, n: &Net, all: &[(Pt, usize, usize)], par: &[usize],
             let span=flat(u.path[2]-v.path[2]).length();
             if !(3.0..=32.0).contains(&span) || drop<0.015*span || drop*u.width>0.064*span {return None;}
             let steps=(span/0.45).ceil() as usize;
-            (0..=steps).all(|k|{let t=u.path[2].lerp(v.path[2],k as f32/steps as f32); within(t) && clear(t,u.width+0.18)})
+            (0..=steps).all(|k|clear(u.path[2].lerp(v.path[2],k as f32/steps as f32),u.width+0.18))
                 .then_some((a!=b,span,j))
         };
         let found=(0..ends.len()).filter_map(reach).min_by(|a,b|a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));

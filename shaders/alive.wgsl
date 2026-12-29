@@ -21,7 +21,7 @@ fn many(q: Alive) -> f32 { let d = max(distance(q.pos, vw.eye.xyz) - max(q.size.
   return leafVertex(vi, ii, true);
 }
 fn leafVertex(vi: u32, ii: u32, lamp: bool) -> LO {
-  let q = tufts[ii]; let s = scene_leaf(q, vi / 6u, q.count, vw.misc.w); let c = QQ[vi % 6u]; var o: LO; let r = distance(s.p, vw.eye.xyz); let wide = max(1.0 / sqrt(many(q)), vw.px.z * r * 0.6 / max(length(s.a), 1e-5)); var width = s.a * min(wide, 6.0); if (s.shape == 20u) { width = s.a; }
+  let q = tufts[ii]; let s = scene_leaf(q, vi / 6u, q.count, vw.misc.w); let c = QQ[vi % 6u]; var o: LO; let r = distance(s.p, vw.eye.xyz); let wide = max(1.0 / sqrt(many(q)), vw.px.z * r * 0.6 / max(length(s.a), 1e-5)); var width = s.a * min(wide, 6.0);
   // The rachis is round. A ribbon fixed in the plane of the pinnae
   // disappears almost completely when viewed edge on.
   if (s.shape == 4u || s.shape == 5u || s.shape == 8u) {
@@ -141,35 +141,21 @@ struct FO { @location(0) a: vec4f, @location(1) b: vec4f, @location(2) c: vec4f,
 @fragment fn fs_leaf(v: LO) -> FO { if (!inleaf(v)) { discard; } var o: FO; let id = abs(v.x.w); let fl = select(1.0, -1.0, v.x.w < 0.0); let la = length(v.x.xyz); let lb = length(v.y.xyz); let A = v.x.xyz / max(la, 1e-6); let B = v.y.xyz / max(lb, 1e-6); let X = v.q.x * la; let Y = v.q.y * lb; let px = v.irr.w * vw.px.z;
   var n = normalize(v.n.xyz) + fl * (A * v.q.x * 0.34 + B * v.q.y * (0.34 * fract(id * 7.3) - 0.06)); var alb = v.alb.rgb; var rough = v.alb.w; var thru = v.n.w; let near = sat(1.6 - px / max(la, 1e-5) * 5.0) * smoothstep(0.004, 0.012, la);
   if (v.y.w == 20.0) {
-    // A face of a door part. h: height above the foot of the leaf.
-    let mat = u32(v.n.w) / 8u; let h = v.n.w - f32(mat * 8u) + X*A.y + Y*B.y; thru = 0.0;
-    n = normalize(v.n.xyz);
-    let at = v.p.xyz; let fine = gn(at*vec3f(55.0,48.0,55.0) + id*7.0); let blot = gn(at*7.0 + id*19.0) + 0.5*gn(at*21.0);
-    let rim = 1.0 - smoothstep(0.0, max(px, 0.006), min(la-abs(X), lb-abs(Y)));
-    let hand = 1.0 - smoothstep(0.04, 0.24, abs(h - 1.0)); let kick = 1.0 - smoothstep(0.10, 0.34, h + 0.07*blot); let foot = 1.0 - smoothstep(0.02, 0.19, h + 0.09*blot + 0.02*fine);
-    if (mat <= 1u) {
-      // the grain, along the longer side of the piece
-      let g = gn(select(vec3f(X*140.0, Y*5.0, id*31.0), vec3f(X*5.0, Y*140.0, id*31.0), la > lb));
-      alb *= 1.0 + 0.10*blot + 0.07*fine;
-      if (mat == 0u) { alb *= 1.0 + 0.13*g; n = normalize(n + select(A, B, la > lb)*g*0.07); }
-      // paint goes first from edges, then where boots and hands come
-      let worn = smoothstep(0.50, 0.66, blot*0.55 + 0.30*fine + 0.62*rim + 0.42*kick + 0.16*hand*rim);
-      var bare = select(vec3f(0.095,0.040,0.017)*(1.0 + 0.8*fine), vec3f(0.150,0.098,0.052)*(1.0 + 0.45*g), mat == 0u);
-      alb = mix(alb, bare, worn*0.9); rough = mix(rough, select(0.72, 0.80, mat == 0u), worn);
-      // runs of rust under the hardware, a swollen dark foot on timber
-      if (mat == 1u) { let run = smoothstep(0.30, 0.62, gn(vec3f(at.x*42.0, at.y*2.2, at.z*42.0)) + 0.35*foot); alb = mix(alb, vec3f(0.075,0.030,0.012), run*(0.30 + 0.5*foot)); }
-      alb = mix(alb, vec3f(0.040,0.030,0.020), foot*select(0.35, 0.72, mat == 0u));
-      alb *= 1.0 - 0.14*hand*sat(blot + 0.4); rough -= 0.12*hand;
-    } else if (mat == 2u) {
-      alb = mix(alb, vec3f(0.085,0.034,0.012), smoothstep(0.1, 0.55, blot + fine*0.3)); alb = mix(alb, vec3f(0.20,0.19,0.17), rim*0.5*hand);
-    } else if (mat == 3u) {
-      alb = mix(alb*(0.55 + 0.2*blot), alb*1.35, sat(hand + rim)); rough += 0.14*sat(blot);
-    } else if (mat == 6u) {
-      alb *= 1.0 + 0.16*blot + 0.09*fine; alb = mix(alb, vec3f(0.07,0.055,0.04), foot*0.7 + 0.2*kick*sat(fine*2.0));
-    } else if (mat == 4u) {
-      // wire cast into the glass, and dust in the corners
-      let w = abs(fract(vec2f(X + Y, X - Y)*38.0) - 0.5); alb = mix(alb, vec3f(0.07), (1.0 - smoothstep(0.02, 0.09, min(w.x, w.y)))*0.6); alb = mix(alb, vec3f(0.11,0.09,0.06), sat(blot - 0.2)*0.4);
+    let scratch = gn(vec3f(X*62.0, Y*33.0, id*18.0));
+    let edge = 1.0 - smoothstep(0.0, max(px,0.012), min(la-abs(X),lb-abs(Y)));
+    n = normalize(v.n.xyz + (A+B)*scratch*0.032);
+    alb *= 1.0 + 0.17*scratch + 0.22*gn(vec3f(X*4.0,Y*3.0,id*22.0));
+    alb = mix(alb,vec3f(0.22,0.14,0.083),edge*0.48);
+    if (lb > 0.55 && la > 0.23) {
+      let kick = 1.0 - smoothstep(0.18, 0.20, Y+lb);
+      let hand = 1.0 - smoothstep(0.07,0.36,length(vec2f(la-X-0.14,Y+lb-1.0)));
+      let pits = gn(vec3f(X*19.0,Y*13.0,id*61.0)) + 0.55*scratch;
+      let wear = smoothstep(0.18,0.59,pits+0.42*hand+0.32*kick+0.47*edge);
+      alb = mix(alb,vec3f(0.072,0.057,0.041),wear);
+      alb = mix(alb,vec3f(0.18,0.17,0.147)*(1.0+scratch*0.37),0.61*kick);
+      rough -= 0.19*hand + 0.14*kick;
     }
+    rough -= 0.18*edge;
   } else if (v.y.w > 0.0 && v.y.w != 9.0) {
     let vein = 1.0 - smoothstep(0.0, max(0.00032, px), abs(X));
     let fold = sign(X) * fl;

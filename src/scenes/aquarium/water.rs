@@ -235,7 +235,7 @@ impl Build<'_> {
             let centre=root+Vec3::Y*(rise*0.22);
             let radius=vec3(size*0.76,rise,size*r.range(0.49,0.91));
             self.o.add(Prim::ellipsoid(centre,q,radius).mat(material).blend(0.062));
-            let chips=if bank{5}else{3};
+            let chips=if bank{4}else{2};
             for k in 0..chips{
                 let a=r.range(-2.3,2.3);
                 let ratio=(k as f32+0.5)/chips as f32;
@@ -246,10 +246,10 @@ impl Build<'_> {
                 let c=root+bearing*off+Vec3::Y*t*0.49;
                 let radii=vec3(scale,t.max(0.048),scale*r.range(0.46,0.78));
                 let rot=bearing*Quat::from_rotation_y(a*0.72)*tilt;
-                // Water has rounded what broke off; the older pieces have
-                // sunk into the heap.
-                let worn=r.range(0.,1.);
-                self.o.add(Prim::ellipsoid(c-Vec3::Y*worn*t*0.2,rot,radii).mat(material).blend(0.036+0.07*worn));
+                let chip=if k%3==0{
+                    Prim::block(c,rot,radii,11,r.u(),radii.min_element()*0.33)
+                }else{Prim::ellipsoid(c,rot,radii)};
+                self.o.add(chip.mat(material).blend(0.036));
             }
             if a.dry{continue;}
             if a.bed==Bed::Roots || (j==0 && a.span>6.){
@@ -263,12 +263,6 @@ impl Build<'_> {
                 let tall=a.bed==Bed::Kelp && j%3!=1 && h>2.;
                 let anchor=centre+q*Vec3::Y*(rise*0.94);
                 self.growth(anchor,a.level-anchor.y,r,tall,false);
-                // Young plants and turf come up round an older one.
-                for k in 0..if a.bed==Bed::Kelp{3}else{1} {
-                    let side=r.range(0.,std::f32::consts::TAU);
-                    let at=anchor+q*vec3(side.cos()*size*0.5,-rise*r.range(0.2,0.45),side.sin()*size*0.35);
-                    self.growth(at,(a.level-at.y)*r.range(0.2,0.75),r,false,false);
-                }
             }
         }
     }
@@ -398,9 +392,6 @@ impl Build<'_> {
         let ix=(((p.x-w.lo.x)*4.) as u32).min(nx-1);
         let iz=(((p.z-w.lo.z)*4.) as u32).min(nz-1);
         let flow=self.o.marks[(at-1+nx*nz+ix+nx*iz) as usize];
-        // age: young growth is small and bright, old growth dark and brown
-        let age=(seed%4093) as f32*0.6180339%1.;
-        let shade=|young:Vec3,aged:Vec3|young.lerp(aged,age);
         let component=|n:u32|((n<<20) as i32>>20) as f32*0.004;
         if tall{
             for j in 0..4 {
@@ -410,7 +401,7 @@ impl Build<'_> {
             }
         }
         self.o.tufts.push(Alive{kind:if tall{2}else{1},pos:p,size:vec3(2.1,h+1.,2.1),
-            color:if old{shade(vec3(0.24,0.44,0.07),vec3(0.14,0.21,0.05))}else if tall{shade(vec3(0.50,0.47,0.06),vec3(0.24,0.15,0.035))}else{shade(vec3(0.27,0.46,0.09),vec3(0.20,0.14,0.06))},
-            seed,count:if tall{if h>3. {414}else{276}}else{80+(age*64.) as u32/8*8},par:vec4(h,component(flow),component(flow>>12),32.)});
+            color:if old{vec3(0.18,0.37,0.057)}else if tall{vec3(0.43,0.36,0.051)}else{vec3(0.21,0.37,0.08)},
+            seed,count:if tall{if h>3. {414}else{276}}else{112},par:vec4(h,component(flow),component(flow>>12),32.)});
     }
 }

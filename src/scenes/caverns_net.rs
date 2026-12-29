@@ -219,7 +219,7 @@ fn make_net(seed: u32, i: i32, j: i32) -> Net {
     // the player's rule: no way out. Every hole to the day is too small for a body, or so high, wide and smooth that no climbing helps
     for h in &mut o.halls { if h.mouth == 0.0 { continue; } let t = h.p.y + h.h; let far = g_edge(seed, h.p, i, j); let wide_enough = h.r * h.long + 3.0; /* the highest floor from which one can reach it */ let mut from = h.p.y; for q in o.runs.iter().flat_map(|r| &r.pts) { if q.p.y < t && flat(q.p - h.p).length() < wide_enough + q.w { from = from.max(q.p.y); } } let tall = t - from >= NO_CLIMB && h.r >= NO_SPAN; let big = matches!(h.why, Why::Giant | Why::Sky); if big { if tall && far > wide_enough + 15.0 { h.mouth = h.mouth.max(NO_SPAN); } else { h.mouth = 0.0; h.h = h.h.min((t - h.p.y) * 0.8); if h.why == Why::Sky { h.why = Why::Fell; } } } else { let u = (hash(&[h.p.x.to_bits(), 0x3d7]) % 1000) as f32 / 1000.0; let r = h.r.max(NO_SPAN + 0.3 + 3.0 * u * u); if t - from >= NO_CLIMB && far > r + 15.0 && u > 0.45 { h.r = r; h.mouth = r; } else { h.mouth = 0.04 + 0.06 * u; } } }
     no_traps(seed, i, j, &mut o);
-    fill(seed, &mut o, &roots, &lands, (i, j)); grow_all(seed, i, j, &mut o, &lands); o
+    fill(seed, &mut o, &roots, &lands); grow_all(seed, i, j, &mut o, &lands); o
 }
 /// a chute too steep to climb again must not end in a small pocket with no other way on: such chutes are left out. One may slide down into a great lower storey, for that has its own ways up
 fn no_traps(seed: u32, i: i32, j: i32, o: &mut Net) {
@@ -285,7 +285,7 @@ fn passage(seed: u32, s: u32, key: u32, ps: &[(Vec3, f32)], ends: [Option<f32>; 
 }
 /// where the water stands. From the outlet of every age upwards: it rises until it can run over the highest sill on its way out, so every pool is level, and where the roof hangs under that level the way is drowned.
 /// A pool with a stream through it is full; others stand lower the drier the country, or are gone. Water goes not only from way to way at their ends but wherever two of them touch, and through the halls: each of those is one basin more. The sea keeps its own height
-fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &Lands, region: (i32, i32)) {
+fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &Lands) {
     let mut first = vec![]; let mut n = 0; for r in &o.runs { first.push(n); n += r.pts.len(); } let mut at: HashMap<u32, Vec<usize>> = HashMap::new(); for (r, f) in o.runs.iter().zip(&first) { at.entry(r.ends[0]).or_default().push(*f); at.entry(r.ends[1]).or_default().push(f + r.pts.len() - 1); }
     let mut nb: Vec<Vec<usize>> = vec![vec![]; n]; for (r, f) in o.runs.iter().zip(&first) { for k in 1..r.pts.len() { nb[f + k].push(f + k - 1); nb[f + k - 1].push(f + k); } } for v in at.values() { for a in v { for b in v { if a != b { nb[*a].push(*b); } } } } let all: Vec<(Pt, usize, usize)> = o.runs.iter().enumerate().flat_map(|(r, q)| q.pts.iter().enumerate().map(move |(k, p)| (*p, r, k))).collect(); let runs = n; let n = n + o.halls.len();
     let g = |p: Vec3| ((p.x / 6.0).floor() as i32, (p.z / 6.0).floor() as i32); let mut near: HashMap<(i32, i32), Vec<usize>> = HashMap::new(); for (k, q) in all.iter().enumerate() { near.entry(g(q.0.p)).or_default().push(k); } let most = all.iter().map(|q| q.0.w).fold(0.0, f32::max);
@@ -315,7 +315,7 @@ fn fill(seed: u32, o: &mut Net, roots: &std::collections::HashSet<u32>, lands: &
         let c = g(e.p); let mut src: Option<Pt> = None; for x in -1..=1 { for z in -1..=1 { for &a in near.get(&(c.0 + x, c.1 + z)).into_iter().flatten() { let (_, q, k) = all[a]; if q == r { continue; } let p = &o.runs[q].pts[k]; if p.water > 0.0 && o.stand[q][k].is_none() && p.p.distance(e.p) < 0.6 && src.is_none_or(|s| p.water > s.water) { src = Some(*p); } } } } let Some(me) = src else { continue };
         let mut was = e.p.y; for i in 0..m { let k = idx(i); if o.stand[r][k].is_some() { break; } let p = &mut o.runs[r].pts[k]; if p.water > 0.0 || p.p.y > was + 0.02 { break; } was = p.p.y; p.water = me.water.min(p.w * 1.7); p.lake = me.lake.clamp(0.08, 0.32); more = true; } } } if !more { break; } }
     drifts(o, &all, runs, &par, &turn, &brook); lines(o, &all, runs, &s, &near, g); bowls(seed, o, &all, &near, g);
-    o.conduits = conduits(seed, o, &all, &par, &near, lands, region);
+    o.conduits = conduits(seed, o, &all, &par, &near, lands);
     // in flood every stream rises, and pools with it that a stream runs through. From there the water stands back into every way that drains to it
     o.surge = o.runs.iter().map(|r| vec![None; r.pts.len()]).collect(); o.swell = vec![None; o.halls.len()]; let mut top = vec![f32::NEG_INFINITY; n];
     /* the same flood stands high where the bed is gentle and runs off thin and fast where it is steep: its depth goes with the slope to the power of -3/10 (Manning). As high everywhere as in a level bed, a slab of water lay on every slope and broke off at its foot */ let rises = |v: &[Pt], k: usize| -> f32 { let s = |i: usize| if i + 1 < v.len() { steep(v[i].p, v[i + 1].p).abs() } else { 0.0 }; let near = s(k).max(if k > 0 { s(k - 1) } else { 0.0 }); let next = s(k + 1).max(if k > 1 { s(k - 2) } else { 0.0 }); SURGE * (0.01 / near.max(0.5 * next).max(0.01)).powf(0.3) };

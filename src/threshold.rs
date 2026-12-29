@@ -54,11 +54,6 @@ impl Work {
         let q=(p-self.lip).as_vec3();
         q.x.abs()<=self.half_width+r && q.z<=r && q.z>=-self.run-self.length-r && q.y<=r && q.y>=-self.drop-r
     }
-    /// Is the ground cut away here for the stair? Nothing is strewn on air.
-    pub fn opens(&self,x:f64,z:f64,r:f32)->bool {
-        let (x,z)=((x-self.lip.x) as f32,(z-self.lip.z) as f32);
-        x.abs()<self.half_width+0.05+r && z<r && z> -self.run-0.05-r
-    }
     pub fn publish(&self,out:&mut crate::plan::Plan) {
         for &p in &self.parts {
             let mut q=p;
@@ -66,6 +61,45 @@ impl Work {
             out.add(q.fit());
         }
     }
+}
+/// Where a plan has open land above it, the air over the land is part of the
+/// plan too. Without this the sky of a place that begins as rock is rock.
+/// Columns of air stand on the land, each a little under its lowest point, so
+/// that the land itself always lies in front of the floor they leave. Over a
+/// covered passage they never reach down into its roof.
+pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan::Aabb,works:&[Work]) {
+    const CELL:f32=8.;
+    let x0=(area.lo.x/CELL).floor() as i32-1;
+    let x1=(area.hi.x/CELL).ceil() as i32+1;
+    let z0=(area.lo.z/CELL).floor() as i32-1;
+    let z1=(area.hi.z/CELL).ceil() as i32+1;
+    let mut sky=vec![];
+    for i in x0..x1 {for k in z0..z1 {
+        let mut lo=glam::vec2(i as f32,k as f32)*CELL;
+        let mut hi=lo+CELL;
+        let mut floor=f32::MAX;
+        for a in 0..5 {for b in 0..5 {
+            let p=lo+glam::vec2(a as f32,b as f32)*(CELL/4.);
+            floor=floor.min(land.floor(glam::dvec2(p.x as f64,p.y as f64)) as f32);
+        }}
+        floor-=0.08;
+        if floor>area.hi.y+1. {continue;}
+        for w in works {
+            let p=w.lip.as_vec3();
+            let w_=w.half_width+0.6;
+            if hi.x>p.x-w_ && lo.x<p.x+w_ && hi.y>p.z-w.run-w.length && lo.y<p.z-w.run {floor=floor.max(p.y-0.4);}
+            if hi.x>p.x-w_ && lo.x<p.x+w_ && hi.y>p.z-w.run && lo.y<p.z {floor=floor.min(p.y-0.1);}
+        }
+        // The rim of the window goes on far beyond it: a wall there would
+        // never be drawn.
+        if i==x0 {lo.x-=200.} if i==x1-1 {hi.x+=200.}
+        if k==z0 {lo.y-=200.} if k==z1-1 {hi.y+=200.}
+        let c=(lo+hi)*0.5;
+        let h=(hi-lo)*0.5+0.02;
+        sky.push(Prim::cuboid(vec3(c.x,floor+30.,c.y),Quat::IDENTITY,vec3(h.x,30.,h.y),0.004).mat(1).carve().fit());
+    }}
+    // First of all: what is built afterwards stands in this air.
+    out.prims.splice(0..0,sky);
 }
 fn box_sd(q:Vec3,h:Vec3)->f32 {
     let d=q.abs()-h;
@@ -156,4 +190,20 @@ mod tests {
         assert!(f.at(surface-Vec3::Y*0.2)<0.);
         assert!(f.at(surface+Vec3::Y*0.3)>0.);
     }
+}
+/// The ground for a body where both are: at the surface the land's own, with
+/// what is cut into it. Deeper down, whatever either of the two leaves open.
+pub fn join(plan:&Plan,land:&impl Surface,lo:Vec3,mut near:Vec<f32>)->Vec<f32> {
+    let mid=lo.as_dvec3()+2.;
+    if mid.y+2.<land.floor(glam::dvec2(mid.x,mid.z))-8. {return near;}
+    let open=plan.feel(land,lo);
+    let step=crate::ground::STEP;
+    for z in 0..32 {for x in 0..32 {
+        let h=land.floor(glam::dvec2(lo.x as f64+x as f64*step as f64,lo.z as f64+z as f64*step as f64)) as f32;
+        for y in 0..32 {
+            let i=z*1024+y*32+x;
+            near[i]=if lo.y+y as f32*step-h > -1.2 {open[i]} else {near[i].max(open[i])};
+        }
+    }}
+    near
 }

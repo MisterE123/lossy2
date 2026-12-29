@@ -358,8 +358,9 @@ mod tests {
                 ("flow", &["@","field.wgsl","wave.wgsl","flow.wgsl","parcels.wgsl","strands.wgsl"][..]),
                 ("sheets",&["@","field.wgsl","alive.wgsl","parcels.wgsl","sheets.wgsl"][..]),
                 ("shade",&["@","field.wgsl","wave.wgsl","shade.wgsl"][..]),
+                ("meet",&["@","field.wgsl","meet.wgsl"][..]),
             ] {
-                if name!="flow" && !matches!(id,"caves"|"sewers") {continue;}
+                if name=="meet" {if scene.surface(1).is_none() {continue;}} else if name!="flow" && !matches!(id,"caves"|"sewers") {continue;}
                 println!("validating {name} for {id}");
                 let src=crate::gpu::compose(name,&own,parts,scene.bodies());
                 use wgpu::naga::{front::wgsl,valid::*};

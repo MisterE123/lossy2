@@ -9,12 +9,6 @@ pub(super) fn frame(r:Garage,g:F)->F{
 impl Build<'_>{
     // On a deep deck the upper aisle can climb half a storey further.
     // Its tail faces the lift, with the return ramp at the other end.
-    /// A strip in a garage. Some of its light leaves upward, so that the
-    /// ceiling over it is not left to the ragged shadow of its own housing.
-    fn hung(&mut self,f:F,c:[f32;3],w:f32,col:Vec3){
-        self.strip(f,c,w,col);
-        self.lamp(f,[c[0],c[1]+0.27,c[2]],col*0.9,3.5);
-    }
     fn split_deck(&mut self,at:F,h:f32,d:f32){
         let rise=RISE*0.5;
         let (lo,hi)=(13.55,d-10.45);
@@ -80,7 +74,7 @@ impl Build<'_>{
                         self.b(at,[x,1.64,z],[0.52,3.28,0.48],CONCRETE);
                         self.b(at,[x,0.85,z],[0.56,0.36,0.52],if j==0{STRIPE}else{BLUE});
                         if i<n && (i+j)%2==0{
-                            self.hung(at,[x+3.1,RISE-0.71,z],2.51,COLD*1.6)
+                            self.strip(at,[x+3.1,RISE-0.71,z],2.51,COLD*1.6)
                         }
                     }
                 }
@@ -115,7 +109,7 @@ impl Build<'_>{
             }
             self.note(at,[stair+1.43,1.43,11.31],"Lift lobby","Lift isolated. Use the adjacent stairs to reach the concourse.");
             if detail!=Detail::Inside{continue}
-            self.hung(at,[stair,2.85,11.66],2.12,WHITE*1.5);
+            self.strip(at,[stair,2.85,11.66],2.12,WHITE*1.5);
             if j<0{
                 self.b(at,[h-3.6,1.52,8.],[6.93,3.14,0.24],TILE);
                 self.wall(at.sub(h-7.,0.,5.5,RIGHT),-2.6,2.6,3.11,&[(0.,1.47,2.36)],bulk);
@@ -125,7 +119,7 @@ impl Build<'_>{
                     self.pipe(at,[x,2.71,4.86],[h-0.16,2.71,4.86],0.095,PIPE);
                 }
                 self.b(at,[h-3.15,0.04,6.94],[5.59,0.06,0.63],GRATE);
-                self.hung(at,[h-3.25,2.91,6.91],1.39,COLD);
+                self.strip(at,[h-3.25,2.91,6.91],1.39,COLD);
             }
             if j==r.up && r.way{
                 self.way(s.key,at.sub(h-6.,0.,2.1,0.),Way::Garage)

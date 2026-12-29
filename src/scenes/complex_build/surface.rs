@@ -70,29 +70,7 @@ impl Build<'_>{
 }
 
 use crate::far::Surface as _;
-use crate::scenes::{desert::Desert,complex_map::{districts,threshold,basin::District}};
-pub(super) fn outside(seed:u32,eye:Vec3)->bool{
-    if eye.y< -68. {return false}
-    let at=V::new(eye.x as f64,eye.z as f64);
-    let land=Desert(seed);
-    thread_local! {static LOCAL:std::cell::RefCell<Option<(u32,V,Vec<District>)>>=const{std::cell::RefCell::new(None)};}
-    LOCAL.with(|slot|{
-        let mut cache=slot.borrow_mut();
-        if cache.as_ref().is_none_or(|(s,c,_)|*s!=seed||at.distance_squared(*c)>100.*100.){
-            *cache=Some((seed,at,districts(seed,Window{centre:Point::metres(at),half:V::splat(142.),low:-310.,high:680.})));
-        }
-        for d in &cache.as_ref().unwrap().2{
-            if !d.entrance {continue}
-            let delta=at-d.lip();
-            if delta.x.abs()>8. || delta.y>1. || delta.y< -44. {continue}
-            let y=eye.y as f64-land.floor(d.lip());
-            if y> -0.41{continue}
-            if delta.x.abs()<1.87 && delta.y>= -17. && y> -4. {return true}
-            if delta.y< -16. {return false}
-        }
-        eye.y as f64>land.floor(at)-0.65
-    })
-}
+use crate::scenes::{desert::Desert,complex_map::{districts,threshold}};
 pub(super) fn landscape(seed:u32,at:V)->crate::far::Plan{
     let land=Desert(seed);
     let mut plan=crate::far::Plan::default();
@@ -104,12 +82,6 @@ pub(super) fn landscape(seed:u32,at:V)->crate::far::Plan{
         let y=land.floor(d.lip());
         if d.entrance{
             plan.works.push(threshold(seed,d));
-            let head=d.at+v(0.,13.);
-            for x in [-1.92,1.92] {
-                let p=head+v(x,0.);
-                plan.place(&land,p,y-land.floor(p)-1.2,vec3(0.31,1.47,6.),0.,stone,2);
-            }
-            plan.place(&land,head,y-land.floor(head)+0.11,vec3(2.22,0.24,6.),0.,stone*0.76,2);
             let p=d.at+v(5.4,-5.71);
             plan.place(&land,p,-1.,vec3(0.112,7.5,0.112),0.,metal,2);
             for j in 0..3 {plan.place(&land,p,10.+j as f64,vec3(1.6,0.058,0.081),0.,metal,2)}
@@ -121,49 +93,14 @@ pub(super) fn landscape(seed:u32,at:V)->crate::far::Plan{
                 plan.place(&land,p,-1.9,vec3(w,0.41*w,w*0.8),r.f()*3.1,stone*r.range(0.62,1.16),1);
             }
         }
-        if d.entrance && d.at.distance_squared(at)<600.*600. {
-            // Sand lies against whatever stands in the wind: deep in the
-            // lee of the head walls, a skin over the curbs of the stair.
-            let mut r=Rng::new(&[seed,d.key as u32,4207]);
-            let head=d.at+v(0.,13.);
-            for (side,deep) in [(-1.,0.45),(1.,1.0)] {
-                for j in 0..7 {
-                    let z=-6.+2.*j as f64+r.range(-0.6,0.6) as f64;
-                    let w=r.range(0.45,1.05)*(0.6+0.6*deep);
-                    let p=head+v(side*(2.16+0.55*w as f64),z);
-                    heap(&mut plan,&land,p,vec3(w,r.range(0.14,0.62)*(0.3+deep),r.range(1.0,2.3)),r.range(-0.12,0.12));
-                }
-                let lip=d.lip();
-                for j in 0..6 {
-                    let w=r.range(0.28,0.62);
-                    let p=lip+v(side*(1.78+0.72*w as f64),0.3-1.7*j as f64+r.range(-0.5,0.5) as f64);
-                    heap(&mut plan,&land,p,vec3(w,r.range(0.035,0.11),r.range(0.6,1.4)),r.range(-0.2,0.2));
-                }
-            }
-        }
         for (j,off) in [v(5.62,5.61),v(-5.56,5.57),v(-5.4,-5.71)].into_iter().enumerate(){
             if !d.entrance && j!=0{continue}
             let p=d.at+off;
             let h=if j==1 {4.8}else{2.2};
             plan.place(&land,p,-0.7,vec3(0.78,h*0.5,0.78),0.,stone,2);
-            if d.at.distance_squared(at)<600.*600. {
-                let mut r=Rng::new(&[seed,d.key as u32,4209,j as u32]);
-                for k in 0..3 {
-                    let off=v(0.55+0.45*k as f64,r.range(-0.55,0.55) as f64);
-                    heap(&mut plan,&land,p+off,vec3(r.range(0.45,0.8),r.range(0.16,0.4)/(1.+k as f32*0.5),r.range(0.5,1.1)),r.range(-0.5,0.5));
-                }
-            }
             plan.place(&land,p,h as f64-0.7,vec3(0.63,0.34,0.63),0.,metal,2);
             plan.place(&land,p,h as f64-0.05,vec3(0.92,0.086,0.92),0.,stone,2);
         }
     }
     plan
-}
-fn heap(plan:&mut crate::far::Plan,land:&Desert,at:V,half:Vec3,yaw:f32){
-    // Sunk deep, so that only the flat crown shows and the skirt fades
-    // into the ground. It takes the colour of the sand it lies on.
-    let c=land.sample(at,0.125).pigment;
-    let c=vec3(c[0] as f32,c[1] as f32,c[2] as f32)/255.;
-    let half=vec3(half.x*1.3,half.y*2.2,half.z*1.2);
-    plan.place(land,at,-1.6*half.y as f64,half,yaw,c*c*1.04,6);
 }

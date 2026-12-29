@@ -15,7 +15,6 @@ pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
     fn surface(&self,_seed:u32)->Option<desert::Desert>{None}
-    fn exterior(&self,_seed:u32,_eye:Vec3)->bool{false}
     fn surface_plan(&self,_seed:u32,_at:glam::DVec2)->crate::far::Plan{Default::default()}
     fn field_span(&self,_seed:u32,_eye:Vec3)->Vec3{self.span()}
     fn pump_gauges(&self) -> bool { false }

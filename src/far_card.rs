@@ -11,16 +11,19 @@ pub struct Outside {
     pub anchor:Option<glam::DVec2>,
     pub land:Desert, pub plan:Plan, pub card:Option<Card<Desert>>,
     format:T, last:Option<(Vec3,f64)>,
+    /// joined with another picture (meet.rs): no film of its own
+    pub compose:bool,
     loading:Option<std::sync::mpsc::Receiver<Card<Desert>>>,
 }
 impl Outside {
     pub fn new(land:Desert,format:T)->Self {
-        Self{land,anchor:None,plan:Plan::default(),format,card:None,last:None,loading:None}
+        Self{land,anchor:None,plan:Plan::default(),format,compose:false,card:None,last:None,loading:None}
     }
     pub fn support(&self,ground:&mut crate::ground::Ground,need:&crate::ground::Need) {
         self.plan.support(&self.land,ground,need);
     }
     pub fn draw(&mut self,g:Arc<Gpu>,cam:&super::Cam,size:(u32,u32),out:&TextureView,clock:f64,brightness:f32)->bool {
+        if self.compose {if let Some(c)=&mut self.card {if (c.w,c.h)!=size {c.resize(size.0,size.1);}}}
         if self.card.as_ref().is_none_or(|c|(c.w,c.h)!=size) {
             // Never compile outdoor pipelines on a playing frame. Leave the
             // menu veil up until both the pipeline and the first chart arrive.
@@ -34,11 +37,12 @@ impl Outside {
                 Ok(mut card)=>{
                     card.plan=self.plan.clone();
                     self.loading=None;
-                    if (card.w,card.h)!=size {return false;}
+                    if (card.w,card.h)!=size {if self.compose {card.resize(size.0,size.1);} else {return false;}}
                     self.card=Some(card);
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected)=>panic!("outdoor pipeline creation failed"),
                 Err(std::sync::mpsc::TryRecvError::Empty)=>{
+                    if self.compose {return false;}
                     let mut enc=g.dev.create_command_encoder(&Default::default());
                     drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor{color_attachments:&[at(out)],..Default::default()}));
                     g.queue.submit([enc.finish()]);
@@ -50,6 +54,7 @@ impl Outside {
         let fast=self.last.replace((cam.eye,clock)).is_some_and(|(p,t)|p.distance(cam.eye)>18.*(clock-t).max(0.001) as f32);
         let (sun,wind)=self.land.weather(clock);
         c.brightness=brightness;
+        c.compose=self.compose;
         let v=View{eye:WorldPos::new(cam.eye.as_dvec3()),yaw:cam.yaw,pitch:cam.pitch,fov:cam.fov,
             turn:cam.turn,cut:Cut::Join,sun,wind,time:clock,torch:cam.torch,fast};
         c.draw(&v,out,size,false);
@@ -144,13 +149,13 @@ pub struct View {
     pub fast:bool, pub torch:f32, pub time:f64, pub wind:f32, pub turn:glam::Quat,
 }
 pub struct Card<P> {
-    land:P, stream:Stream, pub(super) plan:Plan, pub g:Arc<Gpu>, w:u32,h:u32, brightness:f32,
+    land:P, pub compose:bool, stream:Stream, pub(super) plan:Plan, pub g:Arc<Gpu>, w:u32,h:u32, brightness:f32,
     cuts:wgpu::Buffer, feet:wgpu::Buffer,
     samples:wgpu::Buffer, frame:wgpu::Buffer, bodies:wgpu::Buffer, draw_view:wgpu::Buffer,
     index:Vec<(wgpu::Buffer,u32)>, bed:RenderPipeline, shell:RenderPipeline,
     shadow:[RenderPipeline;2], make:wgpu::ComputePipeline, soft:RenderPipeline,
     lamps:RenderPipeline, shade:RenderPipeline, film:Film,
-    scene:BindGroup, gather:BindGroup, draw:BindGroup, lighting:BindGroup,
+    light:wgpu::BindGroupLayout, map:TextureView, compare:wgpu::Sampler, sunned:[[f32;4];5], scene:BindGroup, gather:BindGroup, draw:BindGroup, lighting:BindGroup,
     targets:[TextureView;4],depth:TextureView,sun:[TextureView;5],output:wgpu::Texture,
     times:Option<(wgpu::QuerySet,wgpu::Buffer)>, tick:u32,
 }
@@ -216,8 +221,23 @@ impl<P:Surface> Card<P> {
             g.zeros(48,B::QUERY_RESOLVE)));
         let plan=land.plan();
         let stream=Stream::new(land.clone());
-        Self{g,land,plan,cuts,feet,brightness:1.,stream,w,h,samples,frame,bodies,draw_view,index,bed,shell,shadow,make,soft,lamps,shade,film,
-             scene,gather,draw,lighting,targets,depth,sun,output,times,tick:0}
+        Self{g,land,compose:false,plan,cuts,feet,brightness:1.,stream,w,h,samples,frame,bodies,draw_view,index,bed,shell,shadow,make,soft,lamps,shade,film,
+             light,map,compare,sunned:[[0.;4];5],scene,gather,draw,lighting,targets,depth,sun,output,times,tick:0}
+    }
+    /// New sizes of the targets: the programs are kept.
+    pub fn resize(&mut self,w:u32,h:u32) {
+        let g=self.g.clone();
+        self.targets=std::array::from_fn(|_|tex(&g,w,h,HDR));
+        self.depth=tex(&g,w,h,T::Depth32Float);
+        self.lighting=bind(&g,&self.light,vec![bt(&self.targets[0]),bt(&self.targets[1]),bt(&self.targets[2]),bt(&self.targets[3]),
+            bt(&self.depth),bt(&self.map),wgpu::BindingResource::Sampler(&self.compare)]);
+        self.film=Film::new(&g,w,h,self.output.format());
+        (self.w,self.h)=(w,h);
+    }
+    /// What another picture is joined with: light, normals, depth, the maps
+    /// of the sun and the numbers of them.
+    pub fn joined(&self)->(&TextureView,&TextureView,&TextureView,&TextureView,[[f32;4];5]) {
+        (&self.film.hdr,&self.targets[1],&self.depth,&self.map,self.sunned)
     }
     pub fn tracks(&self,v:&[Vec4]){
         if v.len()>=2 {self.g.queue.write_buffer(&self.feet,0,bytemuck::cast_slice(v));}
@@ -292,7 +312,9 @@ impl<P:Surface> Card<P> {
                 if holes.len()<64 && w.near(eye,150.) {
                     holes.push([lip.extend(w.half_width),Vec4::new(w.run,w.drop,w.length,0.)]);
                 }
-                for prim in &w.parts {
+                // Joined with the near picture, the built thing is that
+                // picture's: the plain solids stand for it far off only.
+                for prim in w.parts.iter().filter(|_|!(self.compose && w.near(eye,48.))) {
                     let c=lip+prim.pos;
                     let metal=prim.kind==crate::plan::Kind::Capsule as u32;
                     let color=match prim.mat {3=>Vec3::new(0.21,0.074,0.027),2=>Vec3::new(0.225,0.203,0.188),_=>Vec3::new(0.365,0.323,0.286)};
@@ -309,8 +331,6 @@ impl<P:Surface> Card<P> {
                 let range=p.length();
                 let mut half=b.half;
                 if b.kind==3 { half*=((14.-range)/5.).clamp(0.,1.); if range>=14. {continue;} }
-                // Loose stone lies on ground: none where a stair is cut into it.
-                if b.kind==1 && self.plan.works.iter().any(|w|w.opens(b.centre.x,b.centre.z,b.half.x.max(b.half.z))) {continue}
                 if b.kind==1 {
                     if range>15. || self.plan.distance(glam::dvec2(b.centre.x,b.centre.z))<0. {continue;}
                     half*=((15.-range)/4.).clamp(0.,1.);
@@ -330,6 +350,7 @@ impl<P:Surface> Card<P> {
             if !objects.is_empty(){g.queue.write_buffer(&self.bodies,0,bytemuck::cast_slice(&objects));}
         }
         g.queue.write_buffer(&self.frame,0,bytemuck::cast_slice(&data));
+        self.sunned=[data[3],data[41],data[42],data[43],data[44]];
         let vp=Mat4::from_cols(r.extend(0.)*data[0][3],u.extend(0.)*k,Vec4::W*0.035,f.extend(0.)).transpose();
         let mut vw=[Vec4::ZERO;32];
         vw[..4].copy_from_slice(&vp.to_cols_array_2d().map(Vec4::from_array));
@@ -400,7 +421,7 @@ impl<P:Surface> Card<P> {
             p.set_bind_group(1,&self.lighting,&[]);
             p.draw(0..3,0..1);
         }
-        self.film.finish(&mut enc,output);
+        if !self.compose {self.film.finish(&mut enc,output);}
         mark(&mut enc,5);
         if let Some((q,b))=&self.times {enc.resolve_query_set(q,0..6,b,0);}
         g.queue.submit([enc.finish()]);

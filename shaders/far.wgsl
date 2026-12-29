@@ -135,14 +135,6 @@ fn face(j:u32,side:u32,uv:vec2f)->Site {
         q.z+=0.09*q.y;
         q.y+=0.08*q.x;
     }
-    if kind==6. {
-        // Sand banked by the wind: a low, lopsided heap, its foot buried.
-        var e=normalize(q);
-        e.x+=0.24*e.z*e.z-0.10;
-        e.z+=0.13*e.x*e.y;
-        let m=normalize(normalize(q)/scale);
-        return Site(b.centre.xyz+yaw(e*scale,b.centre.w),yaw(m,b.centre.w),b.pigment.xyz,0.9,vec3f(0.,0.,6.),vec2f(0.,0.));
-    }
     if kind>=4. {
         if kind==5. {
             let radial=q.xz/max(length(q.xz),1e-5);

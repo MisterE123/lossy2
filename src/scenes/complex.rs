@@ -132,7 +132,6 @@ impl Scene for Complex {
     fn id(&self) -> &'static str {"complex"}
 
     fn surface(&self,seed:u32)->Option<super::desert::Desert>{Some(super::desert::Desert(seed))}
-    fn exterior(&self,seed:u32,eye:Vec3)->bool{surface::outside(seed,eye)}
     fn surface_plan(&self,seed:u32,at:V)->crate::far::Plan{surface::landscape(seed,at)}
     fn field_span(&self,seed:u32,eye:Vec3)->Vec3{
         let mut span=self.span();
@@ -269,6 +268,7 @@ impl Scene for Complex {
 pub(super) type Inventory = std::collections::HashMap<super::complex_map::Key, Vec<&'static str>>;
 pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut Inventory>) {
         let area = a.grow(26.);
+        let mut ramps=vec![];
 
         let mut parcels = parcels(seed, &area);
         // A way owns its two mouths. Carry their bearings into the hall so
@@ -303,6 +303,7 @@ pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut In
                     out.add(f.block([0.,-1.7,-15.],[1.55,1.84,12.4]).carve().layer(5).mat(CONC));
                     for part in &mut ramp.parts{part.layer=8;part.mat=if part.mat==3 {IRON}else{CONC}}
                     ramp.publish(out);
+                    ramps.push(ramp);
                 }else if end.kind!=super::complex_map::End::Spoil {Build{out,key,r,items:None}.head(p,end);}
             }
             for s in &p.spaces {
@@ -333,4 +334,6 @@ pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut In
             d.shows(&mut drop);
             out.alive.push(drop);
         }
+        // Over the ground there is air, and the stair goes up into it.
+        crate::threshold::open_sky(out,&super::desert::Desert(seed),a,&ramps);
     }
