@@ -70,10 +70,18 @@ impl Field {
         let back = self.d(mid);
         if back.abs() > depth * 0.86 { return None; }
         let mut w = width;
-        for _ in 0..4 {
-            if [-0.70, 0.70].iter().all(|x| self.d(mid + side * (w * *x)) < depth * 0.65) { break; }
-            w *= 0.63;
+        // The whole rim lies on the rock, or the lobe stands out from a
+        // curved wall like a plate. Narrower ones fit where wide ones do not.
+        let long = a.distance(b) * 0.90;
+        let fits = |w: f32| (0..10).all(|i| {
+            let (x, y) = (i as f32 * std::f32::consts::TAU / 10.0).sin_cos();
+            self.d(mid - out * back + side * (w * x) + axis * (long * y)) < depth * (0.10 + 0.24 * y.abs())
+        });
+        for _ in 0..7 {
+            if fits(w) { break; }
+            w *= 0.72;
         }
+        if !fits(w) { return None; }
         let rot = Quat::from_mat3(&Mat3::from_cols(side, axis, out));
         let radii = vec3(w, a.distance(b) * 0.90, depth);
         let rise = (vec3(side.y, axis.y, out.y) * radii).length();
