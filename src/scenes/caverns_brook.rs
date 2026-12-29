@@ -1,6 +1,7 @@
 // Where running water comes from and where it goes. Part of caverns.rs.
 // The map (caverns_net.rs) knows for every point the way its water takes to the outlet (`par` in fill): it never has to rise on it. Here it is seen to that streams really are there all along that way,
 // and at what height they run; where the rock itself breaks one off all the same, `mouths` gives it an end or a beginning: an edge it falls over, a hole that swallows it, a spring.
+include!("caverns_conduit.rs");
 /// the least that a stream begins with (litres a second); how long a dry stretch between two waters may be for the stream to go on through it, and how long a stream has to be at least (m)
 const RILL: f32 = 12.0; /// no stream runs faster in the middle (m/s)
 const FAST: f32 = 1.2; const DRY_GAP: f32 = 34.0; const BROOK: f32 = 9.0;
