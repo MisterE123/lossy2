@@ -431,3 +431,12 @@ Seen in BE.
 
 ## done: The sea is too calm, and the light on its floor is a pattern
 In BG: one law of waves gives the surface, the light on the floor and the sound.
+
+## done: Fog over the sea makes curtains out of headlands
+In BH. The fog adds up along the line of sight.
+
+## done: White strips along the walls in sea caves
+In BH. The mirror in the water asks the rock now, not the open sea.
+
+## All buildings of the Night Aquarium are the same strip of rooms [the night aquarium, realism]
+Foyer, gallery with tanks, service rooms, module beside module, on an even grid. In work.

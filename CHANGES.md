@@ -1,5 +1,15 @@
 # What is new
 
+## BH
+
+The Night Aquarium, and air over the sea.
+
+- **The Night Aquarium**, a first whole draft in place of the old aquarium. An endless car park at night, and buildings one can walk into: foyers, galleries, theatres, bridges, tanks from the front, from above and from behind, and the plant rooms that keep them running. No animals yet.
+- **Tanks** have real panes with a thickness, and water that circulates and throws light on the sand.
+- **Air over the sea.** Fog adds up along the way one looks, so headlands fade into it one after the other. No more white strips in sea caves.
+
+Known: in the Aquarium every building is the same kind of strip, some kelp looks like paper, some service rooms are bare, and the doors to other levels are shut. A torch over dark sea water leaves a grey smear. The open sea costs some milliseconds more. Surf is still painted.
+
 ## BG
 
 Bigger seas, and falls that move their pools.
