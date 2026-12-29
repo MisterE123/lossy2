@@ -336,3 +336,15 @@ A first version is in BC. What it still lacks stands in "The sea after the proto
 
 ## done: Ice is never clear as glass
 In BD glaciers have windows of clear ice with bubbles, cracks and stones at their true depth. Branches, leaves and bones are still to come.
+
+## done: Ice is never clear as glass
+Glaciers have windows of clear ice since BD, with bubbles, cracks and stones at their true depth.
+
+## done: Square black holes in ice walls
+A covering was left out where rock lay deep under a later smooth cut. In the measured view 423 uncovered rays of 10,000 became none (BD).
+
+## Fallen blocks are cubes, whatever rock they fell from [caves, realism]
+Since BD the blocks have the stone of their own cave. Their shape does not follow its beds and cracks yet.
+
+## A ledge of rubble in the gypsum maze is drawn hollow [caves, picture, look first]
+821.24,1.54,455.72 1.186 0.454 in seed 7: the rock is there and can be stood on, pieces of its surface are not drawn. Not the cause that made holes in ice.

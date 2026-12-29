@@ -14,7 +14,7 @@ Names, daylight, clear ice, and a better coast.
 - The coast: cliffs in beds with undercut feet, waves made of many small ones, foam that lies along the rock, wet marks that follow the swell. It takes about a third of the time to light that it took in BC.
 - No white or black threads where rock stands against the sea: what is rock and what is water is now told by the exact surface.
 
-Known: the far sea is too smooth, and spray is only a look of the rock. Some mouths of sea caves are nearly rectangular. White water on steep streams looks like foam laid on. The first start takes some minutes.
+Known: the far sea is too smooth, and spray is only a look of the rock. Some mouths of sea caves are nearly rectangular. White water on steep streams looks like foam laid on, and some waterfalls look broken: all falling water is being built anew. The first start takes some minutes.
 
 ## BC
 
