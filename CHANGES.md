@@ -5,7 +5,7 @@
 Names, daylight, clear ice, and a better coast.
 
 - **Named places.** F6 names the spot where you stand, F7 lists them all, from every world. Only creative mode can go to one. They lie in "Lossy 2 places.txt" beside the game.
-- **Fallen rock.** Blocks and rubble are of the rock of their own cave now, and no pile stands out into another passage any more.
+- **Fallen rock.** Blocks and rubble are of the rock of their own cave now.
 - **The finder knows the sea.** Sea caves stand among the kinds of cave, and "The sea" has open water, beaches and stacks.
 - The game opens with its name, then a dark screen, "Falling", and then the caves. Three seconds after one has really arrived somewhere, that place says its name.
 - Openings to the air: limestone in beds with streaks where water runs down, washed earth below them, and ferns that grow by rule from their own number.
