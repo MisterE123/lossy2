@@ -7,11 +7,11 @@ impl Build<'_> {
         if p.ways.is_empty(){return}
         let powered=p.work.is_some_and(|a|a.state.power);
         match s.usage {
-            "Tiled descent"|"Locker room"|"Shower"|"Overflow"=>{
+            "Tiled descent"|"Boot bay"|"Footbath"|"Cascade"|"Overflow"=>{
                 self.bx(f,[0.,-0.031,0.],[w,0.044,l],10);
                 for k in [-1.,1.] {
-                    if s.usage=="Shower" {continue}
-                    if s.usage=="Locker room" {continue}
+                    if s.usage=="Footbath" && k<0. {continue}
+                    if s.usage=="Boot bay" {continue}
                     self.bx(f,[k*w,0.63,0.],[0.035,0.63,l-0.18],10);
                     self.bar(f,[k*(w-0.121),0.92,0.23-l],[k*(w-0.121),0.92,l-0.23],0.024,ZINC);
                     for j in [-1.,1.] {
@@ -49,29 +49,7 @@ impl Build<'_> {
             }
             _=>{}
         }
-        if s.usage=="Shower" {
-            let q=f.on(0.,0.,l-0.06,PI);
-            self.bar(q,[-1.5,1.15,0.06],[1.5,1.15,0.06],0.033,ZINC);
-            for x in [-1.13,0.,1.13] {
-                self.bar(q,[x,1.09,0.06],[x,2.24,0.06],0.022,ZINC);
-                self.bar(q,[x,2.24,0.06],[x,2.24,0.43],0.022,ZINC);
-                self.bar(q,[x,2.24,0.43],[x,2.16,0.43],0.088,ZINC);
-                self.bar(q,[x,1.15,0.06],[x,1.15,0.15],0.059,GRIP);
-                for j in -3..=3 {self.bx(q,[x+0.026*j as f32,0.016,0.62],[0.009,0.004,0.1],IRON)}
-            }
-        }
-        if s.usage=="Locker room" {
-            // The lockers stand against the blank returns, clear of either side exit.
-            for k in [-1.,1.] {
-                let q=f.on(k*(w-0.25),0.,-1.63,-k*FRAC_PI_2);
-                for i in -3..=3 {
-                    let x=i as f32*0.412;
-                    self.bx(q,[x,0.97,0.],[0.204,0.9,0.247],IRON);
-                    self.bx(q,[x,0.98,0.25],[0.189,0.87,0.015],5);
-                    for j in 0..4 {self.bx(q,[x,1.58+j as f32*0.04,0.268],[0.106,0.008,0.009],IRON)}
-                    self.bar(q,[x-0.118,0.94,0.28],[x-0.118,1.08,0.28],0.017,GRIP);
-                }
-            }
+        if s.usage=="Boot bay" {
             self.light(f.on(0.,h-0.23,0.,0.),powered);
             for x in [-1.31,1.31] {self.ditch(f.on(x,0.,0.,0.),l-0.23,true)}
             let q=f.on(0.,0.,l-0.17,PI);
@@ -89,7 +67,7 @@ impl Build<'_> {
         let Some(lock)=p.ways.iter().find(|way|way.chamber==s.key) else{return};
         let q=f.on(0.,0.,l-0.19,PI);
         let lift=lock.to=="Lot";
-        let narrow=lock.to=="Aquarium";
+        let narrow=matches!(lock.to,"Pools"|"Slide");
         let width=if lift {1.37}else{1.04};
         let metal=if narrow {ZINC}else{5};
         for k in [-1.,1.]{
@@ -169,16 +147,15 @@ impl Build<'_> {
                 self.bx(q,[1.48,1.21,0.23],[0.11,0.26,0.061],5);
                 for y in [1.1,1.32] {self.bar(q,[1.48,y,0.28],[1.48,y,0.314],0.053,GRIP)}
             }
-            "Aquarium"=>{
-                for x in [-0.51,0.51] {
-                    self.bar(q,[x,1.54,0.06],[x,1.54,0.124],0.232,IRON);
-                    self.bar(q,[x,1.54,0.123],[x,1.54,0.131],0.187,ZINC);
-                    self.add(Prim::torus(q.at(x,1.54,0.13),q.q*Quat::from_rotation_x(FRAC_PI_2),0.211,0.021,PI),GRIP);
-                }
-                self.bar(q,[1.42,0.,0.28],[1.42,2.99,0.28],0.088,5);
-                self.dial(q.on(1.42,1.23,0.4,0.));
+            _=>{
+                let a=f.on(0.97,0.,0.,0.);
+                for k in [-1.,1.] {self.bx(a,[k*0.48,0.148,0.],[0.076,0.172,2.07],10)}
+                for k in [-1.,1.] {self.bx(a,[0.,0.148,k*2.],[0.48,0.172,0.079],10)}
+                self.pool(a,0.39,1.91,0.23,0.23);
+                for i in 0..3 {self.bx(a,[0.,0.044*i as f32,1.8-0.28*i as f32],[0.405,0.071,0.147],10)}
+                self.bar(a,[0.,0.16,1.18],[0.,1.66,1.18],0.014,5);
+                self.add(Prim::ellipsoid(a.at(0.,0.26,1.18),a.q,Vec3::splat(0.114)),CAST);
             }
-            _=>{}
         }
     }
 

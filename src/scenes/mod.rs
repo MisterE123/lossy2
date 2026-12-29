@@ -14,10 +14,6 @@ pub static RAIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// surveys run beside the game: with few hands, so that the game keeps its pace
 pub static GENTLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub trait Scene: Send + Sync {
-    fn surface(&self,_seed:u32)->Option<desert::Desert>{None}
-    fn exterior(&self,_seed:u32,_eye:Vec3)->bool{false}
-    fn surface_plan(&self,_seed:u32,_at:glam::DVec2)->crate::far::Plan{Default::default()}
-    fn field_span(&self,_seed:u32,_eye:Vec3)->Vec3{self.span()}
     fn revision(&self) -> u64 { 0 }
     fn id(&self) -> &'static str; fn title(&self) -> &'static str; fn env(&self) -> Env { Env::default() }
     /// eye position and yaw (0 looks toward -z, positive turns left) of the first view

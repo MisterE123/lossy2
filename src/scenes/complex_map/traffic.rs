@@ -1,6 +1,16 @@
 //! The surface contract and the traffic used by survey and construction.
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Land { pub height:f64, pub rock:f64, pub sand:f64 }
+pub fn ground(at: Point) -> Land {
+    let p = at.delta(Point::metres(V::ZERO));
+    let bed = (p.x/267.).sin()*0.28+(p.y/173.).cos()*0.19;
+    let sand = (0.38-bed+0.12*(p.x/41.+p.y/81.).sin()).max(0.);
+    // A level deflation plain until the terrain survey is available.
+    Land {height:0.37,rock:0.5+bed,sand}
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Traffic(pub u8);
 pub const PEOPLE:u8=1;
@@ -10,7 +20,6 @@ pub const POWER:u8=8;
 pub const AIR:u8=16;
 pub const WATER:u8=32;
 pub const SPOIL:u8=64;
-pub const HEAT:u8=128;
 impl Traffic {
     pub fn has(self, flow:u8)->bool { self.0 & flow != 0 }
     pub fn for_use(name:&str)->Self {
@@ -68,20 +77,13 @@ impl Face {
 
 impl Parcel {
     pub fn terminal(&mut self,kind:End,room:Key,at:V,axis:V,base:f64,radius:f64){
-        let top=base+3.54;
+        let top=ground(self.origin.offset(at)).height;
         self.ends.push(Surface{kind,room,at,axis,base,top,radius});
     }
 
     pub fn commission(&mut self,seed:u32) {
         let state=self.work.map(|a|a.state);
         for s in &mut self.spaces {
-            // Quarry offcuts were available for the first local vaults.
-            // Later occupied branches arrived by rail in brick or concrete.
-            if let Some(a)=self.work {
-                if s.usage=="Passage" && s.lining=="Concrete" && a.year<1933 {
-                    s.lining=if a.purpose=="Quarry" && a.year<1880 {"Stone"}else{"Brick"};
-                }
-            }
             if s.shape!=Shape::Room {continue}
             let mut r=Rng::new(&[seed,s.key.1 as u32,441]);
             let upkeep=state.map_or(0.32,|a|a.upkeep);
@@ -119,7 +121,7 @@ impl Parcel {
             (POWER,&["Engines","Battery","Switch room","Pithead"]),
             (AIR,&["Filter","Fan room","Pithead"]),
             (WATER,&["Pumps","Pump recess","Reservoir","Water"]),
-            (SPOIL,&["Pithead"]),(HEAT,&["Cooling","Engines","Filter"]),
+            (SPOIL,&["Pithead"]),
         ];
         for &(flow,names) in sources {
             let source=if self.work.is_none() {0}else{
@@ -156,6 +158,27 @@ impl Parcel {
             o.first=usize::from(o.faces[1].year<o.faces[0].year);
         }
     }
+}
+
+impl Institution {
+    pub fn entrance(&self)->(V,V) {(-self.axis*11.6,-self.axis)}
+}
+
+/// Coarse answers require neither furnishings nor excavation. The permanent
+/// owner and point are also used by detailed plans across region boundaries.
+pub fn sites(seed:u32,q:Window,grain:f64)->Vec<(Owner,Point,Institution)> {
+    let c=country(seed,q.centre);
+    let base=Cell::new(q.centre.region.x.div_euclid(c.pitch),q.centre.region.y.div_euclid(c.pitch));
+    let n=((q.half.max_element()+c.reach)/(8*c.pitch) as f64).ceil() as i64+1;
+    let mut out=vec![];
+    for k in around(base,n){
+        let at=c.site(seed,k);
+        if (at.delta(q.centre).abs()-q.half).max_element()>(c.bound)(seed,k){continue}
+        let a=(c.proposal)(seed,k);
+        if a.plot.half.x*2.<grain || (at.delta(q.centre)+a.plot.centre).abs().cmpgt(q.half+a.plot.half.length()).any(){continue}
+        if c.winner(seed,k,at,a){out.push((Owner::Site(k),at,a))}
+    }
+    out
 }
 
 // Cross sections measured in the direction leaving this decision point.

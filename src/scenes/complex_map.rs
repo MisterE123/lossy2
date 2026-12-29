@@ -115,9 +115,99 @@ impl Parcel {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Window { pub centre: Point, pub half: V, pub low: f64, pub high: f64 }
+// The country chooses a programme. Neither geometry nor ownership needs to
+// know which uses, construction era, vertical datum or transport it specifies.
+pub struct Country {
+    pitch: i64, reach: f64, bound: fn(u32, Cell) -> f64, proposal: fn(u32, Cell) -> Institution,
+    build: fn(u32, Cell, Point, Option<Institution>) -> Parcel,
+    connect: fn(u32, Cell, Cell, Point, V) -> Parcel
+}
+
+pub fn country(_seed: u32, _at: Point) -> &'static Country { &fort::HILLS }
+
 fn salt(seed: u32, k: Cell, tag: u32) -> u32 { hash(&[seed, k.x as u32, (k.x>>32) as u32, k.y as u32, (k.y>>32) as u32, tag]) }
 
-#[path="complex_map/basin.rs"] pub mod basin;
-#[path="complex_map/network.rs"] mod network;
-pub use network::{query,sites,districts,regions,threshold,first_entry};
-#[cfg(test)] #[path="complex_map/tests.rs"] mod tests;
+fn around(k: Cell, n: i64) -> impl Iterator<Item = Cell> { (-n..=n).flat_map(move |x|(-n..=n).map(move |z|k+Cell::new(x, z))) }
+
+impl Country {
+
+    fn site(&self, seed: u32, k: Cell) -> Point {
+        let mut r = Rng::new(&[salt(seed, k, 1)]);
+        Point { region: k*self.pitch, local: V::ZERO }.offset(v(r.f() as f64-0.5, r.f() as f64-0.5)*(self.pitch as f64*8.*0.68))
+    }
+    // One simultaneous ballot, never recursive. Even a losing proposal
+    // reserves against smaller ones. Equal ranks break on permanent address.
+    fn winner(&self, seed: u32, k: Cell, p: Point, a: Institution) -> bool {
+        let rank = |i: Cell, b: Institution|((b.plot.half.x*100.) as i64, i.x, i.y);
+        let radius = a.plot.centre.length()+a.plot.half.length();
+        let pad = a.plot.half.length()+self.pitch as f64*8.;
+        let n = ((radius+self.reach)/(8*self.pitch) as f64+0.68).ceil() as i64;
+        around(k, n).all(|j| {
+            let delta = (j-k).as_dvec2()*(self.pitch*8) as f64-a.plot.centre;
+            let lim = (self.bound)(seed, j)+pad;
+            if delta.length_squared()>lim*lim { return true }
+            let b = (self.proposal)(seed, j);
+            rank(j, b)<=rank(k, a)|| !a.plot.overlaps(b.plot, self.site(seed, j).delta(p))
+        })
+    }
+    // Relative neighbourhood graph. Every lattice neighbour is <=1.813
+    // pitches away. A discarded pair has a two-hop replacement with both
+    // lengths strictly smaller. Site offsets are quantized, so descent ends.
+    // A witness is within 2 cells of the first end. Incident angles >=60°.
+    fn neighbours(&self, k: Cell, p: Point, site: &mut impl FnMut(Cell)->Point) -> Vec<(Cell, V)> {
+        self.arms(k,p,site).into_iter().filter(|(j,_)|(k.x,k.y)<(j.x,j.y)).collect()
+    }
+
+    fn arms(&self, k: Cell, p: Point, site: &mut impl FnMut(Cell)->Point) -> Vec<(Cell, V)> {
+        let limit = (1.82*8.*self.pitch as f64).powi(2);
+        let near: Vec<_>=around(k, 2).filter(|&j|j!=k).map(|j|(j, site(j).delta(p))).filter(|(_, d)|d.length_squared()<=limit).collect();
+        near.iter().copied().filter(|(_, d)| {
+            let l = d.length_squared();
+            !near.iter().any(|(_, t)|t.length_squared()<l&&(*t-*d).length_squared()<l)
+        }).collect()
+    }
+}
+
+pub fn query(seed: u32, q: Window) -> Vec<Parcel> {
+    let c = country(seed, q.centre);
+    let base = Cell::new(q.centre.region.x.div_euclid(c.pitch), q.centre.region.y.div_euclid(c.pitch));
+    let pitch = (8*c.pitch) as f64;
+    let n = ((q.half+c.reach.max(2.*pitch))/pitch+1.5).ceil().as_i64vec2();
+    // Overlapping witness searches share the same 5 by 5 patch. This
+    // small direct-mapped cache lives only for this query. Check the
+    // complete address on every hit, even at a negative boundary.
+    let mut cache = [None; 128];
+    let mut site = |k:Cell| {
+        let slot = &mut cache[((k.x & 7)*16+(k.y & 15)) as usize];
+        if let Some((key,p)) = *slot { if key==k {return p} }
+        let p=c.site(seed,k);
+        *slot=Some((k,p));
+        p
+    };
+    let mut result = vec![];
+    for x in -n.x..=n.x { for z in -n.y..=n.y {
+            let k = base+Cell::new(x, z);
+            // Cull by the cheapest conservative class radius before drawing any detail.
+            let anchor = Point { region: k*c.pitch, local: V::ZERO };
+            let c = country(seed, anchor);
+            if (anchor.delta(q.centre).abs()-q.half).max_element()>(c.bound)(seed, k).max(2.*pitch)+0.34*pitch { continue }
+            let p = site(k); let d = p.delta(q.centre);
+            let close = |r: f64|d.abs().cmple(q.half+r).all();
+            if close((c.bound)(seed, k)) {
+                let a = (c.proposal)(seed, k);
+                if close(16.) || (d+a.plot.centre).abs().cmple(q.half+a.plot.half.length()).all() {
+                    let selected = c.winner(seed, k, p, a).then_some(a);
+                    let parcel = (c.build)(seed, k, p, selected);
+                    if parcel.hits(q) { result.push(parcel) }
+                }
+            }
+            if close(2.*pitch) { for (j, t) in c.neighbours(k, p, &mut site) {
+                    // Include clearance for side rooms and a wandering face.
+                    if ((d+t*0.5).abs()-t.abs()*0.5).cmpgt(q.half+24.).any() { continue }
+                    let way = (c.connect)(seed, k, j, p, t);
+                    if way.hits(q) { result.push(way) }
+                } }
+        } }
+    result
+}
+#[cfg(test)] #[path = "complex_map/tests.rs"] mod tests;

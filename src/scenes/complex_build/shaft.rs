@@ -3,12 +3,7 @@ use super::*;
 impl Build<'_> {
     pub(super) fn shaft(&mut self, p: &Parcel, s: &Space, f: Frame, w: f32, turns: u16, n: u16, well: f32, width: f32) {
         let high = (s.floor[1]-s.floor[0]) as f32;
-        // The service decks are true multiples of a complete turn. Only
-        // the head flight system takes up the difference to local grade.
-        let split=s.landings.last().map_or(0.,|v|(*v-s.floor[0]) as f32);
-        let regular=(split/5.).round() as u16*4;
-        let station=|i:u16|if i<regular {1.25*i as f32}
-            else {split+(high-split)*(i-regular) as f32/(4*turns-regular).max(1) as f32};
+        let rise = high/(4*turns*n) as f32;
         let g = well/n as f32;
         let a = well*0.5;
         let b = a+width;
@@ -104,10 +99,8 @@ impl Build<'_> {
             }
         }
         for i in 0..4*turns {
-            let base=station(i);
-            let q = f.on(0.,base,0., -((i%4) as f32)*FRAC_PI_2);
-            let top=station(i+1)-base;
-            let rise=top/n as f32;
+            let q = f.on(0., i as f32*rise*n as f32, 0., -((i%4) as f32)*FRAC_PI_2);
+            let top = rise*n as f32;
             self.bx(q, [mid, -0.105, -mid], [width*0.5, 0.105, width*0.5], CONC);
             // Closed concrete flight. One raked waist carries all the treads.
             // Its upper face meets the noses without crossing the walking line.
@@ -132,7 +125,7 @@ impl Build<'_> {
                 self.bar(q, [x, y-0.06, z], [x, y+0.94, z], 0.021, IRON);
             }
             let railing = i%4!=0 || !s.landings.iter().chain([&s.floor[0]])
-                .any(|v|(*v-s.floor[0]-base as f64).abs()<0.001);
+                .any(|v|(*v-s.floor[0]-i as f64*top as f64).abs()<0.001);
             for y in [0.49, 0.94]{
                 self.bar(q, [x, y, -a], [x, y+top, a], 0.024, GRIP);
                 if railing {

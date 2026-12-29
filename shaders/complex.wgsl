@@ -1,7 +1,13 @@
 // The Complex. Distances are in metres.
 var<private> GL: array<u32,70> = array<u32,70>(0u,0u,3051068729u,4945u,55581u,0u,45144989u,0u,1366681550u,19u,11679187u,0u,1969735404u,4177u,39900909u,34344u,57806u,0u,551734796u,104u,3805179014u,32u,3000737033u,104u,1738983948u,8306u,831773165u,18u,3051080972u,4177u,40357388u,0u,6802956u,0u,831773165u,8857618u,6827532u,0u,29u,0u,6450700u,0u,704u,0u,3799959308u,0u,3064332u,0u,3051068729u,4945u,2263404044u,0u,2263404044u,114u,2187904748u,32u,53710u,0u,1578447299u,0u,7873u,0u,779225024u,0u,188622u,0u,104u,0u,4761704u,0u);
-// VENT, POWER, WATER, STORE, STOP, STAIRS
-var<private> WT: array<u32,18> = array<u32,18>(
+// LUFT, STROM, WASSER, LAGER, HALT, TREPPE, VENT, POWER, WATER, STORE, STOP, STAIRS
+var<private> WT: array<u32,36> = array<u32,36>(
+  470818069u, 0u, 0u,
+  404364315u, 22u, 0u,
+  454757151u, 6671u, 0u,
+  252775189u, 26u, 0u,
+  471141138u, 0u, 0u,
+  420420124u, 3865u, 0u,
   471273246u, 0u, 0u,
   253696025u, 26u, 0u,
   253496095u, 26u, 0u,
@@ -498,7 +504,7 @@ fn courses(h: Hit) -> Course {
   let infill = h.mat == 17u;
   let freight = (h.seed & 15u) == 9u;
   let early = (h.seed & 0x1000000u) != 0u;
-  let pitch = select(0.075, 0.161, stone);
+  let pitch = select(0.076, 0.284, stone);
   let y = select(h.lp.y, h.lp.y + h.dim.y, infill);
   let sp = h.dim.y - h.tag.x;
   let back = abs(h.lp.z) > h.dim.z - 0.012;
@@ -519,7 +525,7 @@ fn courses(h: Hit) -> Course {
   let base = row * pitch;
   let high = select(base + pitch,arc,ring && row >= count - 1.0);
   let head = !stone && early && !ring && fract(row * 0.5) > 0.1;
-  let unit = select(select(0.225,0.1125,head),0.34,stone);
+  let unit = select(select(0.231,0.116,head),0.51,stone);
   let run = u + unit * fract(row * 0.5) + 0.048 * (lh(row,hand) - 0.5)
             + 0.028 * bN_[75] + 0.007 * bN_[63] + 0.002 * bN_[62];
   // The two faces on a joint share one displaced edge.
@@ -894,8 +900,8 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
       return wetten(mat0(brick.colour * cav, 0.93 - 0.17 * brick.wet), brick.wet*0.24);
     }
     case 26u: {
-      let w = h.seed % 6u;
-      let letters = array<f32,6>(4.0, 5.0, 5.0, 5.0, 4.0, 6.0)[w % 6u];
+      let w = h.seed % 12u;
+      let letters = array<f32,6>(4.0, 5.0, 6.0, 5.0, 4.0, 6.0)[w % 6u];
       let q = h.lp.xy / 0.081 + vec2f(0.39 * letters - 0.14, 0.5);
       let ink = smoothstep(0.021, -0.016, word(w, q) + 0.04 * bN_[64]);
       let edge = min(h.dim.x - abs(h.lp.x), h.dim.y - abs(h.lp.y));

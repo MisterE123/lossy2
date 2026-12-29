@@ -64,5 +64,5 @@ impl Figure {
     /// m/s one wants to go with this will in this stance
     pub(super) fn pace(&self, will: &Will) -> f32 { let z = &self.sizes; let e = will.effort.clamp(0.0, 1.0); match self.stance {
         Stance::Upright => { let firm = (1.0 - 2.0 * (self.feel.rough - 0.05).max(0.0)).max(0.6); /* nobody strides over boulders as on a road */ let up = ((self.feel.room - 1.05) / 0.65).clamp(0.0, 1.0); (z.walk + (z.run - z.walk) * e * up) * will.pace * firm * (0.5 + 0.5 * up) * (1.0 - 0.65 * self.side.abs()) }
-        Stance::Crawl => z.crawl * (1.0 + 0.5 * e), Stance::Lie => z.lie * (1.0 + 0.4 * e), Stance::Swim => 1.0 } }
+        Stance::Crawl => z.crawl * (1.0 + 0.5 * e) * will.pace, Stance::Lie => z.lie * (1.0 + 0.4 * e) * will.pace, Stance::Swim => 1.0 } }
 }

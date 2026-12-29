@@ -128,15 +128,7 @@ impl Build<'_>{
         let m=if brick {24}else if raw {23}else{CONC};
         // Cast a breast wall into a widened excavation. The arch's
         // springing stands beyond the clear rectangle and the jambs.
-        if !raw && !brick && old.lining=="Concrete" && new.lining=="Concrete" {
-            // Cast headers bear on rebated jambs. The joints are shutter
-            // marks and embedded steel, without a ring of masonry.
-            let cast=if o.door==Door::Steel || o.door==Door::Sealed {5}else{CONC};
-            self.bx(f,[0.,h+0.115,0.],[w+0.31,0.102,thick],cast);
-            for side in [-1.,1.] {
-                self.bx(f,[side*(w+0.102),h*0.5,0.],[0.076,h*0.5,thick],cast);
-            }
-        } else if raw || high>h+0.7 || brick || flank {
+        if raw || high>h+0.7 || brick || flank {
             let rise=(0.48*w).min(if narrow && flank {0.32}else{0.57});
             let spring=if narrow && flank && o.door==Door::Open {h-0.24}else{h-0.12};
             if narrow && flank {
@@ -176,15 +168,14 @@ impl Build<'_>{
                 self.out.add(Prim::vault(f.p,f.q,w,spring,rise-0.07,thick+0.29).carve().layer(7).mat(m).seed(self.key));
             }
         }
-        if transition && (brick || raw || old.year.abs_diff(new.year)>14) {
+        if transition {
             // Saw-cut settlement joint on the old face. Toothed repairs
             // follow the surviving courses instead of covering the arch.
             for k in [-1.,1.]{
                 let q=f.on(k*(w+0.12),0.,-thick,0.);
-                let pitch=if brick {0.075}else{0.24};
-                for j in 0..(h/pitch) as i32 {
+                for j in 0..(h/0.24) as i32 {
                     let width=self.r.range(0.067,0.155);
-                    self.bx(q,[k*width,pitch*(0.5+j as f32),0.],[width,0.5*pitch-0.004,0.038],if brick && j%3!=0{17}else{CONC});
+                    self.bx(q,[k*width,0.119+0.24*j as f32,0.],[width,0.116,0.038],if brick && j%3!=0{17}else{CONC});
                 }
                 for y in [0.28,h-0.24] {
                     self.bx(q,[0.,y,0.],[0.063,0.083,0.046],5);

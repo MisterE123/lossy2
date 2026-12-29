@@ -253,7 +253,7 @@ impl Build<'_> {
                     }
                 }
             }
-            "Workshop"|"Tools"|"Tool store"|"Inspection"|"Scales"|"Repair" => {
+            "Workshop"|"Tools"|"Tool store"|"Inspection"|"Scales" => {
                 // Stock can be brought straight up to a transverse bench
                 // in a broad shop. Keep a service gap behind the vice.
                 let back = l-0.78;
@@ -369,18 +369,6 @@ impl Build<'_> {
                         let a = f.on(k*(w-depth*0.5-0.08), 0., z, -k*FRAC_PI_2);
                         self.item("shelving"); self.shelving(a, (run-0.11).min(4.7), depth, loss, use_=="Cloaks");
                     }
-                }
-            }
-            // When the earlier installation was stripped or the room
-            // shortened by a new door, keep the small tools of the trade.
-            "Fan room"|"Printer"|"Records"|"Orchard"|"Chapel"|"Lamp room"|"Timed vault" => {
-                for k in [side,-side] {
-                    let (z,span)=bay.side(k,0.57);
-                    if span<0.94 {continue}
-                    let q=f.on(k*(w-0.34),0.,z,-k*FRAC_PI_2);
-                    self.shelving(q,(span-0.16).min(2.2),0.49,loss,true);
-                    self.item("stores");
-                    break
                 }
             }
             _ => {}

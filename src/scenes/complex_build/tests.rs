@@ -53,12 +53,12 @@ fn check(plan: &Field, f: Frame, from: f32, to: f32, height: f32, what: &str) {
 }
 
 fn walk(seed: u32) {
-    let d = super::super::complex_map::first_entry(seed);
+    let mut r = Rng::new(&[seed, 87]);
     let mut counts = [0;3];
     let start = Instant::now();
-    for elevation in [-184., -164.] {
-        let centre = world(d.at,elevation);
-        let a = Aabb::around(centre, vec3(43., 9., 43.));
+    for _ in 0..4 {
+        let centre = vec3(r.range(-2400., 2400.), -25., r.range(-2400., 2400.));
+        let a = Aabb::around(centre, vec3(145., 40., 145.));
         let mut plan = Plan::default();
         Complex.plan(seed, &a, &mut plan);
         plan.finish(&a);
@@ -73,16 +73,11 @@ fn walk(seed: u32) {
             }
             for s in &p.spaces {
                 let f = frame(&p, s);
+                if !a.grow(-4.).has(f.p) {continue}
                 if let Shape::Stair {turns, steps_per_flight: n, well, flight_width} = s.shape {
-                    let high = (s.floor[1]-s.floor[0]) as f32;
-                    let split = s.landings.last().map_or(0.,|v|(*v-s.floor[0]) as f32);
-                    let regular = (split/5.).round() as u16*4;
-                    let station = |i:u16| if i<regular {1.25*i as f32}
-                        else {split+(high-split)*(i-regular) as f32/(4*turns-regular).max(1) as f32};
+                    let rise = (s.floor[1]-s.floor[0]) as f32/(turns*4*n) as f32;
                     for i in 0..turns*4 {
-                        let q = f.on(0.,station(i),0.,-((i%4) as f32)*FRAC_PI_2);
-                        if !a.grow(-4.).has(q.p) {continue}
-                        let rise = (station(i+1)-station(i))/n as f32;
+                        let q = f.on(0., i as f32*n as f32*rise, 0., -((i%4) as f32)*FRAC_PI_2);
                         let mid = (well+flight_width) as f32*0.5;
                         check(&plan, q.on(mid, 0.14, -mid, 0.), -0.32, 0.32, 1.75, "landing");
                         for j in 0..n {
@@ -148,7 +143,7 @@ impl Field {
 #[test]
 fn overlapping_plans_agree() {
     for seed in [7, 18, 91] {
-        let p = world(super::super::complex_map::first_entry(seed).at,-182.);
+        let (p, _) = Complex.spawn(seed);
         let shared = Aabb::around(p, vec3(25., 12., 25.));
         let build = |offset| {
             let mut plan = Plan::default();
@@ -174,7 +169,7 @@ fn inspection_views() {
             println!("CAM {name} {},{},{} {y} {pitch}", eye.x, eye.y, eye.z);
         }
     };
-    for p in parcels(7, &Aabb::around(vec3(0.,-184.,0.), vec3(875., 125., 875.))) {
+    for p in parcels(7, &Aabb::around(Vec3::ZERO, vec3(510., 75., 510.))) {
         for s in &p.spaces {
             let f = frame(&p, s);
             let a = yaw(-s.plan.axis);
@@ -214,7 +209,7 @@ fn surface_shader() {
 fn fittings_and_water() {
     let mut sampled = [0; 6];
     for seed in [7, 18, 91] {
-        for p in parcels(seed, &Aabb::around(vec3(0.,-184.,0.), vec3(1060., 125., 1060.))) {
+        for p in parcels(seed, &Aabb::around(Vec3::ZERO, vec3(620., 75., 620.))) {
             for s in &p.spaces {
                 if s.shape != Shape::Room {continue}
                 let kind = match s.usage {
@@ -267,7 +262,7 @@ fn wing_graph() {
         let mut doors = 0;
         let mut linked = 0;
         let start = Instant::now();
-        let bounds = Aabb::around(vec3(0.,-184.,0.),vec3(850.,95.,850.));
+        let bounds = Aabb::around(Vec3::ZERO,vec3(720.,75.,720.));
         let parcels = parcels(seed,&bounds);
         let mut candidates = vec![];
         for p in &parcels {
@@ -321,7 +316,7 @@ fn installed_sources() {
     use std::collections::BTreeSet;
     let mut kinds = BTreeSet::new();
     for seed in [7,18,91] {
-        let window = Aabb::around(vec3(0.,-184.,0.),vec3(780.,80.,780.));
+        let window = Aabb::around(Vec3::ZERO,vec3(650.,80.,650.));
         for p in parcels(seed,&window) {
             for s in &p.spaces {
                 let mut plan = Plan::default();
@@ -356,7 +351,7 @@ fn squeeze() {
     let mut length = 0.;
     let mut peak = 0f32;
     for seed in [7,18,91] {
-        let region = Aabb::around(vec3(0.,-214.,0.),vec3(1200.,94.,1200.));
+        let region = Aabb::around(vec3(0.,-48.,0.),vec3(720.,10.,720.));
         let mut runs = vec![];
         for p in parcels(seed,&region) {
             for s in &p.spaces {
@@ -412,7 +407,7 @@ fn squeeze() {
 #[test]
 fn return_through_a_leaf() {
     let seed=18;
-    let a=Aabb::around(world(super::super::complex_map::first_entry(seed).at,-184.),vec3(110.,25.,110.));
+    let a=Aabb::around(Vec3::ZERO,vec3(275.,60.,275.));
     let mut plan=Plan::default();
     Complex.plan(seed,&a,&mut plan);
     plan.finish(&a);
