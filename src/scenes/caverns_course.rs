@@ -196,6 +196,7 @@ fn even_out(air: &[Air], free: &[u32], hold: &[f32], drink: &[f32], dew: &[(Dew,
 }
 /// water no deeper than this is a wet floor (m)
 const FILM: f32 = 0.012;
+static HOLES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Gas volume per square metre in metres, submerged fine bubbles and
 /// larger ones near the surface. Power is rho*g*Q*lost_head. At an even
 /// grade gravity pays for friction. Only the excess at a change of grade
@@ -312,7 +313,12 @@ fn solve(seed: u32, i: i32, j: i32, high: bool) -> Laid {
         // The water was led over the rock as it was before its springs and holes were dug. What the digging has opened right beside a surface fills as high as that: else the surface ended in a straight line along the cells, and beyond it lay a dry floor lower than the water
         if with.is_some() { loop { let mut rim: Vec<usize> = act.iter().filter(|k| col[**k].is_some_and(|c| c.2)).flat_map(|k| round(*k)).filter(|k| col[*k].is_none()).collect(); rim.sort_unstable(); rim.dedup(); let more: Vec<(usize, Tarn, f32)> = rim.into_iter().filter_map(|k| { let t = round(k).filter_map(|q| col[q].filter(|c| c.2)).max_by(|a, b| a.0.level.total_cmp(&b.0.level))?.0; let p = mid(k, t.level - FILM - 0.008); if raw.d(p) > 0.0 || fl.d(p) <= 0.0 { return None; } let g = fl.cast(p, Vec3::NEG_Y, 1.5)?; Some((k, t, t.level - g.y)) }).collect(); if more.is_empty() { break; } for (k, t, d) in more { col[k] = Some((t, d, true)); act.push(k); } } }
         // three cells into the ground, that the surface reaches it everywhere: the fine shape of sand and rock is not known here. The first cell always; the others only where there is ground on all sides, or water would show behind a thin wall
-        for ring in 0..3 { let mut rim: Vec<usize> = act.iter().flat_map(|k| round(*k)).filter(|k| col[*k].is_none()).collect(); rim.sort_unstable(); rim.dedup(); let shore: Vec<(usize, Tarn, f32, f32, Option<(f32, f32)>)> = rim.into_iter().filter_map(|k| { let (v, p, f) = round(k).filter_map(|q| col[q].filter(|c| c.2).map(|c| (c, part[q], film[q]))).max_by(|a, b| a.0.0.level.total_cmp(&b.0.0.level))?; /* what is too thin to be counted as water is its shore */ if fl.d(mid(k, v.0.level - FILM - 0.008)) > 0.0 { return None; } if ring > 0 && round(k).any(|q| col[q].is_none() && fl.d(mid(q, v.0.level - FILM - 0.008)) > 0.0) { return None; } /* beside a film as low as the lowest of it */ let f = f.and_then(|_| round(k).filter_map(|q| film[q]).min_by(|a, b| a.0.total_cmp(&b.0))); Some((k, v.0, if high { v.1 } else { 0.1 }, p, f)) }).collect(); for (k, t, d, p, f) in shore { col[k] = Some((t, d, true)); part[k] = p; film[k] = f; if high { need[k] = round(k).map(|q| need[q]).fold(f32::INFINITY, f32::min); } act.push(k); } }
+        // Whether a column is wet was decided by its own height. The next cell may stand a few millimetres higher, and by that height the same skin
+        // of water counted as neither water nor shore: a square hole in the middle of a pool. So the shore asks by the column's own height too.
+        let skin = |k: usize, l: f32| me.col[k].iter().any(|a| { let a = *a as usize; !lost[a] && !wet[a] && l - y[a] < 0.03 && y[a] - l < FILM });
+        // And a gap too narrow for the search that finds the columns of air (it asks for 15 mm all round, and looks every 40 mm) is rock for it: here too.
+        let open = |k: usize, l: f32| { let h = l - FILM - 0.008; let d = fl.d(mid(k, h)); if HOLES.load(std::sync::atomic::Ordering::Relaxed) { return d > 0.0; } let known = me.col[k].iter().any(|a| { let a = &air[*a as usize]; h > a.b && h < a.r }); d > if known { 0.0 } else { 0.02 } && !skin(k, l) };
+        for ring in 0..3 { let mut rim: Vec<usize> = act.iter().flat_map(|k| round(*k)).filter(|k| col[*k].is_none()).collect(); rim.sort_unstable(); rim.dedup(); let shore: Vec<(usize, Tarn, f32, f32, Option<(f32, f32)>)> = rim.into_iter().filter_map(|k| { let (v, p, f) = round(k).filter_map(|q| col[q].filter(|c| c.2).map(|c| (c, part[q], film[q]))).max_by(|a, b| a.0.0.level.total_cmp(&b.0.0.level))?; /* what is too thin to be counted as water is its shore */ if open(k, v.0.level) { return None; } if ring > 0 && round(k).any(|q| col[q].is_none() && open(q, v.0.level)) { return None; } /* beside a film as low as the lowest of it */ let f = f.and_then(|_| round(k).filter_map(|q| film[q]).min_by(|a, b| a.0.total_cmp(&b.0))); Some((k, v.0, if high { v.1 } else { 0.1 }, p, f)) }).collect(); for (k, t, d, p, f) in shore { col[k] = Some((t, d, true)); part[k] = p; film[k] = f; if high { need[k] = round(k).map(|q| need[q]).fold(f32::INFINITY, f32::min); } act.push(k); } }
         act.sort_unstable(); let drift = |k: usize| (who[k] != u32::MAX).then(|| go[who[k] as usize]);
         out.extend(act.iter().filter_map(|k| col[*k].map(|q| (*k, q)))/* where a spring or a hole has filled its pool over the border the cells are this course's own: the other does not know of them */ .filter(|(k, q)| who[*k] == u32::MAX && was[*k] || !other(who[*k], *k, q.0.level)).map(|(k, (t, d, open))| Bead { x: ox + (k % n) as i32, z: oz + (k / n) as i32, t, d, open, own: was[k], go: drift(k).or_else(|| round(k).find_map(drift)).unwrap_or_default(), need: need[k], share: part[k], lip: if who[k] != u32::MAX { lips[who[k] as usize] } else { 0 }, under: film[k], bubbles: if who[k] == u32::MAX { Vec2::ZERO } else { bubbles[who[k] as usize] }, sheet: s as u32 })); }
     /* every mouth in `ends` is this course's: it has been made from its own cells */ if std::env::var("LOST").is_ok() { for m in &ends { eprintln!("MOUTH course {i} {j}: {:?} {:.2}", m.does, m.p); } } if std::env::var("PROF").is_ok() { eprintln!("PROF course {i} {j} laid in {:.2?}", t0.elapsed()); } Laid { v: out, mouths: ends }
@@ -322,6 +328,35 @@ fn squares_in(seed: u32, lo: Vec3, hi: Vec3, high: bool) -> Vec<(i32, i32)> { le
 /// all courses whose water may touch an area
 fn laid_in(seed: u32, lo: Vec3, hi: Vec3, high: bool) -> Vec<Arc<Laid>> { squares_in(seed, lo, hi, high).into_iter().map(|(i, j)| course(seed, i, j, high)).collect() }
 #[cfg(test)] mod course_tests { use super::*;
+    #[test]
+    fn no_square_holes_in_a_pool() {
+        HOLES.store(std::env::var("WAS").is_ok(), std::sync::atomic::Ordering::Relaxed);
+        for seed in [7 | GAME, 18 | GAME] {
+            let (mut holes, mut cells, mut first) = (0, 0, vec![]);
+            // the water of one course can end where that of the next one lies: only what all of them leave out is a hole
+            let mut all: HashMap<(i32, i32), Vec<f32>> = HashMap::new();
+            for (i, j) in (-4..=4).flat_map(|i| (-4..=4).map(move |j| (i, j))) { for b in &course(seed, i, j, false).v { all.entry((b.x, b.z)).or_default().push(b.t.level); } }
+            for (i, j) in (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))) {
+                let l = course(seed, i, j, false);
+                let at: HashMap<(i32, i32, u32), &Bead> = l.v.iter().map(|b| ((b.x, b.z, b.sheet), b)).collect();
+                cells += at.len();
+                let mut ask: std::collections::BTreeSet<(i32, i32, u32)> = Default::default();
+                for b in l.v.iter().filter(|b| b.open) { if !at.contains_key(&(b.x + 1, b.z, b.sheet)) { ask.insert((b.x + 1, b.z, b.sheet)); } }
+                for (x, z, s) in ask {
+                    let side: Vec<f32> = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter_map(|(u, v)| at.get(&(x + u, z + v, s)).filter(|b| b.open).map(|b| b.t.level)).collect();
+                    if side.len() < 4 { continue; }
+                    let (lo, hi) = side.iter().fold((9e9f32, -9e9f32), |m, v| (m.0.min(*v), m.1.max(*v)));
+                    if hi - lo > 0.05 { continue; }
+                    if all.get(&(x, z)).is_some_and(|v| v.iter().any(|l| (l - lo).abs() < 0.10)) { continue; }
+                    let c = vec3((x as f32 + 0.5) * WS, lo - 0.005, (z as f32 + 0.5) * WS);
+                    let f = rock_at(seed, c - 1.0, c + 1.0);
+                    if f.d(c) > 0.0 { holes += 1; if first.len() < 9 { first.push((c, f.d(c))); } }
+                }
+            }
+            println!("HOLES seed {}: {holes} in {cells} cells {first:.2?}", seed & !GAME);
+            if !HOLES.load(std::sync::atomic::Ordering::Relaxed) { assert_eq!(holes, 0); }
+        }
+    }
     #[test]
     fn steep_courses_carry_air_and_keep_water() {
         for seed in [7u32, 18, 3] {
