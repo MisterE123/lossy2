@@ -38,6 +38,7 @@ fn leafVertex(vi: u32, ii: u32, lamp: bool) -> LO {
     width += across * select(-1.0, 1.0, projected >= 0.0) * max(0.0, minWidth - abs(projected));
   }
   var p = s.p + width * c.x + s.b * c.y;
+  //KELP if (s.shape==9u) { p=ribbon(q,vi/6u,c,vw.misc.w); }
   var uv = c;
   var index = vi / 6u;
   if (s.shape == 7u) {

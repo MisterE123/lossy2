@@ -7,6 +7,10 @@ impl F { pub(super) fn d(&self, w: Vec3) -> f32 { let c = (w / 2.0).floor(); let
 #[derive(Clone, Copy)]
 pub(super) struct Spot { pub at: Vec3, pub high: f32 }
 impl F {
+    pub(super) fn open(ps: Vec<Prim>, area: &Aabb) -> Self {
+        let g = crate::grid::Grid::build(&ps, area);
+        Self { ps, g, solid: false, thin: 0., relief: None }
+    }
     pub(super) fn complex(ps: Vec<Prim>, area: &Aabb) -> Self {
         let g = crate::grid::Grid::build(&ps, area);
         Self { ps, g, solid: super::complex::Complex.env().solid, thin: 0., relief: None }

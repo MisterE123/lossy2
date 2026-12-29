@@ -4,7 +4,7 @@ use super::*;
 
 impl Build<'_> {
     pub(super) fn lantern(&mut self, s:&Campus,w:&Wing,f:F,detail:Detail) {
-        let side=if w.reverse {-1.}else{1.};
+        let side=1.;
         let g=f.sub(side*w.width*0.5,0.,-s.depth*0.5,side*RIGHT);
         let r=s.depth*0.5+6.;
         let h=w.deck+6.4;
