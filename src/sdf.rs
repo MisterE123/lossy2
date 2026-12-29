@@ -116,8 +116,8 @@ pub fn pile(p: &Prim, w: Vec3, d: f32) -> f32 {
     let hi = s.y - p.par.x;
     let k = -p.par.z;
     let m = s.x.min(s.z);
-    let far = (y - 1.2 * hi - 1.4 * k).max((r - 1.6) * m) * 0.7 - 0.32 * p.round * hi;
-    if far > 0.8 { return far; }
+    let edge = heap_edge(p, l.y, r);
+    if edge > 0.8 { return edge; }
     // Silt adds at most my, then a smooth maximum with lvl.
     let upper = if p.round <= 0.0 { top } else {
         let lvl = -0.05 - 0.6 * (r - 1.0).max(0.0) * m;
@@ -125,15 +125,44 @@ pub fn pile(p: &Prim, w: Vec3, d: f32) -> f32 {
         (top + 0.40 * hi).max(lvl) + b * b * 0.25 / b.max(0.01)
     };
     if (y - upper) * flat + k * -1.4 - d > p.blend { return f32::INFINITY; }
-    heap_close(p, w, l)
+    edge.max(heap_close(p, w, l))
 }
-fn heap_d(p: &Prim, w: Vec3, l: Vec3) -> f32 { let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let far = (y - 1.2 * (s.y - p.par.x) - 1.4 * k).max((len2(l.x / s.x, l.z / s.z) - 1.6) * s.x.min(s.z)) * 0.7 - 0.32 * p.round * (s.y - p.par.x); if far > 0.8 { return far; } heap_close(p, w, l) }
+// Both the placement shortcut and the full field must reach zero at
+// the boundary, even when the height map extends past it.
+fn heap_edge(p: &Prim, y: f32, r: f32) -> f32 {
+    let (radius, top) = p.heap_limits();
+    (y - top).max(r * p.size.x.min(p.size.z) - radius)
+}
+fn heap_d(p: &Prim, w: Vec3, l: Vec3) -> f32 {
+    let edge = heap_edge(p, l.y, len2(l.x / p.size.x, l.z / p.size.z));
+    if edge > 0.8 { return edge; }
+    edge.max(heap_close(p, w, l))
+}
 fn heap_close(p: &Prim, w: Vec3, l: Vec3) -> f32 {
     let s = p.size; let k = -p.par.z; let y = l.y - p.par.x; let v = lump(w); let mut h = pile_h(p, l.x, l.z); if p.round <= 0.0 { return ((y - h) * pile_flat(p) + k * v).max(-l.y - (s.y - p.par.x).min(0.6)); }
     let hi = s.y - p.par.x; let (mx, my) = pile_silt(p, l.x, l.z, h, v); let rel = (h / hi).clamp(0.0, 1.0); let ss = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }; let m = s.x.min(s.z); let g = (1.0 - ((4.0 * l.x / m + 1.7 * v + p.pos.z).sin() + (4.6 * l.z / m - 1.3 * v + p.pos.x).sin()).abs() * 0.9).max(0.0); let scar = 1.0 - ss(0.0, 0.10, rel - 0.60 - 0.16 * v);
     h += mx * (my - 0.07 * hi * scar * ss(0.10, 0.60, rel) - 0.30 * my * g * g);
     let lvl = -0.05 - 0.6 * (len2(l.x / s.x, l.z / s.z) - 1.0).max(0.0) * m; let b = 0.32 * p.round * hi; let e = (b - (h - lvl).abs()).max(0.0); h = h.max(lvl) + e * e * 0.25 / b.max(0.01);
     ((y - h) * pile_flat(p) + k * v * (1.0 - 0.80 * mx)).max(-l.y - (s.y - p.par.x).min(0.6)) }
+#[test]
+fn heap_foot_crosses_zero_at_the_old_cutoff() {
+    // The height map is still negative on both sides of this rim.
+    // A sign change alone would also pass with the old discontinuity.
+    let rot = Quat::from_rotation_y(0.73);
+    let mut p = Prim::ellipsoid(Vec3::ZERO, rot, vec3(4.0, 4.5, 2.0)).loose(0.1, 4.0);
+    p.round = 0.72;
+    p = p.fit();
+    let radius = 1.6 * 2.0 + (0.8 + 0.32 * p.round * 0.5) / 0.7;
+    for axis in [Vec3::X * 2.0, Vec3::Z] {
+        for delta in [-0.002, 0.0, 0.002] {
+            let w = rot * (axis * (radius + delta));
+            assert!(w.cmpge(p.lo).all() && w.cmple(p.hi).all());
+            assert!((prim(&p, w) - delta).abs() < 1e-5);
+            assert!((pile(&p, w, 1.0) - delta).abs() < 1e-5);
+        }
+    }
+}
+
 fn stack_d(p: &Prim, l: Vec3) -> f32 {
     let g = -p.par.z - 10.0; let y = l.y - p.par.x; let base = (y - pile_h(p, l.x, l.z)) * pile_flat(p); if base > 0.85 * g + 0.4 { return base - 0.85 * g; } if base < -0.8 * g { return 0.3 * g; }
     let (cx, cz) = ((l.x / g - 0.5).floor(), (l.z / g - 0.5).floor()); let mut best = (0.20 * g).max(base - 0.85 * g);
