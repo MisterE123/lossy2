@@ -4,7 +4,8 @@ use crate::gpu::Gpu;
 use title::{Deck,Screen};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 /// the places in their order: id, name, one line
-pub const PLACES: [(&str, &str, &str); 17] = [
+pub const MUSEUM: bool = true;
+const LIST: &[(&str, &str, &str)] = &[
     ("caves", "Grottos", "Memories of water and time"),
     ("caverns", "The Caverns, first try", "The older cave, with its map of rooms"),
     ("bunker", "The Complex", "Preservations of a past"),
@@ -21,16 +22,17 @@ pub const PLACES: [(&str, &str, &str); 17] = [
     ("school", "School", ""),
     ("playcastle", "Play", ""),
     ("library", "The Books", "Remembrance of all there was"),
-    ("castle", "The House", "Memories of space")];
+    ("castle", "The House", "Memories of space"),
+    ("museum", "The Museum", "")];
+pub const PLACES: &[(&str, &str, &str)] = LIST.split_at(LIST.len() - (!MUSEUM as usize)).0;
 /// What the place is called on the glass
 pub fn name(id: &str) -> &str { PLACES.iter().find(|p| p.0 == id).map_or(id, |p| p.1) }
 /// Coming into a place: nothing but "Falling" in the dark, then the place itself without a word, and only when one has been there for a while what it is called. Seconds since the dark lifted
 const NAMED: f32 = 3.0; const RISE: f32 = 1.2; const LEAVES: f32 = 9.0; const GONE: f32 = 10.8;
 /// how plainly the name stands there
 fn named(t: f32) -> f32 { ((t - NAMED) / RISE).min((GONE - t) / (GONE - LEAVES)).clamp(0.0, 1.0) }
-const KEYS: [(&str, &str); 22] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F6", "name the spot where you stand"), ("F7", "places you have named; creative mode goes there"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
-#[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Begin, Resume(usize), Title, Tune, Apply, Place(usize), Louder(f32), Checkpoints, Spots, /// the list of named places; a name has been typed; one of them is to be forgotten
-    Places, Named, Forget(usize), /// jump to one of the spots of this place
+const KEYS: [(&str, &str); 20] = [("V", "survival or creative (fly, through rock too)"), ("F5", "set a checkpoint"), ("F9", "checkpoints: yours, and those set by themselves"), ("F3", "notes on the screen, for recordings"), ("G", "finder: features measured in this cave"), ("W A S D", "walk"), ("Shift", "run"), ("Space", "jump; hold against rock to climb"), ("C or Ctrl", "stoop"), ("Z or X", "crawl"), ("F", "torch"), ("R, held", "back to the edge you dropped from"), ("E", "take the book before you; put it back; pull a switch"), ("Page Up, Page Down", "previous, next place"), ("1 to 9, 0", "first ten places"), ("T", "spots inside this place"), ("[  ]", "previous, next spot"), ("M, minus, equals", "sound off, softer, louder"), ("F11", "whole screen"), ("Esc or Tab", "pause menu")];
+#[derive(PartialEq, Clone, Copy)] pub enum Pick { None, Begin, Resume(usize), Title, Tune, Apply, Place(usize), Louder(f32), Checkpoints, Spots, /// jump to one of the spots of this place
     Spot(usize), Credits, Quit, Close }
 #[derive(PartialEq, Clone, Copy)] enum Page { Shut, List, Spots, Credits }
 struct Sheet { w: usize, h: usize, px: Vec<u8> }
@@ -42,12 +44,23 @@ impl Sheet {
 }
 fn width(f: &FontRef, s: &str, size: f32) -> f32 { let sf = f.as_scaled(PxScale::from(size)); s.chars().map(|c| sf.h_advance(f.glyph_id(c))).sum() }
 fn wrapped(f: &FontRef, s: &str, size: f32, w: f32) -> Vec<String> { let mut v = vec![String::new()]; for word in s.split_whitespace() { let l = v.last_mut().unwrap(); let t = if l.is_empty() { word.to_string() } else { format!("{l} {word}") }; if width(f, &t, size) > w && !l.is_empty() { v.push(word.into()); } else { *l = t; } } v }
+/// Ink for a plate in the world, in the same face as the reading screen.
+/// Four bits per pixel, eight pixels to a word, left to right.
+pub fn plate(lines: &[&str]) -> Vec<u32> {
+    let f = FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap();
+    let mut sheet = Sheet { w: 768, h: 288, px: vec![0; 768 * 288 * 4] };
+    for (i, &s) in lines.iter().enumerate() {
+        let size = if i == 0 { 57.0 } else { 36.0 };
+        let scale = size * (708.0 / width(&f, s, size).max(1.0)).min(1.0);
+        sheet.text(&f, s, 30.0, 61.0 + i as f32 * 46.0, scale, [1.0; 3], 1.0);
+    }
+    sheet.px.chunks_exact(32).map(|row| row.chunks_exact(4).enumerate()
+        .fold(0, |v, (i, p)| v | ((p[3] >> 4) as u32) << (i * 4))).collect()
+}
 struct Glass { pipe: wgpu::RenderPipeline, layout: wgpu::BindGroupLayout, ub: wgpu::Buffer }
 pub struct Menu { pub deck: Deck, page: Page, scroll: f32, mouse: (f32, f32), rows: Vec<(f32, f32, f32, f32, usize)>, face: FontRef<'static>, slant: FontRef<'static>, glass: Option<Glass>, srgb: bool, tex: Option<(wgpu::Texture, wgpu::BindGroup, (u32, u32))>, drawn: String,
     /// seconds since the place was entered; what is said of the volume and for how long
     since: f32, said: f32, /// a few words about what is before him: large, small, how plainly
-    /// the name being typed for a spot; the list is that of the named places
-    pub naming: Option<String>, pub own: bool,
     word: Option<(String, String, f32)>, volume: f32, place: String, going: bool, veil: f32, /// the veil has begun to lift: it never comes back before the next journey
     lifted: bool, /// how long one waits in the dark at most for the place to be there
     pub patience: f32, dark: f32, late: f32, /// by the clock on the wall: while a place is made a picture may take longer than the tenth of a second that the game counts for it
@@ -69,26 +82,17 @@ impl Menu {
         Self::paper(Some(glass),format!("{format:?}").ends_with("Srgb"))
     }
     fn paper(glass:Option<Glass>,srgb:bool)->Self {
-        Menu { naming: None, own: false, deck: Deck::new(), page: Page::Shut, scroll: 0.0, mouse: (0.0, 0.0), rows: vec![], face: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap(), slant: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed-Italic.ttf")).unwrap(), glass, srgb, tex: None, drawn: String::new(), since: 0.0, said: 0.0, word: None, volume: 1.0, place: String::new(), going: false, veil: 1.0, lifted: false, patience: 3.0, dark: 0.0, late: 0.0, wall: std::time::Instant::now(), spots: vec![], spot: 0, now: None, over: None, faint: 0.0, title: None, falls: false, fell: 0.0, told: None, slip: None, slipped: String::new() }
+        Menu { deck: Deck::new(), page: Page::Shut, scroll: 0.0, mouse: (0.0, 0.0), rows: vec![], face: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed.ttf")).unwrap(), slant: FontRef::try_from_slice(include_bytes!("../assets/DejaVuSerifCondensed-Italic.ttf")).unwrap(), glass, srgb, tex: None, drawn: String::new(), since: 0.0, said: 0.0, word: None, volume: 1.0, place: String::new(), going: false, veil: 1.0, lifted: false, patience: 3.0, dark: 0.0, late: 0.0, wall: std::time::Instant::now(), spots: vec![], spot: 0, now: None, over: None, faint: 0.0, title: None, falls: false, fell: 0.0, told: None, slip: None, slipped: String::new() }
     }
     pub fn is_open(&self) -> bool { self.page != Page::Shut }
     pub fn open(&mut self) { self.root(Screen::Pause); }
     pub fn root(&mut self,p:Screen) { self.deck.root(p); self.page=Page::List; self.dirty(); }
     pub fn dirty(&mut self) { self.rows.clear(); self.drawn.clear(); }
-    pub fn editing(&self)->bool { self.page==Page::Spots && self.naming.is_some() || self.page==Page::List && self.deck.editing }
+    pub fn editing(&self)->bool { self.page==Page::List && self.deck.editing }
     pub fn input(&mut self,c:winit::keyboard::KeyCode,text:&str,ctrl:bool)->Pick {
         use winit::keyboard::KeyCode::*;
         self.dirty();
         if self.page==Page::List { return self.deck.key(c,text,ctrl); }
-        if self.page==Page::Spots { if let Some(t)=&mut self.naming {
-            match c {
-                Escape|Tab=>self.naming=None, Enter|NumpadEnter=>if !t.trim().is_empty() { return Pick::Named; },
-                Backspace=>{ t.pop(); } Delete=>t.clear(),
-                KeyV if ctrl=>if let Some(v)=title::clipboard(None) { self.insert(&v); },
-                _ if !ctrl=>self.insert(text), _=>{}
-            }
-            return Pick::None;
-        } if self.own && c==Delete { return Pick::Forget(self.spot); } }
         match c {
             Escape|Tab=>self.back(), ArrowUp|KeyW=>self.step(-1), ArrowDown|KeyS=>self.step(1),
             ArrowLeft=>self.step(-20), ArrowRight=>self.step(20),
@@ -97,9 +101,7 @@ impl Menu {
         }
         Pick::None
     }
-    /// what is typed goes into the line that is being written
-    pub fn insert(&mut self,t:&str) { if let Some(n)=&mut self.naming { n.extend(t.chars().filter(|c|!c.is_control())); while n.chars().count()>40 { n.pop(); } } else { self.deck.insert(t); } self.dirty(); }
-    pub fn open_spots(&mut self) { self.naming=None;  if self.page==Page::Shut { self.deck.root(Screen::Pause); } self.dirty(); self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
+    pub fn open_spots(&mut self) { if self.page==Page::Shut { self.deck.root(Screen::Pause); } self.dirty(); self.page = Page::Spots; self.spot = self.now.unwrap_or(0); }
     /// What stands in the list, which of it is where he jumped last, and what is said over it. fresh: another list than before; else the same one has grown, and the hand stays on what it was on
     pub fn list(&mut self, v: Vec<String>, now: Option<usize>, over: Option<String>, fresh: bool) { self.now = now; self.over = over; if fresh { self.spots = v; self.spot = now.unwrap_or(0); self.drawn.clear(); } else if v != self.spots { let word = |s: &String| s.split("   ").next().unwrap_or("").to_string(); if let Some(k) = self.spots.get(self.spot).map(word) { self.spot = v.iter().position(|q| word(q) == k).unwrap_or(0); } self.spots = v; self.drawn.clear(); } }
     /// a word in the corner for a moment
@@ -146,7 +148,7 @@ impl Menu {
     pub fn click(&mut self)->Pick {
         let hit=self.hit(); self.dirty();
         if self.page==Page::Credits { self.back(); }
-        else if self.page==Page::Spots { if self.naming.is_some() { return Pick::None; } if let Some((k,_))=hit { return Pick::Spot(k); } self.back(); }
+        else if self.page==Page::Spots { if let Some((k,_))=hit { return Pick::Spot(k); } self.back(); }
         else if let Some((k,d))=hit { self.deck.at=k; return self.deck.take(d,false); }
         else { self.deck.editing=false; }
         Pick::None
@@ -164,7 +166,7 @@ impl Menu {
             let foot = h as f32 - 54.0 * u; s.wash(0.0, foot, w as f32, h as f32, [0.012; 3], |_| 1.0); s.text(&i, "Wheel or arrow keys to read on. Esc to go back.", x, h as f32 - 20.0 * u, 17.0 * u, DIM, 1.0); return s;
         }
         if self.page == Page::Spots {
-            s.wash(0.0, 0.0, w as f32, h as f32, [0.010; 3], |x| 0.88 - 0.30 * x); let x = 90.0 * u; let name = PLACES.iter().find(|p| p.0 == self.place).map(|p| p.1).unwrap_or(""); s.text(&f, name, x, 96.0 * u, 40.0 * u, INK, 1.0); let asked = self.naming.as_ref().map(|t| format!("What is this spot called?   {t}_      Enter keeps it, Esc does not.")); s.text(&i, if let Some(t) = &asked { t.as_str() } else if let Some(o) = &self.over { o.as_str() } else if self.spots.is_empty() { "Still looking for spots worth a visit. A few seconds." } else { "Jump to a spot. While walking, [ and ] take you to the previous and the next one." }, x, 130.0 * u, 20.0 * u, DIM, 1.0);
+            s.wash(0.0, 0.0, w as f32, h as f32, [0.010; 3], |x| 0.88 - 0.30 * x); let x = 90.0 * u; let name = PLACES.iter().find(|p| p.0 == self.place).map(|p| p.1).unwrap_or(""); s.text(&f, name, x, 96.0 * u, 40.0 * u, INK, 1.0); s.text(&i, if let Some(o) = &self.over { o.as_str() } else if self.spots.is_empty() { "Still looking for spots worth a visit. A few seconds." } else { "Jump to a spot. While walking, [ and ] take you to the previous and the next one." }, x, 130.0 * u, 20.0 * u, DIM, 1.0);
             let (per, wide) = (20usize, 350.0 * u); let first = (self.spot / per).saturating_sub(3) * per; for (k, t) in self.spots.iter().enumerate().skip(first).take(per * 4) { let (c, l) = ((k - first) / per, k % per); let (px, y) = (x + c as f32 * wide, 185.0 * u + l as f32 * 32.0 * u); let on = k == self.spot; self.rows.push((px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, k)); if on { s.wash(px - 14.0 * u, y - 23.0 * u, px + wide - 24.0 * u, y + 9.0 * u, WARM, |t| 0.16 * (1.0 - t)); } let mut z = 20.0 * u; while width(&f, t, z) > wide - 44.0 * u && z > 11.0 * u { z -= 1.0; } s.text(&f, &title::fit(&f,t,z,wide-44.0*u,false), px, y, z, if on || self.now == Some(k) { WARM } else { INK }, 1.0); }
             if self.spots.len() > per * 4 { s.text(&i, "Arrow keys or wheel for more", x, h as f32 - 30.0 * u, 17.0 * u, DIM, 1.0); } return s;
         }
@@ -221,7 +223,7 @@ impl Menu {
                     for (k,id) in ["caverns","caves","forest","library"].into_iter().enumerate() {
                         let stand=crate::stay::Stand::eye(glam::Vec3::ZERO,0.0,0.0);
                         m.deck.worlds.push(crate::saves::Point { auto:false, mode:crate::mode::Mode::Creative, word:String::new(), id:id.into(), seed:1073741823-k as u32,
-                            stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true, name:String::new(), gone:false });
+                            stand, torch:true, when:crate::saves::now()-(k as u64+1)*50000, safe:true });
                     }
                 }
                 m.root(p); save(label,m.sheet(w,h));

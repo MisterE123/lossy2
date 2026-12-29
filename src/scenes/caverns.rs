@@ -5,6 +5,7 @@
 use super::*;
 use std::{collections::HashMap, f32::consts::PI, sync::{Arc, Mutex, OnceLock}};
 #[path = "strata.rs"] mod strata;
+#[path = "museum/loans.rs"] pub(super) mod loans;
 pub struct Caverns;
 
 // materials: the same numbers are used in shaders/caverns.wgsl

@@ -19,7 +19,11 @@ fn drops_in(raw: Vec<Drip>, a: &Aabb, out: &mut Plan) {
         d.floor = g; d.land = g; let m = f.who(g + Vec3::Y * 0.01, &|_| false).1.map_or(LIME, |p| p.mat); d.bare = match m { SAND | MUD => Fell::Soft, DRIP | FLOW | FALL | CURTAIN => Fell::Wet, _ => Fell::Rock }; d.on = d.bare;
         *found[i].lock().unwrap() = Some(d); });
     /* what hangs together has one lowest point, and two leaks beside each other share it */ let mut o: Vec<Drip> = vec![]; for d in found.into_iter().filter_map(|d| d.into_inner().unwrap()) { if let Some(e) = o.iter_mut().find(|e| e.tip.distance(d.tip) < 0.06) { if d.period < e.period { *e = d; } } else { o.push(d); } }
-    out.drips = o; out.settle(None); /* what everyday water covers never drips */ out.drips.retain(|d| d.on != Fell::Drowned); for d in &out.drips { let mut a = Alive { pos: d.tip, kind: 3, size: Vec3::splat(0.4), count: 9, color: Vec3::ZERO, seed: d.seed % 4096, par: vec4(d.period, d.phase, 0.0, d.size) }; d.shows(&mut a); out.alive.push(a); }
+    out.drips = o; out.settle(None); /* what everyday water covers never drips */ out.drips.retain(|d| d.on != Fell::Drowned); for d in &out.drips { out.alive.push(falling_drop(d)); }
+}
+fn falling_drop(d: &Drip) -> Alive {
+    let mut a = Alive { pos: d.tip, kind: 3, size: Vec3::splat(0.4), count: 9, color: Vec3::ZERO, seed: d.seed % 4096, par: vec4(d.period, d.phase, 0.0, d.size) }; d.shows(&mut a);
+    a
 }
 #[cfg(test)] mod drop_tests { use super::*;
     /// Drops fall from the rock and land on something, at a pace one can hear. AT=x,y,z SEED=n

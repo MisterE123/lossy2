@@ -20,7 +20,6 @@ A file that is not listed here with author and licence is not used. "In the game
 | Lycoris radiata | Ethan (superspl.at/user/ethan3111) | https://superspl.at/scene/d56d3c8b | CC BY 4.0 (licence file in the download, 28 Dec 2026) | teacher for grass with fallen leaves; nothing derived yet |
 | stumpy | Emilia Toland (superspl.at/user/mildew) | https://superspl.at/scene/2409e34b | CC BY 4.0 (licence file in the download, 28 Dec 2026) | teacher for lawn, leaves, roots; nothing derived yet |
 | CoolRock | Tyler Flannery (superspl.at/user/atlasrecon) | https://superspl.at/scene/de3bf66b | CC BY 4.0 (licence file in the download, 28 Dec 2026) | teacher for bare earth and rock, Chavies, Kentucky; nothing derived yet |
-| Lingonberry / Puolukka | ippeli (superspl.at/user/ippeli) | https://superspl.at/scene/40c11c8c | CC BY 4.0 (licence file in the download, 28 Dec 2026) | teacher for moss, lichen and heath; nothing derived yet |
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ . What was changed: patches cut out, light and tint reduced, relief taken from the splats, pieces recombined.
 

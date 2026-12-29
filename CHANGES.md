@@ -4,17 +4,13 @@
 
 Names, daylight, clear ice, and a better coast.
 
-- **Named places.** F6 names the spot where you stand, F7 lists them all, from every world. Only creative mode can go to one. They lie in "Lossy 2 places.txt" beside the game.
-- **Fallen rock.** Blocks and rubble are of the rock of their own cave now.
-- **The finder knows the sea.** Sea caves stand among the kinds of cave, and "The sea" has open water, beaches and stacks.
 - The game opens with its name, then a dark screen, "Falling", and then the caves. Three seconds after one has really arrived somewhere, that place says its name.
 - Openings to the air: limestone in beds with streaks where water runs down, washed earth below them, and ferns that grow by rule from their own number.
-- No more black holes in walls of ice.
 - Glaciers have windows of clear ice. One looks into it, with bubbles, cracks and stones held at their true depth.
 - The coast: cliffs in beds with undercut feet, waves made of many small ones, foam that lies along the rock, wet marks that follow the swell. It takes about a third of the time to light that it took in BC.
 - No white or black threads where rock stands against the sea: what is rock and what is water is now told by the exact surface.
 
-Known: the far sea is too smooth, its reflections have hard edges, slivers can stand beside a sea stack, and spray is only a look of the rock. Some mouths of sea caves are nearly rectangular. White water on steep streams looks like foam laid on, and some waterfalls look broken: all falling water is being built anew. The first start takes some minutes.
+Known: the far sea is too smooth, and spray is only a look of the rock. Some mouths of sea caves are nearly rectangular. White water on steep streams looks like foam laid on. The first start takes some minutes.
 
 ## BC
 

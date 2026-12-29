@@ -36,23 +36,14 @@ fn torchAt(p: vec3f) -> vec4f { let v = vw.tpos.xyz - p; let r = length(v); let 
 var<private> part: f32; // how much of the first look round was blocked (0..1): in between, the edge of a shadow runs here
 var<private> shE: f32 = -1.0; var<private> shK_: bool = false; /* the shadow is known already (shE), though the rest is asked for in short */
 var<private> gap: f32; // how far before the surface the thing stands that takes its light
-var<private> bladeShadow: bool;
 fn lit(p: vec3f, g: vec3f, h0: f32, j: vec2f, taps: i32) -> f32 {
-  bladeShadow = false;
-  gap = 0.0;
-  part = 0.0;
   let c = vw.tvp * vec4f(p, 1.0); if (c.w <= 0.02) { return 1.0; } let q = c.xy / c.w; if (any(abs(q) > vec2f(0.995))) { return 1.0; } let sz = vec2f(textureDimensions(shad)); let uv = (q * vec2f(0.5, -0.5) + 0.5) * sz; let me = c.w;
   let r0 = vec3f(vw.tvp[0].x, vw.tvp[1].x, vw.tvp[2].x); let r1 = vec3f(vw.tvp[0].y, vw.tvp[1].y, vw.tvp[2].y); let r3 = vec3f(vw.tvp[0].w, vw.tvp[1].w, vw.tvp[2].w); let kk = 1.0 / dot(r0, r0); let C = dot(g, p - vw.tpos.xyz); let air = dot(g, g) < 0.5; var A = vec3f(0.0, 0.0, 1.0 / me); var H = me; if (!air) { A = vec3f(dot(g, r0) * kk, dot(g, r1) * kk, dot(g, r3)) / select(C, -1e-4, abs(C) < 1e-4); H = abs(C); }
-  let ca = cos(j.x * 6.283); let sa = sin(j.x * 6.283); var rad = 1.6; var bd = 0.0; var bn = 0.0; var s = 0.0; let ns = select(0, 6, taps > 1);
+  let ca = cos(j.x * 6.283); let sa = sin(j.x * 6.283); var rad = 1.6; var bd = 0.0; var bn = 0.0; var s = 0.0; let ns = select(0, 6, taps > 1); gap = 0.0; part = 0.0;
   for (var i = 0; i < ns + taps; i++) { let first = i < ns; var o = vec2f(0.0);
     if (first) { let a = f32(i) * 2.4 + j.y * 6.283; o = vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 6.0) * 7.0; } else { if (i == ns && ns > 0) { if (bn < 0.5) { return 1.0; } part = bn / 6.0; bd /= bn; gap = me - bd; rad = clamp((me - bd) / bd * 0.024 / me * sz.x * 0.42 * 1.2, 2.2, 16.0); } let m = i - ns; let a = f32(m) * 2.399963; let rr = sqrt((f32(m) + 0.5) / f32(taps)) * rad; let o0 = vec2f(cos(a), sin(a)) * rr; o = vec2f(o0.x * ca - o0.y * sa, o0.x * sa + o0.y * ca); }
-    let t = vec2i(clamp(uv + o, vec2f(0.0), sz - 1.0)); let z = textureLoad(shad, t, 0); let w = 0.05 / max(z, 1e-5); let nd = ((vec2f(t) + 0.5) / sz - 0.5) * vec2f(2.0, -2.0); let iw = A.x * nd.x + A.y * nd.y + A.z; let hi = select(0.0, (1.0 - w * iw) * H, iw > 1e-5); let leaf = fld.more.w != 0u && (bitcast<u32>(z) & 2047u) == 0x435u;
-    let bias = select(h0, 0.00065 + 0.0011 * me, leaf);
-    let b = hi > bias;
-    // Retain the filtered silhouette for a leaf. The distance march
-    // would sample the same empty space behind every tooth and stem.
-    if (b && leaf) { bladeShadow = true; }
-    if (first) { if (b) { bd += min(w, me * 0.999); bn += 1.0; } } else { s += 1.0 - smoothstep(bias, bias * 2.6, hi); } } return s / f32(taps);
+    let t = vec2i(clamp(uv + o, vec2f(0.0), sz - 1.0)); let w = 0.05 / max(textureLoad(shad, t, 0), 1e-5); let nd = ((vec2f(t) + 0.5) / sz - 0.5) * vec2f(2.0, -2.0); let iw = A.x * nd.x + A.y * nd.y + A.z; let hi = select(0.0, (1.0 - w * iw) * H, iw > 1e-5); let b = hi > h0;
+    if (first) { if (b) { bd += min(w, me * 0.999); bn += 1.0; } } else { s += 1.0 - smoothstep(h0, h0 * 2.6, hi); } } return s / f32(taps);
 }
 fn ggx(n: vec3f, v: vec3f, l: vec3f, alb: vec3f, rough: f32, metal: f32, soft: f32) -> vec3f { let h = normalize(v + l); let nv = max(dot(n, v), 0.02); let nl = max(dot(n, l), 0.0); let nh = max(dot(n, h), 0.0); let vh = clamp(dot(v, h), 0.0, 1.0); let a = max(rough * rough + soft, 0.003); let a2 = a * a; let D = a2 / (PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0)); let k = a * 0.5; let G = 1.0 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k) * 4.0); let f0 = mix(vec3f(0.04), alb, metal); let F = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0); return (alb * (1.0 - metal) * (1.0 - F) / PI + F * D * G) * nl; }
 // The edge of a torch shadow, exactly: the shadow map only knows splats, and a thin thing made of splats throws a row of dots. Here the way to the torch is felt along the solids themselves, past the place where the map says something stands.
@@ -171,7 +162,6 @@ fn closerB(s0: Px, d: vec3f, c: vec2i, had0: f32, step: u32) -> Px {
   let m = scene_material(p, n, ng, h, Ctx(sat(s.bend), sat(-s.bend), s.sky, 0.0)); if (max(m.glow.x, max(m.glow.y, m.glow.z)) > 0.02) { return s; }
   /* clear ice has melted smooth: the slope over some cells, else every one of them would bend the light its own way */
   //CAST if (h.mat >= CASTS && mixI_ * castC_ > 0.3) { let k = h.mat & 0x7fffffffu; n = castN(k, p, n, castCell(k) * 4.0); }
-  //CAST if (corrosion_.w > 0.0) { n = normalize(n + corrosion_.xyz); }
   M = Mem(s.r, on, mm.x - v0, clamp(m.albedo, vec3f(0.0), vec3f(1.0)), n, ng, clamp(m.rough, 0.04, 1.0), sat(m.metal), 1.0, 0.0, 0u, mixI_, 1.0, wide);
   //CAST M.lone = sat((castR_ - castD_) / 0.005); if (h.mat >= CASTS) { M.clear = castC_; M.k = (h.mat & 0x7fffffffu) + 1u; M.open = castOpen(h.mat & 0x7fffffffu, p, n); } else if (h.mat != 2u && h.mat != 4u && h.mat != 19u) { /* neither mud nor sand: nothing leaves a dent in it (trod) */ M.k = HARD; }
   //GLACIER if (h.mat < CASTS && mixI_ > 0.5) { M.clear = iceWindow_; M.open = iceFoot_; }
@@ -242,16 +232,17 @@ fn shadeAt(c: vec2i) -> u32 { let z = textureDimensions(ga); return z.x * z.y + 
 @compute @workgroup_size(8, 8) fn shades(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) li: u32) {
   EYE = vw.eye.xyz; let c = vec2i(g.xy); var k = 0xffffffffu;
   if (all(g.xy < textureDimensions(ga))) { let d = ray(vec2f(c) + 0.5); var e = vec2f(1.0, 0.0); let s = found(fetch(c, d), d, c);
-    if (s.ok && vw.torch.w > 0.0 && torchAt(s.p).w > 1e-5) { let j = h33(vec3f(vec2f(c) + 0.5, vw.misc.x)); e.x = lit(s.p, s.g, 0.009 + s.r * 0.003, j.xy, 10); e.y = gap; /* what stands less than a hand's breadth before the surface is nothing but the surface itself: the rows in which its splats lie, one step of the net higher than the next. They drew dotted lines over whole floors, and the exact look (rims) leaves so near a thing alone */ if (fld.dim.w == 1u && !bladeShadow) { e.x = mix(1.0, e.x, smoothstep(0.02 + 0.006 * s.r, 0.045 + 0.013 * s.r, gap)); }
-      // Six blockers and no transmitted light: well inside the umbra.
-      // A blocker close to the torch already covers a broad penumbra.
-      let penumbra = gap / max(s.r, 0.05);
-      let refine = fld.more.w == 0u || ((part < 1.0 || e.x > 0.05) && penumbra < 0.26);
-      if (refine && !bladeShadow && part > 0.01 && e.x < 0.98 && gap > 0.05 && s.r < vw.px.w * 1.75 && s.metal > -0.2 && (fld.dim.w == 1u || fld.more.y == 0u)) { k = atomicAdd(&wn, 1u); } }
+    if (s.ok && vw.torch.w > 0.0 && torchAt(s.p).w > 1e-5) { let j = h33(vec3f(vec2f(c) + 0.5, vw.misc.x)); e.x = lit(s.p, s.g, 0.009 + s.r * 0.003, j.xy, 10); e.y = gap; /* what stands less than a hand's breadth before the surface is nothing but the surface itself: the rows in which its splats lie, one step of the net higher than the next. They drew dotted lines over whole floors, and the exact look (rims) leaves so near a thing alone */ if (fld.dim.w == 1u) { e.x = mix(1.0, e.x, smoothstep(0.02 + 0.006 * s.r, 0.045 + 0.013 * s.r, gap)); } if (part > 0.01 && e.x < 0.98 && gap > 0.05 && s.r < vw.px.w * 1.75 && s.metal > -0.2 && (fld.dim.w == 1u || fld.more.y == 0u)) { k = atomicAdd(&wn, 1u); } }
     todo[shadeAt(c)] = pack2x16unorm(vec2f(e.x, e.y / FARGAP)); }
   workgroupBarrier(); if (li == 0u) { let n = atomicLoad(&wn); if (n > 0u) { let at = atomicAdd(&argsW[3], n); wat = at; atomicMax(&argsW[0], (at + n + 63u) / 64u); } } workgroupBarrier(); if (k != 0xffffffffu) { todo[wat + k] = g.x | (g.y << 16u); } }
 @compute @workgroup_size(64) fn rims(@builtin(global_invocation_id) g: vec3u) {
-  if (g.x >= argsR[3]) { return; } EYE = vw.eye.xyz; let u = todo[g.x]; let c = vec2i(vec2u(u & 0xffffu, u >> 16u)); let d = ray(vec2f(c) + 0.5); let s = found(fetch(c, d), d, c); let at = shadeAt(c); let e = unpack2x16unorm(todo[at]); shE = e.x; gap = e.y * FARGAP; todo[at] = pack2x16unorm(vec2f(edge(s.p, s.g), e.y)); }
+  if (g.x >= argsR[3]) { return; } EYE = vw.eye.xyz; let u = todo[g.x]; let c = vec2i(vec2u(u & 0xffffu, u >> 16u)); let d = ray(vec2f(c) + 0.5); let s = found(fetch(c, d), d, c); let at = shadeAt(c); let e = unpack2x16unorm(todo[at]); shE = e.x; gap = e.y * FARGAP; var shade = edge(s.p, s.g);
+  // The distance field contains no fronds. Keep the filtered torch
+  // silhouette when a separate leaf occludes rock behind it.
+  if (fld.more.w != 0u) {
+    shade = min(shade, mix(1.0, shE, 0.92 * smoothstep(0.05, 0.14, gap)));
+  }
+  todo[at] = pack2x16unorm(vec2f(shade, e.y)); }
 fn radiance(s: Px, d: vec3f, j: vec3f, full: bool) -> vec3f {
   let v = -d; var n = s.n; let leaf = s.metal < -0.2; let thru = select(0.0, sat(s.bend * 0.5 + 0.5), leaf); let metal = max(s.metal, 0.0); if (leaf && dot(n, v) < 0.0) { n = -n; } if (dot(n, v) < 0.02) { n = normalize(n + v * (0.04 - dot(n, v))); } var L = s.alb * s.irr / PI; let h0 = 0.009 + s.r * 0.003;
   if (vw.torch.w > 0.0) { let t = torchAt(s.p); if (t.w > 1e-5) { var sh = shE; if (!full && !shK_) { sh = lit(s.p, s.g, h0, j.xy, 5); } let near = (1.0 - sh) * exp(-gap * 2.6) * 0.48 * mix(s.ao, 1.0, 0.35); // a nook in a lit wall gets light from the wall round it

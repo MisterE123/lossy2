@@ -59,9 +59,12 @@ pub trait Scene: Send + Sync {
     fn seeker(&self, _seed: u32, _k: usize) -> Option<Seek> { None }
     fn views(&self, seed: u32) -> Vec<(String, Vec3, f32, f32)> { let (p, y) = self.spawn(seed); vec![("spawn".into(), p, y, 0.0)] }
 }
-#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; pub mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle; mod forms;
+#[cfg(test)] mod walk; mod proof; mod sample; mod sewers; mod bunker; pub mod caverns; mod dark; mod aquarium; mod pools; mod beach; mod rig; mod lot; mod meadow; mod forest; mod school; mod playcastle; mod library; mod castle; mod forms; mod museum;
 // keys 1 to 9 and 0 in the game, in this order; page up and page down go through all of them
-pub fn all() -> Vec<Box<dyn Scene>> { vec![Box::new(caverns::Caves), Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms)] }
+pub fn all() -> Vec<Box<dyn Scene>> { let mut scenes: Vec<Box<dyn Scene>> = vec![Box::new(caverns::Caves), Box::new(caverns::Caverns), Box::new(bunker::Bunker), Box::new(sewers::Sewers), Box::new(dark::Dark), Box::new(aquarium::Aquarium), Box::new(pools::Pools), Box::new(beach::Beach), Box::new(rig::Rig), Box::new(lot::Lot), Box::new(meadow::Meadow), Box::new(forest::Forest), Box::new(lot::Trailer), Box::new(school::School), Box::new(playcastle::PlayCastle), Box::new(library::Library), Box::new(castle::Castle), Box::new(proof::Proof), Box::new(sample::Sample), Box::new(forms::Forms)];
+    if crate::menu::MUSEUM { scenes.push(Box::new(museum::Museum::default())); }
+    scenes
+}
 /// benches, not places: left out of the menu and of leafing through
 pub const BENCHES: [&str; 3] = ["proof", "sample", "forms"];
 pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id() == id) }
@@ -69,6 +72,5 @@ pub fn get(id: &str) -> Option<Box<dyn Scene>> { all().into_iter().find(|s| s.id
 /// what a scene does not say about itself
 pub fn with_defaults(mut t: String) -> String {
     for (f, d) in [("fn scene_sky(", "fn scene_sky(d: vec3f) -> vec3f { return vec3f(0.0); }"), /* how far scene_macro may set a surface back outside the box of the solid it belongs to */ ("var<private> EYE", "var<private> EYE: vec3f;"), ("const REACH_", "const REACH_: f32 = 0.10;"), /* does this material bear the broad shape of scene_macro (y: par.y)? Then what lies on such a wall gets it from the wall */ ("fn scene_rock(", "fn scene_rock(m: u32, y: f32) -> bool { return false; }"), /* what water can stir up from the floor here (flow.wgsl) */ ("fn scene_bed(", "fn scene_bed(p: vec3f, h: Hit) -> u32 { return 0u; }"), ("fn scene_haze(", "fn scene_haze(d: vec3f) -> vec3f { return scene_sky(d); }"), ("fn scene_exposure(", "fn scene_exposure(p: vec3f) -> f32 { return 0.0; }"), ("fn scene_lit(", "fn scene_lit(p: vec3f, n: vec3f, t: f32) -> vec3f { return vec3f(0.0); }"),
-        ("fn scene_calcite(", "fn scene_calcite(m: Mat, p: vec3f, n: vec3f) -> Mat { return m; }"),
         ("fn scene_alive(", "fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft { var s: Soft; return s; }"), ("fn scene_caus(", "fn scene_caus(p: vec3f, n: vec3f, t: f32) -> f32 { return 1.0; }"), ("fn scene_leaf(", "fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf { var s: Leaf; s.n = vec3f(0.0, 1.0, 0.0); return s; }")] { if !t.contains(f) { t += "\n"; t += d; } } t + "\n"
 }
