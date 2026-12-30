@@ -95,7 +95,9 @@ pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan:
         if i==x0 {lo.x-=200.} if i==x1-1 {hi.x+=200.}
         if k==z0 {lo.y-=200.} if k==z1-1 {hi.y+=200.}
         let c=(lo+hi)*0.5;
-        let h=(hi-lo)*0.5+0.02;
+        // Well over its neighbours: two that barely touch leave a zero in the
+        // field between them, and splats grow on it.
+        let h=(hi-lo)*0.5+1.;
         sky.push(Prim::cuboid(vec3(c.x,floor+30.,c.y),Quat::IDENTITY,vec3(h.x,30.,h.y),0.004).mat(1).carve().fit());
     }}
     // A large room that stands higher than the land is a building there: its
