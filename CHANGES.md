@@ -1,5 +1,12 @@
 # What is new
 
+## BV
+- The Salt Road has its land back. In BU, and probably in some versions before it, starting that level gave a dark room and no desert.
+- Salt crust breaks under your boots, down to the damp mud, and stays broken while you play. It has a sound.
+- Wind moves the sand: ripples form, grains blow low over the ground, footprints fill in. The same ground lies outside The Complex.
+- Known: holes in the salt look stamped out, without tilted shards; past about 7 m the crust is more regular and older prints
+  are not shown; one wind for the whole level, no dust in the air and no storms yet; the sound has not been listened to.
+
 ## BU
 - The desert and The Complex are one place now, drawn in one picture. No line where one is swapped for the other: from the lift
   hall you see daylight at the end of the tunnel, and from the desert you look down into the real tunnel.
