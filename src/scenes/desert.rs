@@ -291,6 +291,8 @@ impl super::Scene for Level {
     fn id(&self)->&'static str {"desert"}
     fn title(&self)->&'static str {"The Salt Road"}
     fn shader(&self)->&'static str {"threshold.wgsl"}
+    fn surface(&self,seed:u32)->Option<Desert>{Some(Desert(seed))}
+    fn surface_plan(&self,seed:u32,_at:DVec2)->Plan{Surface::plan(&Desert(seed))}
     fn env(&self)->super::Env {super::Env{solid:false,fog_density:0.000105,..Default::default()}}
     fn spawn(&self,seed:u32)->(Vec3,f32) {
         let d=Desert(seed);

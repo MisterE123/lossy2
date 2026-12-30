@@ -360,7 +360,8 @@ impl<P:Surface> Card<P> {
             // the same direction as the ripples of the far sand
             let wind=(v.wind,glam::dvec2(0.87,0.493).normalize());
             let axes=[0,1,2].map(|i|Vec4::from_array(data[i]));
-            l.prepare(g,&self.land,eye,axes,sun,data[41],wind,v.time);
+            let cuts:Vec<_>=self.plan.works.iter().map(|w|(w.lip,w.half_width,w.run)).collect();
+            l.prepare(g,&self.land,eye,axes,sun,data[41],wind,v.time,&cuts);
         }}
         g.queue.write_buffer(&self.frame,0,bytemuck::cast_slice(&data));
         self.sunned=[data[3],data[41],data[42],data[43],data[44]];

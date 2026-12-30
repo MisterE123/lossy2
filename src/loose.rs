@@ -80,8 +80,8 @@ struct Sole {at:DVec2,ahead:(f32,f32),depth:f32,seed:f32}
 pub struct Gave {
     /// fragments newly broken and newly cracked
     pub broke:u32, pub cracked:u32,
-    /// there was sand under it
-    pub sand:f32,
+    /// there was sand, or crust, under it
+    pub sand:f32, pub crust:bool,
 }
 
 #[repr(C)] #[derive(Clone,Copy,bytemuck::Pod,bytemuck::Zeroable,Default)]
@@ -89,6 +89,8 @@ struct Uniform {
     right:Vec4,up:Vec4,forward:Vec4,sun:Vec4,eye:Vec4,cascade:Vec4,wind:Vec4,
     window:[i32;4],lattice:[i32;4],part:Vec4,cells:[i32;4],cellpart:Vec4,snap:Vec4,
     marks:[Vec4;16],puffs:[Vec4;PUFFS],
+    // where stairs are cut into the ground: lip and half width; run
+    cuts:[Vec4;16],
 }
 
 pub struct Loose {
@@ -100,6 +102,8 @@ pub struct Loose {
     puffs:[(DVec3,f64);PUFFS], next_puff:usize,
     /// height without crust, salt, sand, rock; which world cell lies in a slot
     base:Vec<Vec4>, held:Vec<Option<(i64,i64)>>,
+    /// each foot: where it was, whether it swings, where it last trod, how fast
+    feet:[(DVec3,bool,DVec3,f64);2],
     centre:Option<(i64,i64)>, state_at:Option<(i32,i32)>,
     window:Option<(i64,i64)>, seeded:Option<(i64,i64)>,
     clock:f64, since:f64, run:DVec2, stepping:bool,
@@ -176,7 +180,7 @@ impl Loose {
         let index=|list:Vec<u32>|(g.buf(&list,B::INDEX),list.len() as u32);
         Self{seed,pieces:HashMap::new(),changed:vec![],marks:vec![],soles:vec![],sole_buffer,puffs:[(DVec3::ZERO,-100.);PUFFS],next_puff:0,
             base:vec![Vec4::ZERO;(BASE_N*BASE_N) as usize],held:vec![None;(BASE_N*BASE_N) as usize],
-            centre:None,state_at:None,window:None,seeded:None,clock:0.,since:0.,run:DVec2::ZERO,stepping:false,anchor:DVec2::ZERO,
+            centre:None,feet:[(DVec3::ZERO,false,DVec3::ZERO,0.);2],state_at:None,window:None,seeded:None,clock:0.,since:0.,run:DVec2::ZERO,stepping:false,anchor:DVec2::ZERO,
             numbers,blow,base_buffer,state,frame,frame_sim,draw,sim,air,none,passes,ground,cast,grains,
             near:index(grid(512,false)),far:index(grid(256,true)),
             // every other vertex of the near grid does for its shadows
@@ -204,6 +208,7 @@ impl Loose {
             self.marks.push(Mark{at:p,ahead:(a.x as f32,a.y as f32),half:(0.066,0.152),depth:0.034*weight.min(2.).sqrt()});
         }
         if g.y<0.4 {return out;}
+        out.crust=true;
         // what the ground right under the sole bears
         {
             let (edge,poly,_)=polygon(self.seed,p);
@@ -269,10 +274,33 @@ impl Loose {
         out
     }
 
+    /// The feet themselves, heel and ball of each, every picture: a foot that
+    /// comes to rest on the ground treads it. What it did, and where.
+    pub fn walk(&mut self,soles:[[DVec3;2];2],dt:f64)->[Option<(Gave,DVec3)>;2] {
+        std::array::from_fn(|i|{
+            let [heel,ball]=soles[i];
+            let mid=(heel+ball)*0.5;
+            let (was,swung,last,pace)=self.feet[i];
+            // smoothed: the joints are drawn between the body's own steps
+            let now=dvec2(mid.x-was.x,mid.z-was.z).length()/dt.max(0.001);
+            let speed=pace+(now.min(20.)-pace)*0.5;
+            let low=heel.y.min(ball.y)-(self.at_base(dvec2(mid.x,mid.z)).x as f64);
+            // it swung, and now comes to rest
+            let lands=swung && speed<1.3 && low<0.2 && low> -0.3;
+            self.feet[i]=(mid,swung && !lands || speed>2.5 && now<20.,last,speed);
+            if !lands || mid.distance(last)<0.12 {return None;}
+            self.feet[i].2=mid;
+            let ahead=(ball-heel).as_vec3();
+            let fast=((mid.distance(last)-0.6)*0.5).clamp(0.,0.6) as f32;
+            let gave=self.step(mid,ahead,1.+fast);
+            Some((gave,mid))
+        })
+    }
+
     /// Before the picture: what of the ground is held near the eye is brought
     /// up to date, and the numbers of this picture are written.
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare(&mut self,g:&Gpu,land:&impl Surface,eye:DVec3,axes:[Vec4;3],sun:Vec3,cascade:[f32;4],wind:(f32,DVec2),clock:f64) {
+    pub fn prepare(&mut self,g:&Gpu,land:&impl Surface,eye:DVec3,axes:[Vec4;3],sun:Vec3,cascade:[f32;4],wind:(f32,DVec2),clock:f64,cuts:&[(DVec3,f32,f32)]) {
         let dt=(clock-self.clock).clamp(0.,0.1);
         self.clock=clock;
         let p=dvec2(eye.x,eye.z);
@@ -343,6 +371,11 @@ impl Loose {
         }
         for (i,(at,when)) in self.puffs.iter().enumerate() {
             u.puffs[i]=Vec4::new((at.x-anchor.x) as f32,at.y as f32,(at.z-anchor.y) as f32,(when%3600.) as f32);
+        }
+        let near=cuts.iter().filter(|c|dvec2(c.0.x,c.0.z).distance(p)<(RADIUS+c.2) as f64+4.).take(8);
+        for (i,&(lip,half,run)) in near.enumerate() {
+            u.cuts[2*i]=Vec4::new((lip.x-anchor.x) as f32,lip.y as f32,(lip.z-anchor.y) as f32,half);
+            u.cuts[2*i+1]=Vec4::new(run,0.,0.,0.);
         }
         g.queue.write_buffer(&self.numbers,0,bytemuck::bytes_of(&u));
         // the soles near enough to be seen, the later over the earlier

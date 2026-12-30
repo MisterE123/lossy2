@@ -109,7 +109,17 @@ fn drift(ray:vec3f,r:f32,color:vec3f,day:f32)->vec3f {
 }
 fn surface(p:vec3f,n:vec3f,c:vec3f,rough:f32,info:vec3f,cover:vec2f,size:f32)->Finish {
     // loose ground near the eye (loose.wgsl) brings its own grain
-    if info.z>6.5 {return Finish(c,normalize(n),rough,1.);}
+    if info.z>6.5 {
+        var own=c;
+        if cam.mode.x>0. {
+            // the road's dust, as on the far ground
+            let v=cam.road.zw-cam.road.xy;
+            let q=p.xz-cam.road.xy;
+            let weight=1.-smoothstep(cam.mode.x-0.1,cam.mode.x+0.1,length(q-v*sat(dot(q,v)/dot(v,v))));
+            own=mix(c,vec3f(0.37,0.254,0.166),weight*0.85);
+        }
+        return Finish(own,normalize(n),rough,1.);
+    }
     let rock=cover.x;
     let salt=cover.y;
     let sand=sat(1.-salt-rock);

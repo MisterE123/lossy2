@@ -41,6 +41,8 @@ pub struct Being { guide: Guide, sore: f32, tether: bool, pub fig: Figure, /// t
     pub hits: Vec<(Vec3,Vec3,bool)>, pub trods: Vec<Trod>, pub limbs: Vec<Limb>, last: Option<[Vec3; 5]>, /// for whoever measures: ms of the processor, in how many pictures, and the most in one
     pub spent: (f32, u32, f32) }
 impl Being {
+    /// heel and ball of each foot, in the game's world
+    pub fn soles(&self) -> [[Vec3; 2]; 2] { let sk = self.fig.skeleton(); [0, 1].map(|s| [heel(s), ball(s)].map(|n| self.q * (sk.nodes[n] + self.home))) }
     pub fn new(kit: &Kit) -> Being { Being { guide: Guide::default(), sore:0., tether:false, fig: Figure::new(DEFAULT, &kit.load(), Vec3::ZERO, 0.0, 1.62), home: Vec3::ZERO, q: Quat::IDENTITY, put: Vec3::splat(1e9), fresh: true, view: Vec3::ZERO, eye: Vec3::ZERO, head: Vec3::ZERO, drift: Vec3::ZERO, roll: 0.0, calm: Vec3::ZERO, deep: 0.0, air: 0.0, landed: 9.0, known: Default::default(), turn: 0, hits: vec![], trods: vec![], limbs: vec![], last: None, spent: (0.0, 0, 0.0) } }
     /// The loose pack travels in world coordinates, even as the body shifts its origin.
     pub fn pack(&mut self, kit: &mut Kit, b: &Body, a: &Around, dt:f32) {

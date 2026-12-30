@@ -167,6 +167,15 @@ fn top(x:vec2f,px:f32)->Top {
     return Top(y,salt,drift,c);
 }
 
+// where a stair goes down into the ground there is none
+fn cut(x:vec2f)->bool {
+    for(var j=0u;j<8u;j++){
+        let a=u.cuts[2u*j];
+        let q=x-a.xz;
+        if a.w>0. && abs(q.x)<a.w+0.045 && q.y<0. && q.y> -u.cuts[2u*j+1u].x-0.04 {return true;}
+    }
+    return false;
+}
 fn project(p:vec3f)->vec4f {
     return vec4f(dot(p,u.right.xyz)*u.right.w,dot(p,u.up.xyz)*u.up.w,0.035,dot(p,u.forward.xyz));
 }
@@ -188,7 +197,9 @@ fn lift(k:u32,i:u32)->V {
 }
 @vertex fn ground(@builtin(vertex_index) k:u32,@builtin(instance_index) i:u32)->V {return lift(k,i);}
 @vertex fn shade_cast(@builtin(vertex_index) k:u32,@builtin(instance_index) i:u32)->@builtin(position) vec4f {
-    let p=lift(k,i).p;
+    let v=lift(k,i);
+    // no shadow from over an opening
+    let p=select(v.p,v.p-vec3f(0.,40.,0.),cut(v.x));
     let r=normalize(cross(u.sun.xyz,vec3f(0.,1.,0.)));
     let q=cross(r,u.sun.xyz);
     let m=u.cascade;
@@ -198,7 +209,7 @@ fn lift(k:u32,i:u32)->V {
 struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@location(3) d:vec4f}
 @fragment fn solid(v:V)->Output {
     let g=ground_at(v.x);
-    if length(v.p.xz)>u.eye.w || g.w>0.55 {discard;}
+    if length(v.p.xz)>u.eye.w || g.w>0.55 || cut(v.x) {discard;}
     let dist=length(v.p);
     let slant=max(0.12,abs(v.p.y)/dist);
     let px=dist/u.forward.w/sqrt(slant);
@@ -274,7 +285,7 @@ fn thread(a:vec3f,b:vec3f,wide:f32,colour:vec3f,alpha:f32,v:u32)->G {
     var o=mix(p,q,c.x*0.5+0.5);
     let off=across*c.y*px*0.5+along*c.x*px*0.5;
     o=vec4f(o.xy+off*2./size*o.w,o.zw);
-    return G(o,vec4f(colour,alpha*min(1.,true_px/px)),c);
+    return G(o,vec4f(colour,alpha*sqrt(min(1.,true_px/px))),c);
 }
 @vertex fn grains(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->G {
     if i>=GRAINS {return puff(v,i-GRAINS);}
@@ -300,8 +311,12 @@ fn thread(a:vec3f,b:vec3f,wide:f32,colour:vec3f,alpha:f32,v:u32)->G {
     let y=g.x+tall*4.*f*(1.-f)+0.006;
     let p=vec3f(at.x,y-u.eye.y,at.y);
     let vel=vec3f(dir.x*speed,tall*4.*(1.-2.*f)/period,dir.y*speed);
-    let colour=vec3f(0.70,0.45,0.25)*(1.25*blow.light.xyz+blow.ambient.xyz)*(0.8+0.5*w.y);
-    return thread(p,p-vel*0.016,0.0009+0.0012*r.y,colour,0.9,v);
+    let colour=vec3f(0.85,0.60,0.38)*(1.25*blow.light.xyz+blow.ambient.xyz)*(0.8+0.5*w.y);
+    // the box ends softly
+    let fade=1.-smoothstep(3.8,6.9,length(at));
+    // one in sixteen stands for the finer dust of its streamer: a soft wisp
+    if i%16u==0u {return thread(p,p-vec3f(vel.x,0.,vel.z)*0.13,0.035+0.05*r.y,colour,0.09*fade,v);}
+    return thread(p,p-vel*0.02,0.0016+0.0018*r.y,colour,0.85*fade,v);
 }
 fn puff(v:u32,i:u32)->G {
     let k=i/220u;

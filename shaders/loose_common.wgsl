@@ -22,6 +22,8 @@ struct Loose {
     marks:array<vec4f,16>,
     // little clouds from broken ground: place from the anchor, and the clock then
     puffs:array<vec4f,16>,
+    // stairs cut into the ground: lip from the anchor and half width; run
+    cuts:array<vec4f,16>,
 }
 @group(0) @binding(0) var<uniform> u:Loose;
 // per base cell: height without crust, salt, sand, rock
