@@ -235,7 +235,7 @@ impl Loose {
         if depth<0.005 {
             out.cracked=1;
         } else {
-            out.broke=if again {1} else {2+(load*2.5) as u32};
+            out.broke=if again {1} else {1+(load*1.5) as u32};
             out.cracked=2;
             let y=at.y.max(g.x as f64)+0.01;
             self.puffs[self.next_puff]=(DVec3::new(p.x,y,p.y),self.clock);
