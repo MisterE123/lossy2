@@ -331,6 +331,8 @@ impl<P:Surface> Card<P> {
                 let range=p.length();
                 let mut half=b.half;
                 if b.kind==3 { half*=((14.-range)/5.).clamp(0.,1.); if range>=14. {continue;} }
+                // Loose stone lies on ground: none where a stair is cut into it.
+                if b.kind==1 && self.plan.works.iter().any(|w|w.opens(b.centre.x,b.centre.z,b.half.x.max(b.half.z))) {continue}
                 if b.kind==1 {
                     if range>15. || self.plan.distance(glam::dvec2(b.centre.x,b.centre.z))<0. {continue;}
                     half*=((15.-range)/4.).clamp(0.,1.);
