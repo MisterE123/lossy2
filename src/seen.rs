@@ -119,6 +119,7 @@ pub struct Sight {
     /// the set in use, its first view the eye's, and where the eye stood for it
     views: Vec<View>,
     from: Vec3,
+    toward: Vec3,
     /// the set being made: what was asked, how many are sent, what is on its way and what has come
     asked: Option<(Vec3, Vec3, Look)>,
     sent: usize,
@@ -225,11 +226,12 @@ impl Sight {
         }
         look.off[3] = doors as f32;
         if self.asked.is_none() {
-            let old = self.views.is_empty() || self.stale || self.from.distance(eye) > 1.0
-                || self.views.get(1).is_some_and(|v| reach > 0.8 && v.at.distance(eye + ahead) > 2.0);
+            let old = self.views.is_empty() || self.stale || self.from.distance(eye) > 1.5
+                || reach > 0.8 && self.toward.distance(ahead) > 3.0;
             if old {
                 self.stale = false;
                 self.asked = Some((eye, ahead, look));
+                self.toward = ahead;
                 self.sent = 0;
                 self.new.clear();
             }

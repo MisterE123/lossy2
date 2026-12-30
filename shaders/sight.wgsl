@@ -63,7 +63,8 @@ fn sight_door(o: vec3f, d: vec3f, far: f32) -> f32 {
     if (out) { break; }
     // the eye itself may stand in the relief of a surface
     if (m < -0.01 && t > 0.3) { far = t; break; }
-    t += clamp(m * 0.9, 0.03, 1.4);
+    // a ray that grazes a surface does not creep: at worst it slips through a thin sheet, and more is seen
+    t += clamp(m * 0.9, 0.08, 1.4);
   }
   if (all(g == vec3u(0u))) { sightDeep[0] = o.x; sightDeep[1] = o.y; sightDeep[2] = o.z; }
   sightDeep[4u + g.x + SIGHT_N * (g.y + SIGHT_N * face)] = sight_door(o, d, far);
