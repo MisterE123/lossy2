@@ -690,23 +690,11 @@ fn micro(p: vec3f, n: vec3f, hit: Hit) -> f32 {
   }
   if (m == 3u || m == 23u) { bG_ = bed(p); var y = 1.0; var dr = 1.0; if (m == 3u) { y = rockh(p, h); dr = drill(p, h, y); } fill(45u, 52u); let gravel = y < 0.10 && n.y > 0.5; if (gravel) { rockcells(p); fill(54u, 55u); let scatter = smoothstep(-0.38, 0.24, bN_[54] + 0.47 * bN_[51]);
       return 0.006 * bN_[51] + (0.31 + 0.61 * scatter) * stones(tipped(h)); }
-    var planes = cleavage(p);
-    // no paper-thin sheets on the dressed face of a pillar: they read as grain
-    if (m == 23u) { planes.z = 0.0; }
+    let planes = cleavage(p);
     let r = 0.007 * (planes.y - 0.5) - 0.007 * planes.x - 0.0042 * planes.z
           + 0.006 * bN_[45] + 0.0042 * bN_[46]
           + 0.0026 * bN_[47] + 0.0019 * bN_[48] + 0.00034 * bN_[49];
-    if (m == 23u) {
-      // the face as the miners left it: half bores where the round was
-      // drilled, short slanted strokes of the pick between them
-      let across = h.lp.x + h.lp.z;
-      let slot = across / 0.83 + 0.17 * gn(vec3f(across * 0.9, 2.0, 7.0));
-      let col = abs(fract(slot) - 0.5) * 0.83;
-      let half_bore = sqrt(max(1.0 - pow(col / 0.024, 2.0), 0.0)) * smoothstep(0.02, 0.2, gn(vec3f(floor(slot) * 3.7, h.lp.y * 0.55, 4.0)));
-      let stroke = abs(fract(9.0 * (0.62 * h.lp.y + 0.55 * across) + 2.0 * bN_[46]) - 0.5);
-      let pick = smoothstep(0.16, 0.03, stroke) * smoothstep(-0.05, 0.3, bN_[47] * 2.0 + gn(vec3f(across * 6.0, h.lp.y * 6.0, 9.0)));
-      return r * 0.7 - 0.016 * half_bore - 0.006 * pick;
-    }
+    if (m == 23u) { return r; }
     // Short cuts left by the point between the half-round drill holes.
     let stroke = h.lp.z + 0.63 * y + 0.023 * bN_[45];
     let mark = abs(fract(stroke * 15.0) - 0.5);
@@ -864,19 +852,18 @@ fn scene_material(p: vec3f, n: vec3f, ng: vec3f, hit: Hit, c: Ctx) -> Mat {
     let dry = stone*face*stain*(1.0-0.63*planes.x-0.44*planes.z-0.41*seam+0.51*vein);
     return wetten(mat0(max(dry*cav,vec3f(0.009)),0.81),0.14*smoothstep(0.19,0.48,bN_[58]));
   }
-  if (m == 3u || m == 23u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; var planes = cleavage(p); if (m == 23u) { planes.z = 0.0; }
+  if (m == 3u || m == 23u) { bG_ = bed(p); fill(45u, 46u); fill(49u, 50u); fill(51u, 59u); let y = select(1.0, rockh(p, h), m == 3u); let gravel = y < 0.12 && ng.y > 0.5; let planes = cleavage(p);
     if (gravel) { rockcells(p); }
     else { bC_[0].z = planes.y; bC_[1].z = planes.y; }
     var a = mix(srgb(vec3f(0.30, 0.29, 0.275)), srgb(vec3f(0.46, 0.43, 0.38)), smoothstep(-0.35, 0.40, bN_[52] * 0.35 + bN_[53] * 0.25 + 0.55 * (bC_[0].z - 0.5) + 0.25 * (bC_[1].z - 0.5))); a = wash(a, vec3f(0.51, 0.37, 0.225), smoothstep(0.02, 0.34, bN_[54] + 0.35 * bN_[55]) * 0.68); a = wash(a, vec3f(0.64, 0.61, 0.56), smoothstep(0.42, 0.55, bN_[56]) * 0.35); if (!gravel) {
-      // a cut face shows its beds by colour, not by a grain
-      let lamina = (0.18 * bN_[52] + 0.22 * bN_[53] + 0.17 * bN_[56]) * select(1.0, 0.3, m == 23u);
+      let lamina = 0.18 * bN_[52] + 0.22 * bN_[53] + 0.17 * bN_[56];
       a = mix(a,ownC(lm_B) * (0.39 + lamina),0.72) * (1.0 - 0.48 * planes.x - 0.47 * planes.z);
       let iron = smoothstep(0.12,0.33,bN_[55] + 0.36 * bN_[51] + 0.12 * bN_[49]);
       a *= mix(vec3f(1.0),vec3f(0.83,0.62,0.47),iron * smoothstep(-0.2,0.18,bN_[54]));
       if (m == 23u) {
         a *= vec3f(0.91,0.77,0.63) * (1.0 + 0.44*bN_[54]);
       }
-    } if (m == 23u) { a *= 1.0 + 0.55 * gn(p * 2.3) + 0.3 * gn(p * 9.0); } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.18 * smoothstep(0.1, 0.39, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.93), w*0.27); }
+    } a *= (0.74 + 0.64 * bN_[57] + 0.38 * bN_[49] * smoothstep(0.009, 0.001, FOOT_)) * cav; a = mix(a, a * 1.3, c.edge * 0.5); var w = 0.18 * smoothstep(0.1, 0.39, bN_[58]); if (gravel) { let t = tipped(h); let ka = smoothstep(0.80 - 0.7 * t, 0.98 - 0.7 * t, bC_[0].z) * smoothstep(0.03, 0.08, bC_[0].y); let kb = smoothstep(0.42 - 1.2 * t, 0.62 - 1.2 * t, bC_[1].z) * smoothstep(0.03, 0.10, bC_[1].y); a = srgb(vec3f(0.36, 0.315, 0.25)) * (0.8 + 0.5 * bN_[51] + 0.35 * bN_[55]); a = mix(a, srgb(vec3f(0.43, 0.405, 0.36)) * (0.55 + 0.75 * fract(bC_[1].z * 7.0)), kb * 0.7); a = mix(a, srgb(vec3f(0.45, 0.42, 0.37)) * (0.55 + 0.7 * fract(bC_[0].z * 7.0)), ka * 0.8) * (0.9 + 0.3 * bN_[51]); } else { a = dusty(a, ng, 0.5); } return wetten(mat0(max(a, vec3f(0.01)), 0.93), w*0.27); }
   if (m == 8u) {
     fill(68u,69u);
     return mat0(wash(vec3f(0.018), vec3f(0.36, 0.33, 0.28), smoothstep(0.0, 0.8, ng.y) * 0.5 + 0.2 * smoothstep(0.1, 0.4, bN_[68])), 0.72);
@@ -952,45 +939,55 @@ fn scene_alive(q: Alive, i: u32, n: u32, t: f32) -> Soft {
     return s;
 }
 
-// One box of a door leaf (src/doors.rs). pos: the hinge line. par:
-// angle, then x and y of the box in the leaf; size.y its z; color its
-// half extents. The same live geometry reaches colour, depth and the
-// torch shadows.
-fn doorPaint(i:u32) -> vec3f {
-    var c = array<vec3f,6>(vec3f(0.105,0.150,0.112), vec3f(0.105,0.155,0.172), vec3f(0.135,0.062,0.040),
-        vec3f(0.34,0.29,0.18), vec3f(0.165,0.052,0.030), vec3f(0.135,0.145,0.138));
-    return c[i % 6u];
-}
+// Twelve local solids. Each pair of opposite faces shares a machining
+// frame. The same live geometry reaches colour, depth and torch shadows.
 fn scene_leaf(q: Alive, i: u32, n: u32, t: f32) -> Leaf {
     let x = vec3f(cos(q.par.x),0.0,-sin(q.par.x));
     let y = vec3f(0.0,1.0,0.0);
     let z = cross(x,y);
-    let mat = q.seed & 15u;
-    let roll = (f32((q.seed >> 8u) & 8191u) - 4000.0) * 0.001;
-    let u = x*cos(roll) + y*sin(roll);
-    let v = y*cos(roll) - x*sin(roll);
-    let axes = mat3x3f(u,v,z);
-    let b = q.color;
-    let c = mat3x3f(x,y,z)*vec3f(q.par.y, q.par.z, q.size.y);
+    let w = q.par.y;
+    let h = q.par.z;
+    let k = i / 6u;
+    let side = select(-1.0,1.0,(k & 1u) == 1u);
+    var c = vec3f(w*0.5,h*0.5,0.0);
+    var b = vec3f(w*0.5,h*0.5,0.042);
+    var alb = q.color;
+    if (k == 1u || k == 2u) {
+        c = vec3f(w*0.5,h*0.5+side*(h*0.5-0.19),0.0);
+        b = vec3f(w*0.48,0.055,0.054);
+        alb *= 0.7;
+    } else if (k == 3u || k == 4u) {
+        c = vec3f(0.045,h*0.5+side*(h*0.5-0.32),0.0);
+        b = vec3f(0.046,0.124,0.061);
+        alb = vec3f(0.084,0.076,0.067);
+    } else if (k == 5u || k == 6u) {
+        c = vec3f(w-0.122,1.02,side*0.047);
+        b = vec3f(0.056,0.123,0.015);
+        alb *= 0.43;
+    } else if (k == 7u) {
+        c = vec3f(w-0.115,1.02,0.0);
+        b = vec3f(0.025,0.026,0.125);
+        alb = vec3f(0.21);
+    } else if (k == 8u || k == 9u) {
+        c = vec3f(w-0.186,1.02,side*0.12);
+        b = vec3f(0.103,0.018,0.016);
+        alb = vec3f(0.29,0.235,0.151);
+    } else if (k >= 10u) {
+        c = vec3f(w*0.5+side*(w*0.5-0.085),h*0.5,0.0);
+        b = vec3f(0.038,h*0.5-0.25,0.051);
+        alb *= 0.84;
+    }
+    let axes = mat3x3f(x,y,z);
     let face = (i / 2u) % 3u;
     let j = (face+1u)%3u;
     let l = (j+1u)%3u;
     var s: Leaf;
     s.n = axes[face]*select(-1.0,1.0,(i & 1u)==1u);
-    s.p = q.pos+c+s.n*b[face];
+    s.p = q.pos+axes*c+s.n*b[face];
     s.a = axes[j]*b[j];
     s.b = axes[l]*b[l];
-    var alb = doorPaint((q.seed >> 4u) & 15u);
-    var rough = 0.58;
-    if (mat == 2u) { alb = vec3f(0.035,0.031,0.028); rough = 0.46; }
-    if (mat == 3u) { alb = vec3f(0.30,0.245,0.15); rough = 0.27; }
-    if (mat == 4u) { alb = vec3f(0.016,0.022,0.021); rough = 0.07; }
-    if (mat == 5u) { alb = vec3f(0.014); rough = 0.82; }
-    if (mat == 6u) { alb = vec3f(0.24,0.245,0.24); rough = 0.40; }
-    s.rough = rough;
+    s.rough = select(0.69,0.31,k>=7u && k<=9u);
     s.alb = alb;
-    // what the wear needs: the material and the height in the leaf
-    s.thru = f32(mat)*8.0 + q.par.z;
     s.shape = 20u;
     s.open = 0.008;
     return s;

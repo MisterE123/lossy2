@@ -1,13 +1,5 @@
 # What is new
 
-## BS
-- Springs come out of low flooded tunnels and streams sink into them, instead of ending in a hole in the floor.
-- The Complex has proper doors for each period, with frames, panels, boards, rivets and rust. Its stone pillars stand whole.
-- No more stones floating over the stair to the desert; its concrete is weathered and sand has drifted against it.
-- Known, and in work: The Complex and the desert are still two pictures swapped in the tunnel; The Complex is repetitive and
-  is getting a new way of growing; farther than about 40 m the game still makes halls that are hidden behind walls, which
-  the notes for BO wrongly said it does not.
-
 ## BR
 - The aquarium's parking lots are crooked courts of many sizes, closed in by hundreds of buildings, with ramps, raised
   paving and parking garages above and below ground.

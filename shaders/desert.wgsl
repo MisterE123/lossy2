@@ -123,33 +123,7 @@ fn surface(p:vec3f,n:vec3f,c:vec3f,rough:f32,info:vec3f,cover:vec2f,size:f32)->F
     var ao=1.;
     var gloss=rough;
     let world=cam.local.xyz+p;
-    if (kind>1.5 && kind<2.5) || (kind>3.5 && kind<4.5) {
-        // What people poured or bolted together and left in this wind.
-        let at=world+cam.region.xyz*8.;
-        let wall=1.-smoothstep(0.45,0.85,abs(n.y));
-        let runs=gn(vec3f(at.x*9.,at.y*0.45,at.z*9.))+0.45*gn(vec3f(at.x*27.,at.y*1.7,at.z*27.));
-        if kind<2.5 && c.r>c.b*2.5 {
-            // Painted steel: the paint hangs on in patches, the rest is rust.
-            let paint=smoothstep(-0.05,0.12,b.y+0.6*d.x+0.3*a.z);
-            color=mix(vec3f(0.19,0.072,0.028)*(1.+0.7*d.z+0.5*e.y),vec3f(0.16,0.17,0.14),paint*0.8);
-            color=mix(color,vec3f(0.085,0.032,0.012),smoothstep(0.15,0.6,runs)*wall*0.7);
-            return Finish(color,normalize(n+0.11*e+0.06*g),mix(0.8,0.55,paint),1.);
-        }
-        // Board marks, coarse aggregate, scabs where the face has burst off.
-        let lift=fract(at.y*2.9+0.02*d.x);
-        let joint=(1.-smoothstep(0.004,0.022+size*1.5,min(lift,1.-lift)))*wall;
-        let spall=smoothstep(0.24,0.33,a.y*0.7+b.x+0.55*d.z);
-        let crack=(1.-smoothstep(0.004,0.016+size,cells(at*vec3f(1.3,0.8,1.3)+b*0.35).y))*smoothstep(0.0,0.3,a.x);
-        color=mix(vec3f(0.33,0.285,0.225),c,0.35)*(1.+0.20*b.z+0.16*d.y+0.22*e.x+0.12*g.z);
-        color=mix(color,vec3f(0.20,0.145,0.095)*(1.+0.9*e.y+0.6*d.x),spall);
-        color*=1.-0.30*joint-0.55*crack;
-        color=mix(color,vec3f(0.17,0.066,0.022),smoothstep(0.22,0.62,runs)*smoothstep(-0.1,0.35,a.z+0.4*b.y)*wall*0.8);
-        // Dust lies on every ledge.
-        color=mix(color,vec3f(0.47,0.265,0.135),smoothstep(0.6,0.95,n.y)*smoothstep(-0.2,0.25,b.x+0.6*a.z));
-        tilt=0.10*e+0.07*g+0.05*d+spall*(0.45*d+0.30*e);
-        return Finish(max(color,vec3f(0.)),normalize(n+tilt),0.86,1.-0.25*spall-0.3*crack-0.2*joint);
-    }
-    if kind>3.5 && kind<5.5 {
+    if kind>3.5 {
         let absolute=world+cam.region.xyz*8.;
         let boards=fract((absolute.y+absolute.z*abs(n.y))*1.74+0.007*d.x);
         let shutter=1.-smoothstep(0.002,0.012+size*1.8,min(boards,1.-boards));
