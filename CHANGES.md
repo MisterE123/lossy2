@@ -1,5 +1,13 @@
 # What is new
 
+## BW
+- Salt gives way in plates that tip into the hole, with crumbs and cracks, and differently at each step. Your trail stays in
+  sight to about 30 m.
+- One wind over the desert: gusts, slack behind crests, dust low over the ground and streaming off the dunes.
+- The black slab round the works in the distance is gone, and the dark dashes along ridges.
+- Known: close up the holes are ragged and their edges a little stepped; dust is soft and has no structure near by; it throws
+  no shadow and does not show in the torch; no storms yet; trails are not saved. Nobody has listened to the sound yet.
+
 ## BV
 - The Salt Road has its land back. In BU, and probably in some versions before it, starting that level gave a dark room and no desert.
 - Salt crust breaks under your boots, down to the damp mud, and stays broken while you play. It has a sound.
