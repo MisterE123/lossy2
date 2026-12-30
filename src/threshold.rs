@@ -196,19 +196,3 @@ mod tests {
         assert!(f.at(surface+Vec3::Y*0.3)>0.);
     }
 }
-/// The ground for a body where both are: at the surface the land's own, with
-/// what is cut into it. Deeper down, whatever either of the two leaves open.
-pub fn join(plan:&Plan,land:&impl Surface,lo:Vec3,mut near:Vec<f32>)->Vec<f32> {
-    let mid=lo.as_dvec3()+2.;
-    if mid.y+2.<land.floor(glam::dvec2(mid.x,mid.z))-8. {return near;}
-    let open=plan.feel(land,lo);
-    let step=crate::ground::STEP;
-    for z in 0..32 {for x in 0..32 {
-        let h=land.floor(glam::dvec2(lo.x as f64+x as f64*step as f64,lo.z as f64+z as f64*step as f64)) as f32;
-        for y in 0..32 {
-            let i=z*1024+y*32+x;
-            near[i]=if lo.y+y as f32*step-h > -1.2 {open[i]} else {near[i].max(open[i])};
-        }
-    }}
-    near
-}
