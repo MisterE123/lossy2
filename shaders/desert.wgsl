@@ -123,7 +123,7 @@ fn surface(p:vec3f,n:vec3f,c:vec3f,rough:f32,info:vec3f,cover:vec2f,size:f32)->F
     var ao=1.;
     var gloss=rough;
     let world=cam.local.xyz+p;
-    if (kind>1.5 && kind<2.5) || (kind>3.5 && kind<4.5) {
+    if (kind>1.5 && kind<2.5) || (kind>3.5 && kind<4.2) {
         // What people poured or bolted together and left in this wind.
         let at=world+cam.region.xyz*8.;
         let wall=1.-smoothstep(0.45,0.85,abs(n.y));

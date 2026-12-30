@@ -319,6 +319,9 @@ impl<P:Surface> Card<P> {
                     let metal=prim.kind==crate::plan::Kind::Capsule as u32;
                     let color=match prim.mat {3=>Vec3::new(0.21,0.074,0.027),2=>Vec3::new(0.225,0.203,0.188),_=>Vec3::new(0.365,0.323,0.286)};
                     let body=[c.extend(0.),prim.size.extend(if metal{5.}else{4.}),color.extend(prim.mat as f32),prim.rot];
+                    let mut body=body;
+                    // beside the near picture they are as clean as it is
+                    if self.compose && !metal {body[1].w=4.4;}
                     if w.near(eye,40.) {objects.push(body);} else {far.push(body);}
                 }
             }
