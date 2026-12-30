@@ -4,7 +4,7 @@
 struct Meet {
     eye:vec4f, right:vec4f, up:vec4f, forward:vec4f, sun:vec4f,
     cascades:array<vec4f,4>, info:vec4f,
-    lips:array<vec4f,8>, dims:array<vec4f,8>, grid:vec4f,
+    lips:array<vec4f,8>, dims:array<vec4f,8>, grid:vec4f, lo:vec4f, hi:vec4f,
 }
 @group(1) @binding(0) var<uniform> mt:Meet;
 @group(1) @binding(1) var near_light:texture_2d<f32>;
@@ -81,7 +81,10 @@ fn daylight(p:vec3f,n:vec3f,albedo:vec3f)->vec3f {
         let l=normalize(to);
         let area=2.*lip.w*dim.x*max(l.y,0.12);
         var direct=area/(area+dot(to,to)*1.6)*max(0.,0.3+0.7*dot(n,l));
-        if direct>0.004 {direct*=vis(p+n*0.03,aim,32);}
+        // Inside the cut nothing stands between: it is a straight passage.
+        // Only what lies beside it has to feel its way.
+        let inside=abs(q.x)<lip.w+0.1 && q.y<0.;
+        if direct>0.004 && !inside {direct*=vis(p+n*0.03,aim,32);}
         sky=max(sky,direct+0.11*exp(-below*0.3)*(0.6+0.4*abs(n.y)));
     }
     if !reach {return vec3f(0.);}
@@ -128,12 +131,15 @@ fn in_cut(p:vec3f)->bool {
     if depth>0. {land=0.035/(depth*max(1e-4,dot(d,mt.forward.xyz)));}
     // the land seen from beneath is the ground itself: nothing to show
     let under=depth>0. && dot(textureLoad(land_normal,at,0).xyz,d)>0.02;
-    // What lies hidden under the ground (where the columns of sky end) must
-    // not show where the far land is drawn a little low.
+    // What lies under the ground outside a cut cannot be seen from over it,
+    // wherever the far land happens to be drawn.
     let at_near=mt.eye.xyz+d*far;
     let deep=ground_at(at_near.xz)-at_near.y;
-    let buried=!none && !in_cut(at_near) && depth>0. && deep>0.05 && deep<1.5 && land<far+1.5/max(abs(d.y),0.02);
-    if !under && (land<far-0.02 || none || buried) && through(d) {
+    let buried=!none && !in_cut(at_near) && depth>0. && deep>0.1;
+    // Where the near picture's world ends the field is rock again: what it
+    // meets there above the ground is not there.
+    let end=!none && deep<1.5 && (any(at_near.xz<mt.lo.xz+2.) || any(at_near.xz>mt.hi.xz-2.) || at_near.y>mt.hi.y-2.);
+    if !under && (land<far-0.02 || none || buried || end) && through(d) {
         return vec4f(textureLoad(land_light,at,0).rgb,min(land,60000.));
     }
     if none {return near;}
