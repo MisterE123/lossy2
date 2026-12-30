@@ -833,7 +833,7 @@ const CREST: f32 = 0.5;
 const WAVES: f32 = 14.0; // farther off than this the waves are not asked (m)
 fn meetSheet(w: Water, o: vec3f, d: vec3f, far: f32, sheet:i32) -> f32 {
   let fall = wetFall(w); let level = fall == 0.0; let moves = w.flow <= 1.0; let len = length(d.xz); let e = select(d, select(vec3f(-1e-6), vec3f(1e-6), d >= vec3f(0.0)), abs(d) < vec3f(1e-6)); let plane = (w.level - o.y) / e.y;
-  let room = select(0.002, CREST, moves); let lo = (vec3f(w.lo.x - 1.0, w.level - fall - room, w.lo.z - 1.0) - o) / e; let hi = (vec3f(w.hi.x + 1.0, w.level + room, w.hi.z + 1.0) - o) / e; let near = min(lo, hi); let back = max(lo, hi); let t0 = max(max(near.x, max(near.y, near.z)), LENS); var t1 = min(min(back.x, min(back.y, back.z)), far); if (t0 >= t1) { return -1.0; }
+  let room = select(0.002, CREST, moves); /* no crossing beside a level sheet's own box is ever taken, so it is not walked there */ let side = select(1.0, 0.25, level); let lo = (vec3f(w.lo.x - side, w.level - fall - room, w.lo.z - side) - o) / e; let hi = (vec3f(w.hi.x + side, w.level + room, w.hi.z + side) - o) / e; let near = min(lo, hi); let back = max(lo, hi); let t0 = max(max(near.x, max(near.y, near.z)), LENS); var t1 = min(min(back.x, min(back.y, back.z)), far); if (t0 >= t1) { return -1.0; }
   if (level) { if (!moves || t0 >= WAVES) { return select(-1.0, plane, plane >= LENS); } t1 = min(t1, WAVES); }
   // A level, resolved surface usually needs just one local tangent.
   // Only accept a well-conditioned crossing, and check the residual against
@@ -869,7 +869,7 @@ fn milky(w: Water, q: vec2f) -> f32 { if (!celled(w)) { return 0.0; } let p = (q
 // drops throw light mostly onward, and a little of it right back
 fn onward(c: f32) -> f32 { return 0.045 + 0.55 * exp(9.0 * (c - 1.0)); }
 // what the standing lamps would give a place if nothing stood between; d: way of looking (0: from all sides alike)
-fn lampAir(p: vec3f, d: vec3f) -> vec3f { var L = vec3f(0.0); let near = lampsAt(p); let any_ = dot(d, d) > 0.5; for (var i = 0u; i < min(near.y, 10u); i++) { let q = lights[idx[near.x + i]]; if (q.kind == 3u) { continue; } let w = q.pos - p; let r = length(w); if (r > q.reach) { continue; } let l = w / max(r, 1e-4); var s = smoothstep(q.reach, q.reach * 0.7, r) / (4.0 * PI * (r * r + q.radius * q.radius + 0.02)); if (q.kind == 1u) { s *= 6.0 * smoothstep(q.cone, mix(q.cone, 1.0, 0.35), dot(-l, q.dir)); } L += q.color * s * select(1.0, onward(dot(l, d)), any_); } return L; }
+fn lampAir(p: vec3f, d: vec3f) -> vec3f { var L = vec3f(0.0); let near = lampsAt(p); let any_ = dot(d, d) > 0.5; for (var i = 0u; i < min(near.y, 10u); i++) { let q = lights[idx[near.x + i]]; if (q.kind == 3u) { continue; } let w = q.pos - p; let r = length(w); if (r > q.reach) { continue; } let l = w / max(r, 1e-4); var s = smoothstep(q.reach, q.reach * 0.7, r) / (4.0 * PI * (r * r + q.radius * q.radius + 0.02)); if (q.kind == 1u) { s *= 6.0 * spotShare(q, dot(-l, q.dir)); } L += q.color * s * select(1.0, onward(dot(l, d)), any_); } return L; }
 // ---- the light in the air and in water
 // Both are summed up along the sight line in steps that lie close where the lamp is close (each covers the same angle as the lamp sees it). No chance in where they lie: each pixel used to begin its steps somewhere else, and that was seen as a weave of coarse pixels wherever no older pictures were left to smooth it - on moving water, behind an edge, in each quick turn. What changes too fast for a step is taken as its mean instead.
 // where a sight line begins (m): as far before the eye as the glass of a mask
@@ -1285,6 +1285,9 @@ fn strandLight(c: vec2i, sn: vec4f, d: vec3f, behind: vec3f) -> vec3f {
     }
     // An off-screen mirror ray can use the solid index too. In particular
     // a broad horizontal mirror should not take 22 full field evaluations.
+    // A pane that is looked through mirrors a few hundredths: what the picture
+    // does not hold of that is not sought in the room.
+    //ACRYLIC if (!seen && pi>=0 && F<=0.08) {seen=true;}
     //ACRYLIC if (!seen && (pi>=0 || (wi>=0 && F>0.03 && wt<70.0))) {
     //ACRYLIC   let reflected=beyondImage(p,R);
     //ACRYLIC   mt=reflected.w;

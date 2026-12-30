@@ -14,7 +14,11 @@ fn rippleBed(p:vec3f)->f32{
 fn scene_macro(p:vec3f,h:Hit)->f32 {
   if (h.mat==4u || h.mat==28u) {
     let ledge=vec3f(p.x,p.y+0.08*gn(p*1.5),p.z);
-    return (0.096*gn(ledge*vec3f(1.4,4.7,1.6))+0.027*gn(p*6.2))*min(1.0,min(h.dim.x,h.dim.y)*3.0);
+    // Worn rock: beds that stand out where they are hard, hollows where
+    // the water has eaten.
+    let hard=abs(gn(ledge*vec3f(1.1,6.5,1.3)));
+    let eaten=abs(gn(p*3.7+vec3f(7.0,2.0,5.0)));
+    return (0.07*gn(ledge*vec3f(1.4,4.7,1.6))+0.085*(eaten-0.28)+0.045*(hard-0.25))*min(1.0,min(h.dim.x,h.dim.y)*3.0);
   }
   return 0.0;
 }
@@ -206,7 +210,9 @@ fn ribbon(q:Alive,i:u32,c:vec2f,t:f32)->vec3f{
   let twist=a+v*3.7+sin(w)*0.61;
   let spread=normalize(side*cos(twist)+select(up,dir,weed)*sin(twist));
   let taper=pow(max(0.0,sin(v*3.14159)),0.72);
-  let width=select(0.074*scale,0.026,weed)*(0.065+taper)*(1.0+0.15*sin(19.0*v+a));
+  // no two plants of an age, and no two blades of a plant
+  let age=fract(f32(q.seed%4093u)*0.6180339);
+  let width=select((0.062+0.11*age)*scale*(0.6+0.85*r.z),0.026,weed)*(0.065+taper)*(1.0+0.15*sin(19.0*v+a));
   return p+spread*width*c.x;
 }
 fn scene_leaf(q:Alive,i:u32,n:u32,t:f32)->Leaf{
