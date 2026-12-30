@@ -67,60 +67,44 @@ impl Work {
         }
     }
 }
-/// Where a plan has open land above it, the air over the land is part of the
-/// plan too. Without this the sky of a place that begins as rock is rock.
-/// Columns of air stand on the land, each a little under its lowest point, so
-/// that the land itself always lies in front of the floor they leave. Over a
-/// covered passage they never reach down into its roof.
+/// Where a plan has open land above it, the ground is part of the plan: rock
+/// that nobody has touched ends there (field.wgsl), so only what was built or
+/// dug ever shows of the plan above the land. The heights go to the card as
+/// words: corner, spacing, number of rows, then the heights.
+/// A room dug so high that it would break out gets its ceiling under ground.
 pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan::Aabb,works:&[Work]) {
-    const CELL:f32=8.;
-    let x0=(area.lo.x/CELL).floor() as i32-1;
-    let x1=(area.hi.x/CELL).ceil() as i32+1;
-    let z0=(area.lo.z/CELL).floor() as i32-1;
-    let z1=(area.hi.z/CELL).ceil() as i32+1;
-    let mut sky=vec![];
-    for i in x0..x1 {for k in z0..z1 {
-        let mut lo=glam::vec2(i as f32,k as f32)*CELL;
-        let mut hi=lo+CELL;
-        let mut floor=f32::MAX;
-        for a in 0..5 {for b in 0..5 {
-            let p=lo+glam::vec2(a as f32,b as f32)*(CELL/4.);
-            floor=floor.min(land.floor(glam::dvec2(p.x as f64,p.y as f64)) as f32);
-        }}
-        floor-=0.08;
-        for w in works {
-            let p=w.lip.as_vec3();
-            let w_=w.half_width+0.6;
-            if hi.x>p.x-w_ && lo.x<p.x+w_ && hi.y>p.z-w.run-w.length && lo.y<p.z-w.run {floor=floor.max(p.y-0.4);}
-            if hi.x>p.x-w_ && lo.x<p.x+w_ && hi.y>p.z-w.run && lo.y<p.z {floor=floor.min(p.y-0.1);}
-        }
-        // The rim of the window goes on far beyond it: a wall there would
-        // never be drawn.
-        if i==x0 {lo.x-=200.} if i==x1-1 {hi.x+=200.}
-        if k==z0 {lo.y-=200.} if k==z1-1 {hi.y+=200.}
-        let c=(lo+hi)*0.5;
-        // Well over its neighbours: two that barely touch leave a zero in the
-        // field between them, and splats grow on it.
-        let h=(hi-lo)*0.5+1.;
-        sky.push(Prim::cuboid(vec3(c.x,floor+30.,c.y),Quat::IDENTITY,vec3(h.x,30.,h.y),0.004).mat(1).carve().fit());
+    const CELL:f32=4.;
+    const ROUND:f32=64.;
+    let x0=((area.lo.x-ROUND)/CELL).floor()*CELL;
+    let z0=((area.lo.z-ROUND)/CELL).floor()*CELL;
+    let span=(area.hi.x-area.lo.x).max(area.hi.z-area.lo.z)+2.*ROUND;
+    let n=((span/CELL).ceil() as usize+2).min(160);
+    let mut words=vec![x0.to_bits(),z0.to_bits(),CELL.to_bits(),n as u32];
+    for k in 0..n {for i in 0..n {
+        let p=glam::dvec2((x0+i as f32*CELL) as f64,(z0+k as f32*CELL) as f64);
+        words.push((land.floor(p) as f32).to_bits());
     }}
-    // A large room that stands higher than the land is a building there: its
-    // walls and roof stand in the air, and the room is cut into them after.
-    let mut stands=vec![];
-    for p in out.prims.iter().filter(|p|p.op==crate::plan::Op::Carve as u32) {
+    // Far under ground nothing of it can matter.
+    if words[4..].iter().all(|&h|f32::from_bits(h)>area.hi.y+40.) {return;}
+    out.ground=words;
+    for p in out.prims.iter_mut() {
+        if p.op!=crate::plan::Op::Carve as u32 || p.kind!=Kind::Box as u32 {continue;}
         let (lo,hi)=(p.lo,p.hi);
         if hi.x-lo.x<3. || hi.z-lo.z<3. {continue;}
         let c=(lo+hi)*0.5;
-        let ground=land.floor(glam::dvec2(c.x as f64,c.z as f64)) as f32;
-        if hi.y<ground+0.25 || lo.y>ground {continue;}
-        if works.iter().any(|w|{let l=w.lip.as_vec3(); (c.x-l.x).abs()<w.half_width+1. && c.z<l.z && c.z>l.z-w.run-w.length}) {continue;}
-        let bottom=ground-1.;
-        let half=vec3((hi.x-lo.x)*0.5+0.35,(hi.y+0.35-bottom)*0.5,(hi.z-lo.z)*0.5+0.35);
-        stands.push(Prim::cuboid(vec3(c.x,bottom+half.y,c.z),Quat::IDENTITY,half,0.02).mat(works.first().and_then(|w|w.parts.first()).map_or(1,|p|p.mat)).fit());
+        if works.iter().any(|w|{let l=w.lip.as_vec3(); (c.x-l.x).abs()<w.half_width+1. && c.z<l.z+1. && c.z>l.z-w.run-w.length}) {continue;}
+        let mut ground=f32::MAX;
+        for a in 0..3 {for b in 0..3 {
+            let x=lo.x+(hi.x-lo.x)*a as f32*0.5;
+            let z=lo.z+(hi.z-lo.z)*b as f32*0.5;
+            ground=ground.min(land.floor(glam::dvec2(x as f64,z as f64)) as f32);
+        }}
+        let over=hi.y-(ground-0.35);
+        if over<=0. || ground-0.35-lo.y<2.3 {continue;}
+        p.pos.y-=over*0.5;
+        p.size.y-=over*0.5;
+        *p=p.fit();
     }
-    // First of all: what is built afterwards stands in this air.
-    sky.append(&mut stands);
-    out.prims.splice(0..0,sky);
 }
 fn box_sd(q:Vec3,h:Vec3)->f32 {
     let d=q.abs()-h;

@@ -10,8 +10,12 @@ fn mediumAt(q: vec3f) -> i32 {
     if (any(q<w.lo) || any(q>w.hi)) {continue;}
     let cell=wetCell(w,q.xz);
     if (!wetIn(cell)) {continue;}
-    let wave=waveAt(q.xz);
-    let y=w.level+select(0.0,wave.e,wave.ok && abs(wave.rest-w.level)<0.22);
+    // Far from the surface no wave can change the answer, so none is asked.
+    var y=w.level;
+    if (abs(q.y-w.level)<0.3) {
+      let wave=waveOn(q.xz,w.level,i32(i));
+      y+=select(0.0,wave.e,wave.ok && abs(wave.rest-w.level)<0.22);
+    }
     if (q.y<y && (!celled(w) || q.y>=y-f32((cell>>16u)&255u)*0.1)) {return i32(i);}
   }
   return -1;
@@ -112,6 +116,8 @@ fn beyondImage(p: vec3f, d: vec3f) -> vec4f {
 
 // The refracted ray may meet the underside before it meets a rock.
 // Use the same column, elevation and short-wave slope as the top view.
+// The refracted ray may meet the underside before it meets a rock.
+// Use the same column, elevation and short-wave slope as the top view.
 fn continuation(o:vec3f,v:vec3f,j:vec3f)->vec4f{
   let hit=screenAlong(o,v,0.048,1.42,20,5);
   if(hit.z>0.0){
@@ -127,34 +133,30 @@ fn beneath(i:i32,x:vec3f,v:vec3f,stop:f32,j:vec3f,broth:Soup)->vec4f{
   let w=waters[i];
   var t=(w.level-x.y)/v.y;
   if(t<=0.0 || t>stop+0.28){return vec4f(0.0);}
+  // A tank's still surface needs one crossing, not a search: the waves at
+  // the level plane, asked of this sheet alone, move the place once.
   var slope=vec2f(0.0);
-  for(var k=0;k<3;k++){
-    let pt=x+v*t;
-    let wave=waveAt(pt.xz);
-    if(!wave.ok || abs(wave.rest-w.level)>0.17){break;}
-    t=(w.level+wave.e-x.y)/v.y;
+  let pt=x+v*t;
+  let wave=waveOn(pt.xz,w.level,i);
+  if(wave.ok && abs(wave.rest-w.level)<=0.17){
     slope=wave.g;
     if (dot(wave.short,vec4f(1.0))>1e-9) {slope=waterSlope(wave,pt.xz);}
-    if(abs(t*v.y-(pt.y-x.y))<0.00025){break;}
+    t=(w.level+wave.e-x.y)/v.y;
   }
   let q=x+v*t;
   let cell=wetCell(w,q.xz);
   if(t<=0.0 || t>=stop || !wetIn(cell) || !wetTop(cell)){return vec4f(0.0);}
   let normal=normalize(vec3f(slope.x,-1.0,slope.y));
   if(dot(normal,v)>0.0){return vec4f(0.0);}
+  // From below, a still surface seen flat is a mirror, and that one look is
+  // followed. Seen steeply it is all but clear: the straight look stands.
   let bend=splitRay(crossing(q,v,0.0,normal,0u,1.333,1.0),v);
+  if(bend.fresnel<0.5){return vec4f(0.0);}
   // Secondary paths have no separate temporal accumulation. Use the same
   // deterministic quadrature for them every frame, also at reduced resolution.
   let mirror=continuation(q+normal*0.014,bend.mirror,vec3f(0.5));
-  let travel=min(mirror.w,24.0);
-  let keep=transmission(broth.dim,travel);
-  let dark=broth.tint*0.009;
-  var l=mirror.rgb*keep+dark*(1.0-keep);
-  if(bend.fresnel<0.999){
-    let through=continuation(q-normal*0.014,bend.through,vec3f(0.5));
-    l=mix(through.rgb,l,bend.fresnel);
-  }
-  return vec4f(l,t);
+  let keep=transmission(broth.dim,min(mirror.w,24.0));
+  return vec4f(mirror.rgb*keep+broth.tint*0.009*(1.0-keep),t);
 }
 
 struct WindowRay { l:vec3f, f:f32, film:f32 }
@@ -186,9 +188,12 @@ fn throughWindow(g:Pane, p:vec3f, d:vec3f, n:vec3f, j:vec3f, source:Px, original
   // With air on both sides the exit ray is parallel to the
   // incident ray. Reuse the lit sample if it covers the offset.
   let attenuation=transmission(vec3f(0.16,0.045,0.027),path);
+  // What lies on the bent line as on the straight one has its light already.
+  let along=dot(source.p-x,v);
+  let straight=source.ok && along>0.0 && distance(source.p,x+v*along)<select(0.008+vw.px.z*source.r,0.03+2.0*vw.px.z*source.r,b>=0);
   if(a<0 && b<0) {
-    let t=dot(source.p-x,v);
-    if(!source.ok || (t>0.0 && distance(source.p,x+v*t)<0.008+vw.px.z*source.r)){
+    let t=along;
+    if(!source.ok || straight){
       w.l=original*attenuation;
       return w;
     }
@@ -202,20 +207,28 @@ fn throughWindow(g:Pane, p:vec3f, d:vec3f, n:vec3f, j:vec3f, source:Px, original
       }
     }
   }
-  let hit=screenAlong(x,v,0.032,1.34,26,6);
-  var l=vec3f(0.0);
-  var depth=hit.z;
-  if (depth>0.0) {
-    let s=fetch(vec2i(hit.xy),ray(hit.xy));
-    if (s.ok && distance(s.p,x+v*depth)<0.045+0.04*depth) {
-      l=radiance(s,v,j,false);
-      if (b>=0) {l*=onBed(s,b,depth,waters[b].level,true);}
-    } else {depth=-1.0;}
-  }
-  if (depth<=0.0) {
-    let traced=beyondImage(x,v);
-    depth=traced.w;
-    l=traced.rgb;
+  // Else it is looked for in the picture; what is not there is taken as the
+  // straight line has it, which is near it and costs nothing.
+  var l=select(scene_sky(v),original,source.ok);
+  var depth=select(8.0,max(along,0.0),source.ok);
+  if (!straight) {
+    let hit=screenAlong(x,v,0.032,1.34,26,6);
+    if (hit.z>0.0) {
+      let s=fetch(vec2i(hit.xy),ray(hit.xy));
+      if (s.ok && distance(s.p,x+v*hit.z)<0.045+0.04*hit.z) {
+        l=radiance(s,v,j,false);
+        depth=hit.z;
+        if (b>=0) {l*=onBed(s,b,depth,waters[b].level,true);}
+      }
+    } else if (source.ok) {
+      // Hidden behind something: what the picture has where the bent line
+      // ends, so that no rim of the straight look is left round things.
+      let at=mirrored(x+v*max(0.05,along));
+      if (at.x!= -2.0 && at.x!= -1.0) {
+        let u=fetch(vec2i(at.yz),ray(at.yz));
+        if (u.ok) {l=radiance(u,v,j,false);}
+      }
+    }
   }
   if (b>=0) {
     let water=waters[b];

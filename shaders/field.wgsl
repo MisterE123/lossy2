@@ -130,10 +130,20 @@ fn mixOn(k: u32, p: vec3f, d: f32, e: f32) { let o = select(d - e, -e - d, prims
 fn ragged(k: u32, win: i32, p: vec3f, d: f32, e: f32) -> f32 { if (prims[k].layer != 4u || win < 0 || abs(d) > 0.10 || abs(e - d) > 0.17) { return 0.0; } let m = prims[k].mat; if (!(m == 2u || m == 3u || m == 4u || m == 20u) || !scene_rock(prims[win].mat, prims[win].par.y)) { return 0.0; } return clamp(0.13 * gn(p * 2.1 + 17.0) + 0.09 * gn(p * 6.7 + 3.0) + 0.05 * gn(p * 23.0) + 0.03 * gn(p * 90.0), -0.16, 0.16); }
 // rays of light fan out over a whole hall: there 32 of them would wade through 32 different lists together
 var<private> alone_: bool = false;
+// the open land over a place that begins as rock: virgin rock ends a little under it
+fn openGround(q: vec2f) -> f32 {
+    let at = u32(fld.amb.w);
+    let n = idx[at + 3u];
+    let g = clamp((q - vec2f(bitcast<f32>(idx[at]), bitcast<f32>(idx[at + 1u]))) / bitcast<f32>(idx[at + 2u]), vec2f(0.0), vec2f(f32(n) - 1.001));
+    let i = vec2u(g);
+    let f = g - floor(g);
+    let k = at + 4u + i.x + n * i.y;
+    return mix(mix(bitcast<f32>(idx[k]), bitcast<f32>(idx[k + 1u]), f.x), mix(bitcast<f32>(idx[k + n]), bitcast<f32>(idx[k + n + 1u]), f.x), f.y);
+}
 fn map(p: vec3f) -> Hit {
   based = false; flr_ = vec2f(1e3); flw_ = vec3f(0.0); flD_ = 1e3; stwS_ = 0u; var grown = false; var lay_ = 0u; mixI_ = 0.0; mixA_ = 1.0; laid = false; more = false;
   //CAST castD_ = 1e3; castR_ = 1e3; covN_ = 0; covW_ = -1; covO_ = -1; covB_ = 0.0; covA_ = 0.0; covG_ = 0.0; covL_ = 0;
-  var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } var win = -1; var strew = false;
+  var h = Hit(50.0, 0u, 0u, vec2f(0.0), vec3f(0.0), vec3f(0.0)); if (fld.dim.w == 1u) { h.d = -50.0; } if (fld.amb.w > 0.0) { h.d = clamp((p.y - openGround(p.xz) + 0.2) * 0.8, -50.0, 50.0); } var win = -1; var strew = false;
   var cv = vec2u(0u, u32(max(nn, 0))); if (nn < 0) { let c = vec3i(floor(p / CS)) - fld.org.xyz; if (any(c < vec3i(0)) || any(c >= vec3i(fld.dim.xyz))) { return h; } cv = cellv[u32(c.x) + fld.dim.x * (u32(c.y) + fld.dim.y * u32(c.z))]; }
   // the broad shape is asked for in one place only (the driver copies it to every place that asks): before the first thing set on the finished surface, and at the end
   for (var i = 0u; i <= cv.y; ) { let end = i == cv.y; var k = 0xffffffffu; if (!end) { if (nn < 0) { k = idx[cv.x + i]; } else { k = noted(i); } }

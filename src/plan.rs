@@ -376,8 +376,14 @@ impl Pump {
     pub pumps: Vec<Pump>, pub circuits: Vec<Circuit>,
     pub mist: Option<crate::mist::Mist>,
     /// Optional world-space rock map, appended after the water and mist in idx.
-    pub geology: Vec<u32> }
+    pub geology: Vec<u32>,
+    /// heights of the open land, after the rock map in idx (threshold.rs)
+    pub ground: Vec<u32> }
 impl Plan {
+    pub fn ground_offset(&self, indices: usize) -> u32 {
+        if self.ground.is_empty() { return 0; }
+        (indices + self.marks.len() + self.mist.as_ref().map_or(0, |m| m.cells.len()) + self.geology.len()) as u32
+    }
     pub fn geology_offset(&self, indices: usize) -> u32 {
         if self.geology.is_empty() { return 0; }
         (indices + self.marks.len() + self.mist.as_ref().map_or(0, |m| m.cells.len())) as u32

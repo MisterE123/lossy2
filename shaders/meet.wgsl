@@ -4,7 +4,7 @@
 struct Meet {
     eye:vec4f, right:vec4f, up:vec4f, forward:vec4f, sun:vec4f,
     cascades:array<vec4f,4>, info:vec4f,
-    lips:array<vec4f,8>, dims:array<vec4f,8>, grid:vec4f, lo:vec4f, hi:vec4f,
+    lips:array<vec4f,8>, dims:array<vec4f,8>, grid:vec4f,
 }
 @group(1) @binding(0) var<uniform> mt:Meet;
 @group(1) @binding(1) var near_light:texture_2d<f32>;
@@ -136,10 +136,7 @@ fn in_cut(p:vec3f)->bool {
     let at_near=mt.eye.xyz+d*far;
     let deep=ground_at(at_near.xz)-at_near.y;
     let buried=!none && !in_cut(at_near) && depth>0. && deep>0.1;
-    // Where the near picture's world ends the field is rock again: what it
-    // meets there above the ground is not there.
-    let end=!none && deep<1.5 && (any(at_near.xz<mt.lo.xz+2.) || any(at_near.xz>mt.hi.xz-2.) || at_near.y>mt.hi.y-2.);
-    if !under && (land<far-0.02 || none || buried || end) && through(d) {
+    if !under && (land<far-0.02 || none || buried) && through(d) {
         return vec4f(textureLoad(land_light,at,0).rgb,min(land,60000.));
     }
     if none {return near;}

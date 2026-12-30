@@ -26,7 +26,7 @@ impl Meet {
         let pipe=crate::engine::rend(g,module,"vs","fs",&[fields,&layout],&[(T::Rgba16Float,false)],None);
         let compare=g.dev.create_sampler(&wgpu::SamplerDescriptor{
             mag_filter:wgpu::FilterMode::Linear,min_filter:wgpu::FilterMode::Linear,compare:Some(wgpu::CompareFunction::GreaterEqual),..Default::default()});
-        Self{pipe,layout,numbers:g.zeros(29*16,B::UNIFORM),heights_buffer:g.zeros(4096*4,B::STORAGE|B::COPY_DST),compare,under:None,heights:None}
+        Self{pipe,layout,numbers:g.zeros(27*16,B::UNIFORM),heights_buffer:g.zeros(4096*4,B::STORAGE|B::COPY_DST),compare,under:None,heights:None}
     }
     pub fn under(&mut self,g:&Gpu,size:(u32,u32))->TextureView {
         if self.under.as_ref().is_none_or(|(s,_)|*s!=size) {
@@ -36,15 +36,13 @@ impl Meet {
     }
     /// near: albedo, normal and what the lines of sight met (shade.wgsl).
     pub fn draw(&mut self,g:&Gpu,e:&mut wgpu::CommandEncoder,fields:&wgpu::BindGroup,land:&Outside,cam:&Cam,
-                near:[&TextureView;3],window:&crate::plan::Aabb,out:&TextureView) {
+                near:[&TextureView;3],out:&TextureView) {
         let Some(card)=&land.card else {return};
         let Some((size,light))=&self.under else {return};
         let (light_land,normal,depth,maps,sun)=card.joined();
         let (f,r,u)=cam.axes();
         let th=(cam.fov.to_radians()*0.5).tan();
-        let mut data=[Vec4::ZERO;29];
-        data[27]=window.lo.extend(0.);
-        data[28]=window.hi.extend(0.);
+        let mut data=[Vec4::ZERO;27];
         data[0]=cam.eye.extend(0.);
         data[1]=r.extend(th*size.0 as f32/size.1 as f32);
         data[2]=u.extend(th);
