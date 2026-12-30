@@ -60,7 +60,7 @@ impl Block for Surface<'_> {
             }
             bin.key=Some(key);
         }
-        let mut d=if self.solid {-1.5} else {1.5};
+        let mut d=if self.solid {self.plan.virgin(p).max(-1.5)} else {1.5};
         for &i in &bin.indices {
             let q=&self.plan.prims[i];
             let e=sdf::prim(q,p);

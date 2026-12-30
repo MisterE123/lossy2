@@ -384,6 +384,19 @@ impl Plan {
         if self.ground.is_empty() { return 0; }
         (indices + self.marks.len() + self.mist.as_ref().map_or(0, |m| m.cells.len()) + self.geology.len()) as u32
     }
+    /// virgin rock in a solid world: under open land it ends a little under it (field.wgsl, openGround)
+    pub fn virgin(&self, p: glam::Vec3) -> f32 {
+        if self.ground.is_empty() { return -50.0; }
+        let w = &self.ground;
+        let f = |k: u32| f32::from_bits(w[k as usize]);
+        let n = w[3];
+        let q = ((glam::vec2(p.x, p.z) - glam::vec2(f(0), f(1))) / f(2)).clamp(glam::Vec2::ZERO, glam::Vec2::splat(n as f32 - 1.001));
+        let i = q.as_uvec2();
+        let t = q - q.floor();
+        let k = 4 + i.x + n * i.y;
+        let h = (f(k) * (1.0 - t.x) + f(k + 1) * t.x) * (1.0 - t.y) + (f(k + n) * (1.0 - t.x) + f(k + n + 1) * t.x) * t.y;
+        ((p.y - h + 0.2) * 0.8).clamp(-50.0, 50.0)
+    }
     pub fn geology_offset(&self, indices: usize) -> u32 {
         if self.geology.is_empty() { return 0; }
         (indices + self.marks.len() + self.mist.as_ref().map_or(0, |m| m.cells.len())) as u32

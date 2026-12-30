@@ -301,6 +301,8 @@ pub(super) fn build(seed: u32, a: &Aabb, out: &mut Plan, mut log: Option<&mut In
                     ramp.parts.retain(|a|a.pos.z> -28.35);
                     let f=Frame{p:ramp.lip.as_vec3(),q:Quat::IDENTITY};
                     out.add(f.block([0.,-1.7,-15.],[1.55,1.84,12.4]).carve().layer(5).mat(CONC));
+                    // the head of the stair is cut open up to the lip
+                    out.add(f.block([0.,-0.35,-2.0],[1.55,0.95,2.0]).carve().layer(5).mat(CONC));
                     for part in &mut ramp.parts{part.layer=8;part.mat=if part.mat==3 {IRON}else{CONC}}
                     ramp.publish(out);
                     ramps.push(ramp);

@@ -474,7 +474,9 @@ pub fn curve_d(p: &Prim, w: Vec3, limit: f32) -> f32 {
 }
 pub fn smin(a: f32, b: f32, k: f32) -> f32 { if k <= 0.0 { return a.min(b); } let h = (k - (a - b).abs()).max(0.0) / k; a.min(b) - h * h * k * 0.25 }
 /// distance to the nearest solid (negative inside), and its material
-pub fn map(plan: &[Prim], solid: bool, w: Vec3) -> (f32, u32) {
-    let mut d = if solid { -50.0 } else { 50.0 }; let mut m = 0; let mut grown = false; for p in plan { if w.cmplt(p.lo - 3.0).any() || w.cmpgt(p.hi + 3.0).any() { continue; } let e = prim(p, w);
+pub fn map(plan: &[Prim], solid: bool, w: Vec3) -> (f32, u32) { map_over(plan, if solid { -50.0 } else { 50.0 }, w) }
+/// the same, beginning with what is there before anything is built or dug
+pub fn map_over(plan: &[Prim], start: f32, w: Vec3) -> (f32, u32) {
+    let mut d = start; let mut m = 0; let mut grown = false; for p in plan { if w.cmplt(p.lo - 3.0).any() || w.cmpgt(p.hi + 3.0).any() { continue; } let e = prim(p, w);
         match p.op { 0 => { /* beside a grown body no wide fillet (field.wgsl) */ let n = smin(d, e, if grown { p.blend.min(0.012) } else { p.blend }); if e < d { m = p.mat; grown = p.kind == Kind::Cast as u32; } d = n; } 1 => { let n = -smin(-d, e, p.blend); if -e > d { m = p.mat; grown = false; } d = n; } 3 => { d = d.max(e); } _ => { if e < 0.0 { m = p.mat; grown = false; } } } } (d, m)
 }
