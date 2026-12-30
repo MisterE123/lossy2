@@ -54,11 +54,6 @@ impl Work {
         let q=(p-self.lip).as_vec3();
         q.x.abs()<=self.half_width+r && q.z<=r && q.z>=-self.run-self.length-r && q.y<=r && q.y>=-self.drop-r
     }
-    /// Is the ground cut away here for the stair? Nothing is strewn on air.
-    pub fn opens(&self,x:f64,z:f64,r:f32)->bool {
-        let (x,z)=((x-self.lip.x) as f32,(z-self.lip.z) as f32);
-        x.abs()<self.half_width+0.05+r && z<r && z> -self.run-0.05-r
-    }
     pub fn publish(&self,out:&mut crate::plan::Plan) {
         for &p in &self.parts {
             let mut q=p;

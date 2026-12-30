@@ -144,7 +144,10 @@ impl Build<'_>{
                             self.add(Prim::cone(c.at(0.,h-0.81,0.),c.q,0.6,1.28,0.77,0.03),CONC);
                             self.bar(c,[0.,-0.29,0.],[0.,0.07,0.],0.81,CONC);
                         }else{
-                            self.pillar(c,1.21,1.55,h);
+                            self.out.add(Prim::block(c.at(0.,h*0.5,0.),c.q,vec3(1.21,h*0.51,1.55),5,self.r.u(),0.091).mat(23).layer(8));
+                            for v in [-1.,1.] {
+                                self.bx(c,[0.,h*0.5+v*(h*0.5-0.34),0.],[1.59,0.35,1.79],23);
+                            }
                         }
                     }
                 }
@@ -198,30 +201,4 @@ impl Build<'_>{
             }
         }
     }
-
-    /// Rock left standing when the stone round it was taken. It runs whole
-    /// from floor to roof; only the skins of its beds have come away, a
-    /// hand or less deep, and the pieces lie at its foot.
-    pub(super) fn pillar(&mut self,c:Frame,hx:f32,hz:f32,h:f32){
-        self.out.add(Prim::cuboid(c.at(0.,h*0.5,0.),c.q,vec3(hx-0.09,h*0.5+0.03,hz-0.09),0.04).mat(23).layer(8));
-        let mut y=0.;
-        while y<h {
-            let tall=self.r.range(0.22,0.66).min(h-y+0.03);
-            let take=if self.r.chance(0.13) {0.07} else {self.r.range(0.,0.006)};
-            let (dx,dz)=(self.r.range(-0.004,0.004),self.r.range(-0.004,0.004));
-            self.out.add(Prim::cuboid(c.at(dx,y+tall*0.5,dz),c.q,vec3(hx-take,tall*0.5+0.004,hz-take),self.r.range(0.006,0.022)).mat(23).layer(8));
-            y+=tall.max(0.05);
-        }
-        for _ in 0..self.r.int(5,11) {
-            let side=if self.r.chance(0.5) {1.} else {-1.};
-            let t=self.r.range(-1.,1.);
-            let out=self.r.range(0.05,0.34);
-            let (x,z)=if self.r.chance(0.5) {(side*(hx+out),t*hz)} else {(t*hx,side*(hz+out))};
-            let s=self.r.range(0.035,0.14);
-            self.out.add(Prim::block(c.at(x,s*0.3,z),c.q*Quat::from_rotation_y(self.r.f()*3.1),vec3(s*1.4,s*0.42,s),3,self.r.u(),0.012).mat(23).layer(8));
-        }
-        // The roof was left a little wider where it meets the pillar.
-        self.out.add(Prim::cuboid(c.at(0.,h-0.06,0.),c.q,vec3(hx+0.14,0.12,hz+0.14),0.09).mat(23).layer(8));
-    }
-
 }

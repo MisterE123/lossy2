@@ -264,11 +264,11 @@ impl Sight {
         for &h in &f.plan.things {
             if !engine.mechanisms.shut(h) { continue; }
             let rot = Quat::from_rotation_y(h.yaw);
-            let offset = Vec3::new(h.width * h.side(), h.height, 0.0) * 0.5;
-            let at = h.pivot + rot * (offset + Vec3::Z * h.middle());
+            let offset = Vec3::new(h.width, h.height, 0.0) * 0.5;
+            let at = h.pivot + rot * offset;
             // A hand can reach the handle before the next pieces arrive.
             if eye.distance(at) < self.walk + h.width + 1.7 { continue; }
-            self.nearby.push(Wall::new(at, rot, offset.abs() + Vec3::new(-0.01, -0.01, 0.03)));
+            self.nearby.push(Wall::new(at, rot, offset + Vec3::new(-0.01, -0.01, 0.03)));
         }
         if self.steps.is_empty() { return ahead; }
         if ahead.length() < 0.8 { return ahead; }
