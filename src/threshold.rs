@@ -106,6 +106,21 @@ pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan:
         *p=p.fit();
     }
 }
+/// Virgin rock ends a little under the land, so that it never shows. A body
+/// stands on the land itself, and in the cut of a stair.
+pub fn underfoot(plan:&Plan,land:&impl Surface,lo:Vec3,near:&mut [f32]) {
+    let step=crate::ground::STEP;
+    let top=lo.y+32.*step;
+    if top<land.floor(glam::dvec2(lo.x as f64+2.,lo.z as f64+2.)) as f32-2. {return;}
+    let open=plan.feel(land,lo);
+    for z in 0..32 {for x in 0..32 {
+        let h=land.floor(glam::dvec2(lo.x as f64+x as f64*step as f64,lo.z as f64+z as f64*step as f64)) as f32;
+        for y in 0..32 {
+            let i=z*1024+y*32+x;
+            if lo.y+y as f32*step > h-0.35 {near[i]=near[i].min(open[i]);}
+        }
+    }}
+}
 fn box_sd(q:Vec3,h:Vec3)->f32 {
     let d=q.abs()-h;
     d.max_element().min(0.)+d.max(Vec3::ZERO).length()
