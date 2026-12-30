@@ -188,7 +188,8 @@ struct Caster { @builtin(position) pos:vec4f, @location(0) point:vec4f }
 }
 struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@location(3) d:vec4f}
 @fragment fn solid(v:V)->Output {
-    if v.info.z<0.5 && opening(v.hit,0.) {discard;}
+    // The stair cuts the ground and the sand banked on it.
+    if (v.info.z<0.5 || v.info.z>5.5) && opening(v.hit,0.) {discard;}
     return Output(v.c,v.n,vec4f(v.info,0.),vec4f(0.,0.5,v.cover));
 }
 
@@ -222,6 +223,7 @@ struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@l
             radius=min(radius,span*0.095);
         }
         seed=(m%384u)*103u;
+        if a.info.z>5.5 && opening(a.p,0.) {radius=0.;}
     }
     let noise=vec3f(pcg3(vec3u(seed,seed^783u,231u))&vec3u(255u))/255.-0.5;
     let tangent=normalize(cross(a.n,select(vec3f(0.,1.,0.),vec3f(1.,0.,0.),abs(a.n.y)>0.8)));

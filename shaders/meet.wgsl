@@ -4,7 +4,7 @@
 struct Meet {
     eye:vec4f, right:vec4f, up:vec4f, forward:vec4f, sun:vec4f,
     cascades:array<vec4f,4>, info:vec4f,
-    lips:array<vec4f,8>, dims:array<vec4f,8>,
+    lips:array<vec4f,8>, dims:array<vec4f,8>, grid:vec4f,
 }
 @group(1) @binding(0) var<uniform> mt:Meet;
 @group(1) @binding(1) var near_light:texture_2d<f32>;
@@ -16,6 +16,15 @@ struct Meet {
 @group(1) @binding(7) var land_depth:texture_depth_2d;
 @group(1) @binding(8) var sun_maps:texture_depth_2d_array;
 @group(1) @binding(9) var sun_compare:sampler_comparison;
+@group(1) @binding(10) var<storage,read> heights:array<f32>;
+
+fn ground_at(p:vec2f)->f32 {
+    let q=clamp((p-mt.grid.xy)/mt.grid.z,vec2f(0.0),vec2f(62.999));
+    let i=vec2u(q);
+    let f=q-floor(q);
+    let k=i.x+64u*i.y;
+    return mix(mix(heights[k],heights[k+1u],f.x),mix(heights[k+64u],heights[k+65u],f.x),f.y);
+}
 
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
     return vec4f(f32(i&1u)*4.0-1.0,f32(i>>1u)*4.0-1.0,0.0,1.0);
@@ -56,14 +65,12 @@ fn daylight(p:vec3f,n:vec3f,albedo:vec3f)->vec3f {
     var sky=0.;
     var reach=false;
     var lit=vec3f(0.);
+    if p.y>ground_at(p.xz)-0.3 {sky=0.55+0.45*n.y;reach=true;}
     for(var j=0u;j<u32(mt.info.x);j++) {
         let lip=mt.lips[j];
         let dim=mt.dims[j];
         let q=p-lip.xyz;
-        if q.y>-0.25 {
-            if dot(q.xz,q.xz)<900. {sky=0.55+0.45*n.y;reach=true;}
-            continue;
-        }
+        if reach && q.y>-0.25 {continue;}
         if abs(q.x)>lip.w+1.5 || q.z>1.5 || q.z< -dim.x-dim.z-2. {continue;}
         reach=true;
         let below=max(0.,-q.z-dim.x);
@@ -100,6 +107,15 @@ fn through(d:vec3f)->bool {
     }
     return false;
 }
+// The walls and floor of a cut lie under the ground and are to be seen.
+fn in_cut(p:vec3f)->bool {
+    for(var j=0u;j<u32(mt.info.x);j++) {
+        let lip=mt.lips[j];
+        let q=p-lip.xyz;
+        if abs(q.x)<lip.w+0.6 && q.z<0.6 && q.z> -mt.dims[j].x-mt.dims[j].z-0.6 {return true;}
+    }
+    return false;
+}
 @fragment fn fs(@builtin(position) pix:vec4f)->@location(0) vec4f {
     let at=vec2i(pix.xy);
     let uv=pix.xy/mt.info.yz*2.-1.;
@@ -112,7 +128,12 @@ fn through(d:vec3f)->bool {
     if depth>0. {land=0.035/(depth*max(1e-4,dot(d,mt.forward.xyz)));}
     // the land seen from beneath is the ground itself: nothing to show
     let under=depth>0. && dot(textureLoad(land_normal,at,0).xyz,d)>0.02;
-    if !under && (land<far-0.02 || none) && through(d) {
+    // What lies hidden under the ground (where the columns of sky end) must
+    // not show where the far land is drawn a little low.
+    let at_near=mt.eye.xyz+d*far;
+    let deep=ground_at(at_near.xz)-at_near.y;
+    let buried=!none && !in_cut(at_near) && depth>0. && deep>0.05 && deep<1.5 && land<far+1.5/max(abs(d.y),0.02);
+    if !under && (land<far-0.02 || none || buried) && through(d) {
         return vec4f(textureLoad(land_light,at,0).rgb,min(land,60000.));
     }
     if none {return near;}

@@ -88,7 +88,6 @@ pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan:
             floor=floor.min(land.floor(glam::dvec2(p.x as f64,p.y as f64)) as f32);
         }}
         floor-=0.08;
-        if floor>area.hi.y+1. {continue;}
         for w in works {
             let p=w.lip.as_vec3();
             let w_=w.half_width+0.6;
@@ -117,7 +116,7 @@ pub fn open_sky(out:&mut crate::plan::Plan,land:&impl Surface,area:&crate::plan:
         if works.iter().any(|w|{let l=w.lip.as_vec3(); (c.x-l.x).abs()<w.half_width+1. && c.z<l.z && c.z>l.z-w.run-w.length}) {continue;}
         let bottom=ground-1.;
         let half=vec3((hi.x-lo.x)*0.5+0.35,(hi.y+0.35-bottom)*0.5,(hi.z-lo.z)*0.5+0.35);
-        stands.push(Prim::cuboid(vec3(c.x,bottom+half.y,c.z),Quat::IDENTITY,half,0.02).mat(1).fit());
+        stands.push(Prim::cuboid(vec3(c.x,bottom+half.y,c.z),Quat::IDENTITY,half,0.02).mat(works.first().and_then(|w|w.parts.first()).map_or(1,|p|p.mat)).fit());
     }
     // First of all: what is built afterwards stands in this air.
     sky.append(&mut stands);

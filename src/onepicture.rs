@@ -6,9 +6,11 @@ use glam::{Vec3,Vec4};
 use wgpu::{BufferUsages as B,TextureFormat as T,BindingType as Binding,ShaderStages as S,TextureView,TextureSampleType as Sample,TextureViewDimension as Dim};
 
 pub struct Meet {
-    pipe:wgpu::RenderPipeline, layout:wgpu::BindGroupLayout, numbers:wgpu::Buffer, compare:wgpu::Sampler,
+    pipe:wgpu::RenderPipeline, layout:wgpu::BindGroupLayout, numbers:wgpu::Buffer, heights_buffer:wgpu::Buffer, compare:wgpu::Sampler,
     /// where the near picture's light goes while the two are two
     under:Option<((u32,u32),TextureView)>,
+    /// the height of the land round the eye, and the corner it was taken at
+    heights:Option<([i32;2],Vec<f32>)>,
 }
 impl Meet {
     pub fn new(g:&Gpu,module:&wgpu::ShaderModule,fields:&wgpu::BindGroupLayout)->Self {
@@ -17,13 +19,14 @@ impl Meet {
         let float=Sample::Float{filterable:true};
         let entries=[(f,Binding::Buffer{ty:wgpu::BufferBindingType::Uniform,has_dynamic_offset:false,min_binding_size:None}),
             tex(float,Dim::D2),tex(float,Dim::D2),tex(float,Dim::D2),tex(Sample::Uint,Dim::D2),tex(float,Dim::D2),tex(float,Dim::D2),
-            tex(Sample::Depth,Dim::D2),tex(Sample::Depth,Dim::D2Array),(f,Binding::Sampler(wgpu::SamplerBindingType::Comparison))]
+            tex(Sample::Depth,Dim::D2),tex(Sample::Depth,Dim::D2Array),(f,Binding::Sampler(wgpu::SamplerBindingType::Comparison)),
+            (f,Binding::Buffer{ty:wgpu::BufferBindingType::Storage{read_only:true},has_dynamic_offset:false,min_binding_size:None})]
             .into_iter().enumerate().map(|(i,(visibility,ty))|wgpu::BindGroupLayoutEntry{binding:i as u32,visibility,ty,count:None}).collect::<Vec<_>>();
         let layout=g.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor{label:Some("meet"),entries:&entries});
         let pipe=crate::engine::rend(g,module,"vs","fs",&[fields,&layout],&[(T::Rgba16Float,false)],None);
         let compare=g.dev.create_sampler(&wgpu::SamplerDescriptor{
             mag_filter:wgpu::FilterMode::Linear,min_filter:wgpu::FilterMode::Linear,compare:Some(wgpu::CompareFunction::GreaterEqual),..Default::default()});
-        Self{pipe,layout,numbers:g.zeros(26*16,B::UNIFORM),compare,under:None}
+        Self{pipe,layout,numbers:g.zeros(27*16,B::UNIFORM),heights_buffer:g.zeros(4096*4,B::STORAGE|B::COPY_DST),compare,under:None,heights:None}
     }
     pub fn under(&mut self,g:&Gpu,size:(u32,u32))->TextureView {
         if self.under.as_ref().is_none_or(|(s,_)|*s!=size) {
@@ -32,14 +35,14 @@ impl Meet {
         self.under.as_ref().unwrap().1.clone()
     }
     /// near: albedo, normal and what the lines of sight met (shade.wgsl).
-    pub fn draw(&self,g:&Gpu,e:&mut wgpu::CommandEncoder,fields:&wgpu::BindGroup,land:&Outside,cam:&Cam,
+    pub fn draw(&mut self,g:&Gpu,e:&mut wgpu::CommandEncoder,fields:&wgpu::BindGroup,land:&Outside,cam:&Cam,
                 near:[&TextureView;3],out:&TextureView) {
         let Some(card)=&land.card else {return};
         let Some((size,light))=&self.under else {return};
         let (light_land,normal,depth,maps,sun)=card.joined();
         let (f,r,u)=cam.axes();
         let th=(cam.fov.to_radians()*0.5).tan();
-        let mut data=[Vec4::ZERO;26];
+        let mut data=[Vec4::ZERO;27];
         data[0]=cam.eye.extend(0.);
         data[1]=r.extend(th*size.0 as f32/size.1 as f32);
         data[2]=u.extend(th);
@@ -54,9 +57,17 @@ impl Meet {
         }
         let under=(cam.eye.y as f64)<land.land.floor(glam::dvec2(cam.eye.x as f64,cam.eye.z as f64))-0.2;
         data[9]=Vec4::new(n as f32,size.0 as f32,size.1 as f32,under as u32 as f32);
+        // 64 by 64 heights, 4 m apart: is a surface in the open air?
+        let corner=[(cam.eye.x/16.).floor() as i32*4-32,(cam.eye.z/16.).floor() as i32*4-32];
+        if self.heights.as_ref().is_none_or(|(c,_)|*c!=corner) {
+            let h=(0..4096).map(|i|land.land.floor(glam::dvec2((corner[0]+(i%64)) as f64*4.,(corner[1]+(i/64)) as f64*4.)) as f32).collect();
+            self.heights=Some((corner,h));
+            g.queue.write_buffer(&self.heights_buffer,0,bytemuck::cast_slice(&self.heights.as_ref().unwrap().1));
+        }
+        data[26]=Vec4::new(corner[0] as f32*4.,corner[1] as f32*4.,4.,0.);
         g.queue.write_buffer(&self.numbers,0,bytemuck::cast_slice(&data));
         use wgpu::BindingResource::{TextureView as V,Sampler};
-        let entries=[self.numbers.as_entire_binding(),V(light),V(near[0]),V(near[1]),V(near[2]),V(light_land),V(normal),V(depth),V(maps),Sampler(&self.compare)]
+        let entries=[self.numbers.as_entire_binding(),V(light),V(near[0]),V(near[1]),V(near[2]),V(light_land),V(normal),V(depth),V(maps),Sampler(&self.compare),self.heights_buffer.as_entire_binding()]
             .into_iter().enumerate().map(|(i,resource)|wgpu::BindGroupEntry{binding:i as u32,resource}).collect::<Vec<_>>();
         let group=g.dev.create_bind_group(&wgpu::BindGroupDescriptor{label:None,layout:&self.layout,entries:&entries});
         let colors=[crate::engine::at(out)];
