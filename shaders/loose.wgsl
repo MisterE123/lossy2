@@ -1,14 +1,16 @@
 // The loose ground round the eye, as one fine mesh into the land's own targets:
 // salt crust in plates and fragments over damp mud, sand as the simulation has
 // it, and what flies above both.
-@group(1) @binding(0) var<storage,read> state:array<u32>;
+// every step that has broken the ground near by: place and way; depth, reach,
+// the seam near it (towards it, shorter the farther); a number of its own
+@group(1) @binding(0) var<storage,read> breaks:array<vec4f>;
 @group(1) @binding(1) var<storage,read> sand:array<i32>;
-// [0].x soles; then for each: place and way, depth and a number of its own
-@group(1) @binding(2) var<storage,read> soles:array<vec4f>;
+// for each base cell, up to four of them: their number from 1, or none
+@group(1) @binding(2) var<storage,read> at_cell:array<vec4u>;
 
 fn warped(q:vec2f)->vec2f {
     let b=u.lattice.zw*4;
-    return q+0.030*vec2f(vn(b,q*4.,11u),vn(b,q*4.,12u));
+    return q+0.085*vec2f(vn(b,q*3.,11u),vn(b,q*3.,12u))+0.02*vec2f(vn(b,q*12.,13u),vn(b,q*12.,14u));
 }
 // distance to the edge of the great polygon, and a number for that edge
 fn polygon(x:vec2f)->vec2f {
@@ -32,34 +34,107 @@ fn grain(x:vec2f,m:i32,salt:u32)->f32 {return vn(u.lattice.xy*m,(u.part.xy+x/FRA
 // only what the pixel can tell apart
 fn seen(wave:f32,px:f32)->f32 {return 1.-smoothstep(0.3,0.9,px/wave);}
 
-struct Crust {h:f32,mud:f32,rim:f32,lip:f32,soil:f32,hair:f32}
-// Where boots went through: a sole-shaped hole with broken walls, crumbs of
-// the skin trodden into the mud at its bottom.
+struct Crust {h:f32,mud:f32,rim:f32,lip:f32,soil:f32}
+// one sector's own numbers
+fn part(seed:u32,k:i32,n:i32,salt:u32)->f32 {return unit1(lh(vec2i(((k%n)+n)%n,i32(salt)),seed));}
+// Where a boot came down the crust gives way in plates: cracks run out from
+// the blow, the pieces between them hinge down into the mud with their outer
+// edges standing, the middle is crumbs, and hair cracks run on to the rim.
+fn give(x:vec2f,c:Crust,px:f32,j:u32)->Crust {
+    var o=c;
+    let a=breaks[j*3u];
+    let b=breaks[j*3u+1u];
+    let seed=u32(breaks[j*3u+2u].x);
+    let depth=b.x;
+    let reach=b.y;
+    var d=x-a.xy;
+    if dot(d,d)>reach*reach*10. {return o;}
+    d+=vec2f(grain(x,2,86u),grain(x,2,87u))*0.018+vec2f(grain(x,5,96u),grain(x,5,97u))*0.005*seen(0.03,px)+vec2f(grain(x,13,88u),grain(x,13,89u))*0.004*seen(0.01,px);
+    var q=vec2f(dot(d,vec2f(-a.w,a.z)),dot(d,a.zw)/1.3);
+    // near a seam the plate is hollow underneath and breaks along it
+    let near=length(b.zw);
+    if near>0.01 {
+        let toward=vec2f(dot(b.zw,vec2f(-a.w,a.z)),dot(b.zw,a.zw))/near;
+        let along=vec2f(-toward.y,toward.x);
+        q-=along*dot(q,along)*(0.45*near)-toward*max(0.,dot(q,toward))*0.25*near;
+    }
+    let rr=length(q);
+    let n=i32(3u+seed%3u);
+    var v=(atan2(q.y,q.x)/6.2831853+0.5)*f32(n);
+    var k=i32(floor(v));
+    let lo=(part(seed,k,n,1u)-0.5)*0.75;
+    let hi=(part(seed,k+1,n,1u)-0.5)*0.75;
+    if v<f32(k)+lo {k-=1;} else if v>f32(k+1)+hi {k+=1;}
+    let sa=f32(k)+(part(seed,k,n,1u)-0.5)*0.75;
+    let sb=f32(k+1)+(part(seed,k+1,n,1u)-0.5)*0.75;
+    // turns wrap round
+    if v-sa>f32(n)*0.5 {v-=f32(n);} else if sa-v>f32(n)*0.5 {v+=f32(n);}
+    let side=min(abs(v-sa),abs(sb-v))*6.2831853/f32(n)*rr;
+    let edge_r=reach*(0.55+0.85*part(seed,k,n,2u))+0.018*grain(x,3,90u);
+    let soft=max(0.0025,px*1.2);
+    // a hair crack of the kind that runs on: along the sector's sides
+    let run=reach*(1.05+1.1*part(seed,k,n,3u)*part(seed,k,n,3u));
+    let crack_w=max(0.0013,px*0.6);
+    if depth<0.005 {
+        // the crust bore: a few cracks and the dust scuffed off
+        let thin=(1.-smoothstep(0.,crack_w,side))*(1.-smoothstep(reach*0.7,run*0.55,rr))*step(0.45,part(seed,k,n,4u));
+        o.h-=0.003*thin*seen(0.008,px);
+        o.lip=max(o.lip,0.5*thin*seen(0.008,px));
+        o.soil=max(o.soil,0.16*(1.-smoothstep(0.05,0.11,length(q*vec2f(1.4,0.8)))));
+        return o;
+    }
+    let outside=smoothstep(edge_r-soft,edge_r+soft,rr);
+    if outside<1. {
+        let t=clamp(rr/edge_r,0.,1.);
+        // some pieces stay nearly where they were
+        let fall=select(0.6+0.7*part(seed,k,n,5u),0.1,part(seed,k,n,6u)<0.2);
+        // a second break across the larger pieces
+        let cross_at=0.45+0.25*part(seed,k,n,7u)+0.09*grain(x,5,91u);
+        let inner=1.-step(cross_at,t);
+        let across=(v-sa)/max(0.2,sb-sa)-0.5;
+        let skew=across*(part(seed,k,n,8u)-0.5)*0.055;
+        // a slab hinges: flat, its outer edge levered up
+        // one piece of each break is tipped right up on its outer side
+        let tipped=select(0.,0.028,((k%n)+n)%n==i32((seed/7u)%u32(n)));
+        var y=mix(-depth*fall,0.004+(0.024*part(seed,k,n,9u)+tipped)*min(1.,depth*40.),clamp((t-0.1)/0.9,0.,1.));
+        y+=skew*t-inner*depth*fall*(0.15+0.3*part(seed,k,n,10u));
+        // the crust's own skin rides on the slab, its knobs worn flatter
+        y+=c.h*0.65;
+        var gap=(0.003+0.012*(1.-t)*(1.-t))*(0.5+part(seed,k,n,11u))*min(1.,depth*45.);
+        let between=min(side,abs(t-cross_at)*edge_r*select(1.,9.,part(seed,k,n,12u)<0.45));
+        var open=1.-smoothstep(gap,gap+soft,between);
+        var lip=(1.-smoothstep(gap+soft,gap+0.011+soft,between))*(1.-open);
+        var mud=0.;
+        // under the heel and ball: crumbs of the skin trodden into mud
+        let middle=1.-smoothstep(0.27,0.38,t+0.13*grain(x,8,92u)+0.12*grain(x,3,98u));
+        let crumb=grain(x,5,83u)*seen(0.026,px)+0.55*grain(x,13,84u)*seen(0.01,px);
+        let bed=-depth*1.05-0.006;
+        let lumps=bed+0.024*max(0.,crumb-0.05)*seen(0.02,px);
+        y=mix(y,lumps,max(middle,open*(1.-0.25*t)));
+        // a gap narrower than a pixel is not a black line drawn
+        mud=max(middle*(1.-smoothstep(0.3,0.55,crumb)),open*smoothstep(0.95,0.5,t)*smoothstep(0.3,1.6,gap/px));
+        o.h=mix(y,o.h,outside);
+        o.mud=mix(max(mud,part(seed,k,n,13u)*0.6*smoothstep(0.2,0.6,grain(x,6,93u)+0.6-t)),o.mud,outside);
+        o.lip=mix(max(lip*1.3,middle*smoothstep(0.3,0.5,crumb)),o.lip,outside);
+        o.soil=mix(max(o.soil,0.55*(1.-t)*(1.-t)),o.soil,outside);
+    }
+    // round the hole: cracks outward, and crumbs thrown out
+    let on=outside*(1.-smoothstep(run*0.6,run,rr));
+    let thin=(1.-smoothstep(0.,crack_w,side))*on*step(0.35,part(seed,k,n,4u));
+    o.h-=0.0045*thin*seen(0.008,px);
+    o.mud=max(o.mud,0.3*thin*seen(0.004,px));
+    let lie=outside*(1.-smoothstep(edge_r*1.02,edge_r*1.45,rr));
+    let chip=smoothstep(0.46,0.62,grain(x,5,94u)+0.3*grain(x,13,95u))*lie*seen(0.022,px);
+    o.h+=0.013*chip;
+    o.lip=max(o.lip,chip*0.8);
+    return o;
+}
 fn trodden(x:vec2f,c:Crust,px:f32)->Crust {
     var o=c;
-    var jag=0.;
-    var made=false;
-    for(var j=0u;j<u32(soles[0].x);j++) {
-        let a=soles[1u+j*2u];
-        let d=x-a.xy;
-        if dot(d,d)>0.06 {continue;}
-        if !made {made=true;jag=0.16*grain(x,3,81u)+0.11*grain(x,9,82u)*seen(0.014,px);}
-        let s=soles[2u+j*2u];
-        let q=vec2f(dot(d,vec2f(-a.w,a.z))/0.064,dot(d,a.zw)/0.148);
-        let r=length(vec2f(q.x,max(0.,abs(q.y)-0.5)*2.))-1.+jag*min(1.,s.x*45.);
-        let through=smoothstep(0.004,0.012,s.x);
-        let inside=1.-smoothstep(-0.14,0.05,r);
-        let crumb=grain(x,4,83u)+0.5*grain(x,11,84u);
-        let tread=cos(dot(d,a.zw)*230.+abs(q.x)*3.)*(1.-through)*0.0012;
-        let piece=max(0.,crumb-0.3);
-        let floor_y=-s.x+through*(0.022*piece+0.002*grain(x,2,85u))+tread-0.003;
-        o.h=mix(o.h,min(o.h,floor_y),inside);
-        o.mud=mix(o.mud,through*(1.-smoothstep(0.3,0.55,crumb)),inside);
-        o.soil=mix(o.soil,0.35+0.4*through,inside);
-        o.hair*=1.-inside;
-        o.lip=mix(o.lip,0.,inside);
-        // the broken edge of the skin all round
-        o.lip=max(o.lip,through*(1.-smoothstep(0.02,0.2,abs(r-0.08))));
+    let i=u.cells.zw+vec2i(floor(u.cellpart.zw+x/BASE_CELL));
+    var four=at_cell[wrap(i,BASE_N)];
+    for(var j=0;j<4;j++) {
+        if four[j]>0u {o=give(x,o,px,four[j]-1u);}
     }
     return o;
 }
@@ -83,10 +158,6 @@ fn crust(x:vec2f,px:f32)->Crust {
     let edge=(sqrt(b)-sqrt(a))*0.5*FRAG;
     let mid=(vec2f(k)+site-u.part.xy)*FRAG;
     let h=lh(cell,9u);
-    let s=state[wrap(cell,STATE_N)];
-    let sink=f32(s&255u)/255.*0.06;
-    let tip=(vec2f(f32((s>>8u)&255u),f32((s>>16u)&255u))-128.)/127.*0.45;
-    let cracked=f32(s>>24u)/255.;
     let p=polygon(x);
     // along the seams of the polygons the crust has buckled into plates
     // that lean on one another
@@ -103,34 +174,20 @@ fn crust(x:vec2f,px:f32)->Crust {
         lean=(unit2(h*104729u)-0.5)*0.2;
         lift=-0.002;
     }
-    let loose_bit=max(old,max(cracked,min(1.,sink*130.)));
-    let ridge=exp(-p.x*p.x/(0.033*0.033));
-    let crease=1.-smoothstep(0.002,0.016,p.x);
-    let tall=(0.014+0.042*p.y)*(0.75+0.5*grain(x,2,31u));
+    // a wide pixel sees a wider, lower rim of the same bulk
+    let wide=max(0.033,px*0.8);
+    let ridge=exp(-p.x*p.x/(wide*wide));
+    let crease=(1.-smoothstep(0.002,0.016,p.x))*seen(0.02,px);
+    let tall=(0.014+0.042*p.y)*(0.75+0.5*grain(x,2,31u))*(0.033/wide);
     var y=tall*ridge*(1.-0.22*crease*grain(x,2,41u))
-        +0.006*grain(x,1,32u)+0.0034*grain(x,4,33u)+0.0021*grain(x,9,34u)*seen(0.014,px)
-        +0.0012*grain(x,24,35u)*seen(0.0055,px);
-    y+=lift+dot(lean+tip,x-mid)-sink;
-    var mud=0.;
-    var lip=0.;
-    var hair=0.;
-    let width=0.0003+0.0045*max(cracked,min(1.,sink*130.))*(0.45+grain(x,7,36u)*0.55)+0.0045*old*smoothstep(0.,0.4,grain(x,2,37u));
-    if loose_bit>0.05 {
-        if edge<width {
-            // down between the plates to the damp ground
-            let dn=smoothstep(width,width*0.5,edge);
-            y=mix(y,0.006*grain(x,5,38u)-sink-0.011,dn);
-            mud=dn;
-        } else {
-            lip=(1.-smoothstep(width,width+0.007,edge))*loose_bit;
-        }
-    } else if unit1(lh(cell+next_cell,13u))<0.16 {
-        hair=1.-smoothstep(0.0004,0.0016+px*0.7,edge);
-    }
-    // trodden through: mud pressed up in the breaks and smeared over pieces
-    let soil=smoothstep(0.004,0.03,sink);
-    mud=max(mud,soil*smoothstep(0.05,0.5,grain(x,3,39u)+0.5*grain(x,10,40u)+soil*0.35-0.3));
-    return trodden(x,Crust(y,mud,ridge,lip,soil,hair),px);
+        +0.006*grain(x,1,32u)+0.0034*grain(x,4,33u)*seen(0.03,px)+0.0013*grain(x,9,34u)*seen(0.018,px);
+    // a raised piece runs out to its edges, never a step a pixel can fall on
+    let inward=smoothstep(0.,0.016+px*1.5,edge);
+    y+=(lift+dot(lean,x-mid))*inward*seen(0.09,px);
+    // fresh salt has grown over the crevices between old plates: a pale seam,
+    // gone at the very joint so that nothing steps there
+    let lip=old*0.45*inward*(1.-smoothstep(0.005,0.02+px,edge))*seen(0.02,px);
+    return trodden(x,Crust(y,0.,ridge*(0.033/wide),lip,0.),px);
 }
 // thickness of the sand over what it was laid at, metres
 fn sand_at(x:vec2f)->f32 {
@@ -157,13 +214,15 @@ fn top(x:vec2f,px:f32)->Top {
     let salt=smoothstep(0.15,0.6,g.y);
     var drift=smoothstep(0.08,0.7,g.z+0.16*grain(x,1,51u)+0.06*grain(x,5,52u));
     var y=g.x;
-    var c=Crust(0.,0.,0.,0.,0.,0.);
+    var c=Crust(0.,0.,0.,0.,0.);
     let s=sand_at(x);
     if salt>0. && drift<0.999 {
         c=crust(x,px);
         y+=salt*(1.-drift*0.8)*c.h;
     }
-    y+=drift*(s+0.0035);
+    // toward its edge the near sand calms to what lies beyond
+    let far=smoothstep(NEAR*0.5,NEAR*0.97,length(x-u.eye.xz));
+    y+=drift*(s*(1.-0.75*far)+0.0035);
     return Top(y,salt,drift,c);
 }
 
@@ -180,9 +239,12 @@ fn project(p:vec3f)->vec4f {
     return vec4f(dot(p,u.right.xyz)*u.right.w,dot(p,u.up.xyz)*u.up.w,0.035,dot(p,u.forward.xyz));
 }
 fn corner(k:u32,i:u32)->vec2f {
+    // 1.5 cm over 7.68 m, 6 cm over 15.36 m, 24 cm over 61.44 m
     let n=select(256u,512u,i==0u);
-    let step=select(0.06,0.015,i==0u);
-    let first=u.snap.xy-select(vec2f(3.84),vec2f(0.),i==0u);
+    let step=array<f32,3>(0.015,0.06,0.24)[i];
+    var first=u.snap.xy;
+    if i==1u {first-=vec2f(3.84);}
+    if i==2u {first=u.gust.zw;}
     return first+vec2f(f32(k%(n+1u)),f32(k/(n+1u)))*step;
 }
 struct V {@builtin(position) pos:vec4f,@location(0) x:vec2f,@location(1) p:vec3f}
@@ -190,7 +252,8 @@ fn lift(k:u32,i:u32)->V {
     let x=corner(k,i);
     let away=length(x-u.eye.xz);
     var y=ground_at(x).x;
-    if away<u.eye.w+0.3 {y=top(x,max(0.004,away/u.forward.w)).y;}
+    // the far ring's cells are too wide to carry the relief: light does
+    if i<2u && away<NEAR+1.3 {y=top(x,max(0.004,away/u.forward.w)).y;}
     // the coarse ring lies a hair under the fine one where they overlap
     let p=vec3f(x.x-u.eye.x,y-u.eye.y-0.003*f32(i),x.y-u.eye.z);
     return V(project(p),x,p);
@@ -199,7 +262,8 @@ fn lift(k:u32,i:u32)->V {
 @vertex fn shade_cast(@builtin(vertex_index) k:u32,@builtin(instance_index) i:u32)->@builtin(position) vec4f {
     let v=lift(k,i);
     // no shadow from over an opening
-    let p=select(v.p,v.p-vec3f(0.,40.,0.),cut(v.x));
+    // cast from a little under: its coarser grid must not shade itself
+    let p=select(v.p-vec3f(0.,0.018,0.),v.p-vec3f(0.,40.,0.),cut(v.x));
     let r=normalize(cross(u.sun.xyz,vec3f(0.,1.,0.)));
     let q=cross(r,u.sun.xyz);
     let m=u.cascade;
@@ -209,7 +273,9 @@ fn lift(k:u32,i:u32)->V {
 struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@location(3) d:vec4f}
 @fragment fn solid(v:V)->Output {
     let g=ground_at(v.x);
-    if length(v.p.xz)>u.eye.w || g.w>0.55 || cut(v.x) {discard;}
+    let out=length(v.p.xz);
+    // sand is the near patch's alone; the crust goes on far out
+    if out>u.eye.w || (out>NEAR && g.y<0.65) || g.w>0.55 || cut(v.x) {discard;}
     let dist=length(v.p);
     let slant=max(0.12,abs(v.p.y)/dist);
     let px=dist/u.forward.w/sqrt(slant);
@@ -230,12 +296,12 @@ struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@l
     salt+=smoothstep(0.55,0.85,crystal)*0.22*(0.3+c.rim);
     salt=mix(salt,vec3f(0.74,0.71,0.64),c.lip*0.7);
     salt=mix(salt,vec3f(0.27,0.215,0.15),c.soil*0.45);
-    salt*=1.-0.45*c.hair;
-    let mud=vec3f(0.092,0.078,0.062)*(1.+0.35*grain(v.x,8,67u)+0.25*crystal);
+    let mud=vec3f(0.125,0.103,0.08)*(1.+0.35*grain(v.x,8,67u)+0.25*crystal);
     var color=mix(salt,mud,c.mud);
     var rough=mix(0.74,0.6,c.mud);
     // sand: finer and paler in the troughs, coarse dark grains on the crests
-    let high=sand_at(v.x)/0.009;
+    let calm=1.-smoothstep(NEAR*0.5,NEAR*0.97,out);
+    let high=sand_at(v.x)/0.009*calm;
     let speck=unit1(lh(u.lattice.xy*52+vec2i(floor((u.part.xy+v.x/FRAG)*52.)),71u));
     var fine=vec3f(0.515,0.272,0.132)*(1.+0.05*grain(v.x,2,72u)+0.04*broad);
     fine*=mix(1.04,0.90,smoothstep(-0.5,0.9,high));
@@ -249,6 +315,9 @@ struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@l
     let pure=max(t.salt,t.drift);
     color=mix(vec3f(0.23,0.155,0.095)*(1.+0.4*knot),color,pure);
     color*=1.-0.35*c.mud*(1.-t.drift);
+    // toward the end of the patch, the far ground's own flat look
+    let end=smoothstep(u.eye.w*0.7,u.eye.w-0.5,out);
+    n=normalize(mix(n,vec3f(0.,1.,0.),end*0.8));
     let rock=g.w;
     return Output(vec4f(color,1.),vec4f(n,rough),vec4f(0.,0.,7.,0.),vec4f(0.,0.5,rock,g.y));
 }
@@ -299,24 +368,24 @@ fn thread(a:vec3f,b:vec3f,wide:f32,colour:vec3f,alpha:f32,v:u32)->G {
     let f=fract(turn);
     let w=unit2(lh(vec2i(i32(i),i32(floor(turn))),203u));
     let speed=(1.9+1.3*s.x)*wind;
+
     // one run of the wind for all: each hop sets down a little to the side
     let at=fract(r*7.31+w*0.02+blow.box.zw-blow.box.xy+0.5)*BOX-0.5*BOX;
     let x=u.eye.xz+at;
     let g=ground_at(x);
-    let air=vec2f(dot(x,dir)*0.55+blow.gust.x,dot(x,vec2f(-dir.y,dir.x))*2.3+blow.gust.y);
-    let gust=vn(vec2i(0),air,31u)+0.5*vn(vec2i(0),air*2.7,32u);
     let supply=smoothstep(0.02,0.5,g.z)+0.22*g.y;
-    if s.x*0.9+0.1*r.y>supply*smoothstep(-0.25,0.55,gust)*min(1.,wind*1.4) || g.w>0.6 {return none();}
+    let here=wind*wind_at(x);
+    if s.x*0.9+0.1*r.y>supply*smoothstep(0.35,0.95,here) || g.w>0.6 {return none();}
     let tall=0.008+0.13*w.x*w.x*w.x;
     let y=g.x+tall*4.*f*(1.-f)+0.006;
     let p=vec3f(at.x,y-u.eye.y,at.y);
     let vel=vec3f(dir.x*speed,tall*4.*(1.-2.*f)/period,dir.y*speed);
-    let colour=vec3f(0.85,0.60,0.38)*(1.25*blow.light.xyz+blow.ambient.xyz)*(0.8+0.5*w.y);
+    let colour=vec3f(0.72,0.49,0.30)*(1.05*blow.light.xyz+blow.ambient.xyz)*(0.8+0.5*w.y);
     // the box ends softly
     let fade=1.-smoothstep(3.8,6.9,length(at));
     // one in sixteen stands for the finer dust of its streamer: a soft wisp
     if i%16u==0u {return thread(p,p-vec3f(vel.x,0.,vel.z)*0.13,0.035+0.05*r.y,colour,0.09*fade,v);}
-    return thread(p,p-vel*0.02,0.0016+0.0018*r.y,colour,0.85*fade,v);
+    return thread(p,p-vel*0.015,0.0014+0.0016*r.y,colour,0.7*fade,v);
 }
 fn puff(v:u32,i:u32)->G {
     let k=i/220u;
@@ -341,4 +410,83 @@ fn puff(v:u32,i:u32)->G {
 @fragment fn mote(v:G)->@location(0) vec4f {
     let r=abs(v.q.y);
     return vec4f(v.c.rgb,v.c.a*(1.-r*r)*(1.-0.5*abs(v.q.x)));
+}
+
+// Dust that hangs: thin over the ground where a gust runs, and streaming off
+// the crests. Soft round clouds, lit by the sun, strongest against it.
+@group(2) @binding(1) var<storage,read> crests:array<vec4f>;
+const HAZE=420u;
+const PLUME=110u;
+struct D {@builtin(position) pos:vec4f,@location(0) c:vec4f,@location(1) q:vec2f,@location(2) rise:f32,@location(3) soft:f32}
+fn nothing()->D {return D(vec4f(2.,2.,2.,1.),vec4f(0.),vec2f(0.),0.,1.);}
+// a cloud at p (from the anchor), size metres, over ground at `floor_y`
+fn cloud(p:vec3f,size:f32,stretch:f32,colour:vec3f,alpha:f32,floor_y:f32,v:u32)->D {
+    let rel=p-u.eye.xyz;
+    let dist=length(rel);
+    if alpha<0.002 || dot(rel,u.forward.xyz)<0.3 {return nothing();}
+    let toward=rel/dist;
+    // drawn out along the wind
+    var wind=vec3f(u.wind.x,0.,u.wind.y);
+    wind-=toward*dot(wind,toward);
+    var a=cross(toward,vec3f(0.,1.,0.));
+    a=normalize(a+vec3f(1e-6,0.,0.));
+    if length(wind)>0.2 {a=normalize(wind);}
+    let b=normalize(cross(a,toward));
+    let c=QUAD[v];
+    let at=rel+a*c.x*size*stretch+b*c.y*size;
+    // dust scatters forward: bright against the sun, dull with it behind
+    let ahead=max(0.,dot(toward,u.sun.xyz));
+    let lit=colour*(blow.light.xyz*(1.0+2.6*pow(ahead,5.))+blow.ambient.xyz*1.3);
+    // not in one's face
+    let fade=smoothstep(1.5,6.,dist);
+    return D(project(at),vec4f(lit,alpha*fade),c,u.eye.y+at.y-floor_y,size*0.45);
+}
+@vertex fn dust(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->D {
+    let wind=u.wind.z;
+    if wind<0.05 {return nothing();}
+    let dir=u.wind.xy;
+    let across=vec2f(-dir.y,dir.x);
+    let r=unit2(lh(vec2i(i32(i),5),211u));
+    let s=unit2(lh(vec2i(i32(i),6),212u));
+    if i<HAZE {
+        let at=(fract(r*5.77+blow.box.zw*0.35-blow.box.xy*0.35+0.5)-0.5)*40.;
+        let x=u.eye.xz+at;
+        let g=ground_at(x);
+        let here=wind*wind_at(x);
+        let supply=smoothstep(0.1,0.6,g.z)+0.45*g.y;
+        let size=0.35+1.1*s.x;
+        let y=g.x+0.1+s.y*s.y*1.3;
+        let colour=mix(vec3f(0.62,0.43,0.27),vec3f(0.66,0.62,0.54),g.y);
+        let edge=1.-smoothstep(13.,20.,length(at));
+        let alpha=0.085*supply*smoothstep(0.55,1.25,here)*edge;
+        return cloud(vec3f(x.x,y,x.y),size,1.8,colour,alpha,g.x,v);
+    }
+    let k=(i-HAZE)/PLUME;
+    // place from the anchor and the crest's strength; its own number
+    let c=crests[k*2u];
+    let n=crests[k*2u+1u];
+    if c.w<=0. {return nothing();}
+    let life=2.6+2.4*r.x;
+    let turn=blow.gust.z/life+r.y;
+    let age=fract(turn);
+    let w=unit2(lh(vec2i(i32(i),i32(floor(turn))),213u));
+    // the gust as it was at the crest when this cloud left it
+    let t=age*life;
+    let gusts=u.gust.x+vec2f(dot(c.xz,dir),dot(c.xz,across)).x/7.+t*3./7.;
+    let gust=vn(vec2i(0),vec2f(gusts,n.x*7.3),33u);
+    let power=c.w*wind*smoothstep(-0.35,0.45,gust);
+    let start=c.xz+across*(w.x-0.5)*n.y+dir*(w.y-0.5)*0.8;
+    let run=t*(4.+2.*s.x)*wind;
+    let x=start+dir*run+across*sin(age*5.+s.y*6.)*0.25*age;
+    let y=c.y+0.1+t*(0.3+0.9*s.y)-t*t*0.14;
+    let size=0.18+t*(0.35+0.4*w.x);
+    let alpha=0.17*power*smoothstep(0.,0.05,age)*(1.-age)*(1.-age);
+    return cloud(vec3f(x.x,y,x.y),size,2.2,vec3f(0.68,0.47,0.29),alpha,c.y-1.5-run*0.45,v);
+}
+@fragment fn haze(v:D)->@location(0) vec4f {
+    let r=dot(v.q,v.q);
+    if r>=1. {discard;}
+    let body=(1.-r)*(1.-r);
+    // soft where it meets the ground
+    return vec4f(v.c.rgb,v.c.a*body*smoothstep(0.,v.soft,v.rise));
 }

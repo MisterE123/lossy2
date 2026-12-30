@@ -125,12 +125,25 @@ fn in_cut(p:vec3f)->bool {
     let d=normalize(mt.forward.xyz+mt.right.xyz*uv.x*mt.right.w-mt.up.xyz*uv.y*mt.up.w);
     let near=textureLoad(near_light,at,0);
     let far=abs(near.a);
-    let none=far>59.9 && near.a>0.;
+    var none=far>59.9 && near.a>0.;
+    // A pixel the near picture could only fill from a neighbour (shade.wgsl)
+    // has no stuff of its own to light. Underground that dark is right; in
+    // the open it stood as a ragged black slab round everything far off.
+    // Where the land or the ground lies behind it, that is shown. Against
+    // the sky it stays: that is how thin steel far off shows at all.
+    let memo=textureLoad(near_memo,at,0);
+    if !none && mt.info.w<0.5 && memo.x==0u && (memo.y&0x80000000u)!=0u && textureLoad(near_albedo,at,0).w<0.004 {
+        let p=mt.eye.xyz+d*far;
+        let sky=textureLoad(land_depth,at,0)==0.;
+        none=!in_cut(p) && (!sky || p.y-ground_at(p.xz)<1.2);
+    }
     let depth=textureLoad(land_depth,at,0);
     var land=1e9;
     if depth>0. {land=0.035/(depth*max(1e-4,dot(d,mt.forward.xyz)));}
     // the land seen from beneath is the ground itself: nothing to show
-    let under=depth>0. && dot(textureLoad(land_normal,at,0).xyz,d)>0.02;
+    // Only from under the ground: from above, the steep far side of a rim
+    // leans away from the eye too, and was left black.
+    let under=mt.info.w>0.5 && depth>0. && dot(textureLoad(land_normal,at,0).xyz,d)>0.02;
     // What lies under the ground outside a cut cannot be seen from over it,
     // wherever the far land happens to be drawn.
     let at_near=mt.eye.xyz+d*far;
@@ -140,7 +153,6 @@ fn in_cut(p:vec3f)->bool {
         return vec4f(textureLoad(land_light,at,0).rgb,min(land,60000.));
     }
     if none {return near;}
-    let memo=textureLoad(near_memo,at,0);
     var albedo=vec3f(0.);
     var n=vec3f(0.,1.,0.);
     if memo.x!=0u {

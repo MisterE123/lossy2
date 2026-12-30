@@ -3,25 +3,36 @@
 //! says what lies loose on it (`far::Surface::loose`).
 //!
 //! The crust's plates and fragments are fixed by place. What a walker has done
-//! to a fragment is kept here by its address and copied to the card. The sand is
-//! a thickness in cells of 2 cm that lives on the card (shaders/loose_sim.wgsl).
+//! is one list of breaks, where and how hard; the card makes the broken pieces
+//! out of each (shaders/loose.wgsl). The sand is a thickness in cells of 2 cm
+//! that lives on the card (shaders/loose_sim.wgsl). One wind, slack behind what
+//! stands up and in gusts, moves sand, grains and dust.
 use crate::{far::Surface,gpu::{Gpu,shader}};
 use glam::{dvec2,DVec2,DVec3,Vec3,Vec4};
 use std::collections::HashMap;
 use wgpu::{BufferUsages as B,BindingType as Binding,ShaderStages as S,TextureFormat as T,TextureView};
 
-pub const RADIUS:f32=7.;
+/// the near patch with sand and relief, and how far the crust is drawn
+pub const NEAR:f32=7.;
+pub const RADIUS:f32=30.;
 const FRAG:f64=0.13;
 const POLY:f64=1.52;
 const SAND_N:i64=768;
 const SAND_CELL:f64=0.02;
-const BASE_N:i64=96;
-const BASE_CELL:f64=0.25;
-const STATE_N:i64=256;
+const BASE_N:i64=128;
+const BASE_CELL:f64=0.5;
+/// breaks on the card at once, and kept in all
+const SHOWN:usize=600;
+const KEPT:usize=3000;
+const CRESTS:usize=96;
+const HAZE:u32=420;
+const PLUME:u32=110;
+/// crests are looked for on a grid this wide, this far out
+const LOOK:f64=6.;
+const LOOKED:i64=28;
 const GRAINS:u32=150000;
 const PUFFS:usize=16;
 const PUFF:u32=220;
-const SOLES:usize=48;
 
 /// The same hash as in shaders/loose_common.wgsl.
 pub fn lh(x:i32,z:i32,salt:u32)->u32 {
@@ -57,28 +68,18 @@ pub fn polygon(seed:u32,p:DVec2)->(f64,u32,u32) {
     ((b.sqrt()-a.sqrt())*0.76,ia,ia^ib)
 }
 
-/// what was done to one fragment
-#[derive(Clone,Copy,Default)]
-struct Piece {sink:f32,tip:(f32,f32),crack:f32}
-impl Piece {
-    fn word(&self)->u32 {
-        let t=|v:f32|((v/0.45).clamp(-1.,1.)*127.+128.).round() as u32;
-        (self.sink/0.06*255.).clamp(0.,255.) as u32|t(self.tip.0)<<8|t(self.tip.1)<<16|((self.crack*255.) as u32)<<24
-    }
-}
-const WHOLE:u32=128<<8|128<<16;
-
 #[derive(Clone,Copy)]
 struct Mark {at:DVec2,ahead:(f32,f32),half:(f32,f32),depth:f32}
 
-/// where a sole went into the crust, and how deep (m)
+/// where a boot came down on the crust: which way, how deep it went (under
+/// 5 mm: the crust bore), how far the break reaches, the seam near by
 #[derive(Clone,Copy)]
-struct Sole {at:DVec2,ahead:(f32,f32),depth:f32,seed:f32}
+struct Break {at:DVec2,ahead:(f32,f32),depth:f32,reach:f32,rim:(f32,f32),seed:f32}
 
 /// what a foot did to the ground
 #[derive(Default,Clone,Copy)]
 pub struct Gave {
-    /// fragments newly broken and newly cracked
+    /// pieces newly broken and newly cracked
     pub broke:u32, pub cracked:u32,
     /// there was sand, or crust, under it
     pub sand:f32, pub crust:bool,
@@ -86,7 +87,7 @@ pub struct Gave {
 
 #[repr(C)] #[derive(Clone,Copy,bytemuck::Pod,bytemuck::Zeroable,Default)]
 struct Uniform {
-    right:Vec4,up:Vec4,forward:Vec4,sun:Vec4,eye:Vec4,cascade:Vec4,wind:Vec4,
+    right:Vec4,up:Vec4,forward:Vec4,sun:Vec4,eye:Vec4,cascade:Vec4,wind:Vec4,gust:Vec4,
     window:[i32;4],lattice:[i32;4],part:Vec4,cells:[i32;4],cellpart:Vec4,snap:Vec4,
     marks:[Vec4;16],puffs:[Vec4;PUFFS],
     // where stairs are cut into the ground: lip and half width; run
@@ -95,32 +96,35 @@ struct Uniform {
 
 pub struct Loose {
     seed:u32,
-    pieces:HashMap<(i32,i32),Piece>,
-    changed:Vec<(i32,i32)>,
+    breaks:Vec<Break>, fresh:bool, placed:Option<(DVec2,(i64,i64))>,
+    break_buffer:wgpu::Buffer, grid_buffer:wgpu::Buffer,
     marks:Vec<Mark>,
-    soles:Vec<Sole>, sole_buffer:wgpu::Buffer,
     puffs:[(DVec3,f64);PUFFS], next_puff:usize,
     /// height without crust, salt, sand, rock; which world cell lies in a slot
-    base:Vec<Vec4>, held:Vec<Option<(i64,i64)>>,
+    base:Vec<Vec4>, held:Vec<Option<(i64,i64)>>, lee_buffer:wgpu::Buffer, leeward:DVec2,
+    /// crests sand streams from: what was looked at, by place; those shown
+    looked:HashMap<(i64,i64),Option<(DVec3,f32)>>, next_look:i64, crests:Vec<(DVec3,f32)>, crest_buffer:wgpu::Buffer,
+    /// the eye is far under the ground: nothing of this is in sight
+    deep:bool,
     /// each foot: where it was, whether it swings, where it last trod, how fast
     feet:[(DVec3,bool,DVec3,f64);2],
-    centre:Option<(i64,i64)>, state_at:Option<(i32,i32)>,
+    centre:Option<(i64,i64)>,
     window:Option<(i64,i64)>, seeded:Option<(i64,i64)>,
     clock:f64, since:f64, run:DVec2, stepping:bool,
     anchor:DVec2,
-    numbers:wgpu::Buffer, blow:wgpu::Buffer, base_buffer:wgpu::Buffer, state:wgpu::Buffer,
+    numbers:wgpu::Buffer, blow:wgpu::Buffer, base_buffer:wgpu::Buffer,
     frame:wgpu::BindGroup, frame_sim:wgpu::BindGroup, draw:wgpu::BindGroup, sim:wgpu::BindGroup, air:wgpu::BindGroup, none:wgpu::BindGroup,
     passes:[wgpu::ComputePipeline;4],
-    ground:wgpu::RenderPipeline, cast:wgpu::RenderPipeline, grains:wgpu::RenderPipeline,
-    near:(wgpu::Buffer,u32), far:(wgpu::Buffer,u32), shade:(wgpu::Buffer,u32),
+    ground:wgpu::RenderPipeline, cast:wgpu::RenderPipeline, grains:wgpu::RenderPipeline, dust:wgpu::RenderPipeline,
+    near:(wgpu::Buffer,u32), far:(wgpu::Buffer,u32), out:(wgpu::Buffer,u32), shade:(wgpu::Buffer,u32),
 }
 
-fn grid(n:u32,hole:bool)->Vec<u32> {
+/// a square grid of cells without those whose both numbers lie in `hole`
+fn grid(n:u32,hole:std::ops::Range<u32>)->Vec<u32> {
     let mut out=vec![];
     let row=n+1;
     for z in 0..n {for x in 0..n {
-        // a cell of overlap: the two pitches do not meet exactly
-        if hole && (n/4+1..3*n/4-1).contains(&x) && (n/4+1..3*n/4-1).contains(&z) {continue}
+        if hole.contains(&x) && hole.contains(&z) {continue}
         let v=z*row+x;
         out.extend([v,v+row,v+row+1,v,v+row+1,v+1]);
     }}
@@ -138,23 +142,25 @@ impl Loose {
         let ro=buffer(wgpu::BufferBindingType::Storage{read_only:true});
         let rw=buffer(wgpu::BufferBindingType::Storage{read_only:false});
         let all=S::VERTEX|S::FRAGMENT|S::COMPUTE;
-        let frame_layout=layout(&[(all,un),(all,ro)]);
+        let frame_layout=layout(&[(all,un),(all,ro),(all,ro)]);
         let draw_layout=layout(&[(S::VERTEX|S::FRAGMENT,ro),(S::VERTEX|S::FRAGMENT,ro),(S::VERTEX|S::FRAGMENT,ro)]);
-        let sole_buffer=g.zeros(((1+2*SOLES)*16) as u64,B::STORAGE);
+        let break_buffer=g.zeros((SHOWN*48) as u64,B::STORAGE);
+        let grid_buffer=g.zeros((BASE_N*BASE_N*16) as u64,B::STORAGE);
+        let lee_buffer=g.zeros((BASE_N*BASE_N*4) as u64,B::STORAGE);
+        let crest_buffer=g.zeros((CRESTS*32) as u64,B::STORAGE);
         let sim_layout=layout(&[(S::COMPUTE,rw),(S::COMPUTE,rw)]);
-        let air_layout=layout(&[(S::VERTEX,un)]);
+        let air_layout=layout(&[(S::VERTEX|S::FRAGMENT,un),(S::VERTEX,ro)]);
         let none_layout=layout(&[]);
         let numbers=g.zeros(size_of::<Uniform>() as u64,B::UNIFORM);
         let blow=g.zeros(64,B::UNIFORM);
         let base_buffer=g.zeros((BASE_N*BASE_N*16) as u64,B::STORAGE);
-        let state=g.zeros((STATE_N*STATE_N*4) as u64,B::STORAGE);
         let sand=g.zeros((SAND_N*SAND_N*4) as u64,B::STORAGE);
         let next=g.zeros((SAND_N*SAND_N*4) as u64,B::STORAGE);
-        let frame=g.bind(&frame_layout,&[&numbers,&base_buffer]);
-        let frame_sim=g.bind(&frame_layout,&[&numbers,&base_buffer]);
-        let draw=g.bind(&draw_layout,&[&state,&sand,&sole_buffer]);
+        let frame=g.bind(&frame_layout,&[&numbers,&base_buffer,&lee_buffer]);
+        let frame_sim=g.bind(&frame_layout,&[&numbers,&base_buffer,&lee_buffer]);
+        let draw=g.bind(&draw_layout,&[&break_buffer,&sand,&grid_buffer]);
         let sim=g.bind(&sim_layout,&[&sand,&next]);
-        let air=g.bind(&air_layout,&[&blow]);
+        let air=g.bind(&air_layout,&[&blow,&crest_buffer]);
         let none=g.bind(&none_layout,&[]);
         let module=|src:String,label|g.dev.create_shader_module(wgpu::ShaderModuleDescriptor{label:Some(label),source:wgpu::ShaderSource::Wgsl(src.into())});
         let moved=module(source("loose_sim.wgsl"),"loose sim");
@@ -167,24 +173,26 @@ impl Loose {
         let ground=crate::engine::rend(g,&drawn,"ground","solid",&[&frame_layout,&draw_layout],&[(T::Rgba16Float,false);4],Some(true));
         let cast=crate::engine::rend(g,&drawn,"shade_cast","blank",&[&frame_layout,&draw_layout],&[],Some(true));
         let air_pl=pipeline_layout(&[&frame_layout,&none_layout,&air_layout]);
-        let grains=g.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
-            label:Some("grains"),layout:Some(&air_pl),
-            vertex:wgpu::VertexState{module:&drawn,entry_point:Some("grains"),compilation_options:Default::default(),buffers:&[]},
+        let flying=|vertex,fragment|g.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor{
+            label:Some(vertex),layout:Some(&air_pl),
+            vertex:wgpu::VertexState{module:&drawn,entry_point:Some(vertex),compilation_options:Default::default(),buffers:&[]},
             primitive:Default::default(),
             depth_stencil:Some(wgpu::DepthStencilState{format:T::Depth32Float,depth_write_enabled:Some(false),
                 depth_compare:Some(wgpu::CompareFunction::GreaterEqual),stencil:Default::default(),bias:Default::default()}),
             multisample:Default::default(),
-            fragment:Some(wgpu::FragmentState{module:&drawn,entry_point:Some("mote"),compilation_options:Default::default(),
+            fragment:Some(wgpu::FragmentState{module:&drawn,entry_point:Some(fragment),compilation_options:Default::default(),
                 targets:&[Some(wgpu::ColorTargetState{format:T::Rgba16Float,blend:Some(wgpu::BlendState::ALPHA_BLENDING),write_mask:wgpu::ColorWrites::ALL})]}),
             multiview_mask:None,cache:None});
+        let (grains,dust)=(flying("grains","mote"),flying("dust","haze"));
         let index=|list:Vec<u32>|(g.buf(&list,B::INDEX),list.len() as u32);
-        Self{seed,pieces:HashMap::new(),changed:vec![],marks:vec![],soles:vec![],sole_buffer,puffs:[(DVec3::ZERO,-100.);PUFFS],next_puff:0,
+        Self{seed,breaks:vec![],fresh:true,placed:None,break_buffer,grid_buffer,lee_buffer,leeward:DVec2::ZERO,looked:HashMap::new(),next_look:0,crests:vec![],crest_buffer,deep:false,marks:vec![],puffs:[(DVec3::ZERO,-100.);PUFFS],next_puff:0,
             base:vec![Vec4::ZERO;(BASE_N*BASE_N) as usize],held:vec![None;(BASE_N*BASE_N) as usize],
-            centre:None,feet:[(DVec3::ZERO,false,DVec3::ZERO,0.);2],state_at:None,window:None,seeded:None,clock:0.,since:0.,run:DVec2::ZERO,stepping:false,anchor:DVec2::ZERO,
-            numbers,blow,base_buffer,state,frame,frame_sim,draw,sim,air,none,passes,ground,cast,grains,
-            near:index(grid(512,false)),far:index(grid(256,true)),
+            centre:None,feet:[(DVec3::ZERO,false,DVec3::ZERO,0.);2],window:None,seeded:None,clock:0.,since:0.,run:DVec2::ZERO,stepping:false,anchor:DVec2::ZERO,
+            numbers,blow,base_buffer,frame,frame_sim,draw,sim,air,none,passes,ground,cast,grains,dust,
+            // the rings overlap by a cell or two: their pitches do not meet exactly
+            near:index(grid(512,0..0)),far:index(grid(256,65..191)),out:index(grid(256,98..158)),
             // every other vertex of the near grid does for its shadows
-            shade:index(grid(256,false).into_iter().map(|v|(v/257)*2*513+(v%257)*2).collect())}
+            shade:index(grid(256,0..0).into_iter().map(|v|(v/257)*2*513+(v%257)*2).collect())}
     }
 
     fn at_base(&self,p:DVec2)->Vec4 {
@@ -203,75 +211,127 @@ impl Loose {
         if (at.y as f32-g.x).abs()>0.3 || g.w>0.55 {return out;}
         let a=Vec3::new(ahead.x,0.,ahead.z).normalize_or(Vec3::NEG_Z);
         let a=dvec2(a.x as f64,a.z as f64);
-        let across=dvec2(-a.y,a.x);
         if g.z>0.2 && self.marks.len()<8 {
             self.marks.push(Mark{at:p,ahead:(a.x as f32,a.y as f32),half:(0.066,0.152),depth:0.034*weight.min(2.).sqrt()});
         }
         if g.y<0.4 {return out;}
         out.crust=true;
-        // what the ground right under the sole bears
-        {
-            let (edge,poly,_)=polygon(self.seed,p);
-            let load=weight as f64/strength(edge,poly);
-            let depth=(((load-0.45)*0.045) as f32).clamp(0.0025,0.036);
-            let seed=(unit1(lh((p.x*97.) as i32,(p.y*97.) as i32,41))*64.) as f32;
-            self.soles.push(Sole{at:p,ahead:(a.x as f32,a.y as f32),depth,seed});
-            if self.soles.len()>600 {self.soles.remove(0);}
-        }
-        let salt=self.seed.wrapping_add(3);
-        let k=(p/FRAG).floor();
-        for z in -5..=5i64 {for x in -5..=5i64 {
-            let cell=((k.x as i64+x) as i32,(k.y as i64+z) as i32);
-            let site=(dvec2(cell.0 as f64,cell.1 as f64)+0.15+unit2(lh(cell.0,cell.1,salt))*0.7)*FRAG;
-            let d=site-p;
-            let r=dvec2(d.dot(across)/0.085,d.dot(a)/0.175).length();
-            if r>2.6 {continue}
-            // thick ground bears, thin gives; seams of the polygons are hollow
-            let (edge,poly,_)=polygon(self.seed,site);
-            let seam=(1.-edge/0.12).clamp(0.,1.);
-            let luck=unit1(lh(cell.0,cell.1,977));
-            let load=weight as f64/strength(edge,poly)*(0.65+0.7*luck);
-            let was=self.pieces.get(&cell).copied().unwrap_or_default();
-            let mut now=was;
-            let toward=d.normalize_or_zero();
-            let tip=|s:f64|((toward.x*s) as f32,(toward.y*s) as f32);
-            if r<1.15 {
-                if load>0.7 {
-                    // goes through: deeper each time, never below the mud's bed
-                    let deep=(0.008+0.026*(load-0.7).min(1.)) as f32*(1.15-0.45*r as f32).max(0.3);
-                    now.sink=(was.sink+deep*if was.sink>0. {0.35}else{1.}).min(0.042);
-                    let lean=(unit2(lh(cell.0,cell.1,31))-0.5)*0.22;
-                    let t=tip(0.07+0.12*r);
-                    now.tip=(t.0+lean.x as f32,t.1+lean.y as f32);
-                    now.crack=1.;
-                } else if load>0.3 {
-                    now.crack=now.crack.max(0.45+0.3*luck as f32);
-                    now.sink=was.sink.max(0.0025);
-                }
-            } else {
-                // round the sole: plates levered up at their outer side, and
-                // cracks that run on along the seams
-                let reach=(2.6-r)/1.45*load*(0.6+1.6*seam);
-                if unit1(lh(cell.0,cell.1,978))<reach*0.55 {
-                    now.crack=now.crack.max(0.3+0.5*(2.6-r as f32)/1.45);
-                    if r<1.7 && load>0.9 && was.sink==0. {
-                        now.tip=tip(-0.10-0.08*luck);
-                        now.sink=0.004;
-                    }
-                }
-            }
-            if now.word()!=was.word() {
-                if now.sink>was.sink+0.006 {out.broke+=1;} else if now.crack>was.crack+0.2 {out.cracked+=1;}
-                self.pieces.insert(cell,now);
-                self.changed.push(cell);
-            }
-        }}
-        if out.broke>0 {
+        // what the ground right under the sole bears, and how the plate lies
+        let (edge,poly,_)=polygon(self.seed,p);
+        let luck=|salt|unit1(lh((p.x*61.) as i32,(p.y*61.) as i32,salt)) as f32;
+        let load=(weight as f64/strength(edge,poly)) as f32*(0.75+0.5*luck(977));
+        let e=0.02;
+        let toward=-dvec2(polygon(self.seed,p+DVec2::X*e).0-edge,polygon(self.seed,p+DVec2::Y*e).0-edge).normalize_or_zero();
+        let rim=toward*(1.-((edge-0.04)/0.2).clamp(0.,1.));
+        // a boot on broken ground only stirs it
+        let again=self.breaks.iter().rev().take(400).any(|b|b.depth>0.005 && b.at.distance(p)<0.13);
+        let (depth,reach)=if load<0.72 {(0.002,0.2+0.1*luck(3))} else {
+            (((load-0.45)*0.065).clamp(0.014,0.062),
+             (0.125+0.055*load.min(1.8))*(1.+0.35*rim.length() as f32)*(0.85+0.3*luck(5)))
+        };
+        self.breaks.push(Break{at:p,ahead:(a.x as f32,a.y as f32),depth,reach,rim:(rim.x as f32,rim.y as f32),seed:(luck(41)*4096.).floor()});
+        if self.breaks.len()>KEPT {self.breaks.remove(0);}
+        self.fresh=true;
+        if depth<0.005 {
+            out.cracked=1;
+        } else {
+            out.broke=if again {1} else {1+(load*1.5) as u32};
+            out.cracked=2;
             let y=at.y.max(g.x as f64)+0.01;
             self.puffs[self.next_puff]=(DVec3::new(p.x,y,p.y),self.clock);
             self.next_puff=(self.next_puff+1)%PUFFS;
         }
         out
+    }
+
+    /// The breaks near the eye for the card, and which of them touch each cell.
+    fn place_breaks(&mut self,g:&Gpu,p:DVec2) {
+        let cell=((p.x/8.).floor() as i64,(p.y/8.).floor() as i64);
+        if !self.fresh && self.placed==Some((self.anchor,cell)) {return}
+        self.fresh=false;
+        self.placed=Some((self.anchor,cell));
+        let mut near:Vec<&Break>=self.breaks.iter().rev().filter(|b|b.at.distance(p)<RADIUS as f64-1.).take(SHOWN).collect();
+        near.reverse();
+        let mut list=Vec::with_capacity(near.len()*3);
+        let mut cells=vec![[0u32;4];(BASE_N*BASE_N) as usize];
+        // newest first: a cell that is full forgets the oldest
+        for (i,b) in near.iter().enumerate().rev() {
+            let span=(b.reach*2.2) as f64;
+            let lo=((b.at-span)/BASE_CELL).floor();
+            let hi=((b.at+span)/BASE_CELL).floor();
+            for z in lo.y as i64..=hi.y as i64 {for x in lo.x as i64..=hi.x as i64 {
+                let k=(x.rem_euclid(BASE_N)+z.rem_euclid(BASE_N)*BASE_N) as usize;
+                if let Some(slot)=cells[k].iter_mut().find(|v|**v==0) {*slot=i as u32+1;}
+            }}
+        }
+        for b in &near {
+            list.push(Vec4::new((b.at.x-self.anchor.x) as f32,(b.at.y-self.anchor.y) as f32,b.ahead.0,b.ahead.1));
+            list.push(Vec4::new(b.depth,b.reach,b.rim.0,b.rim.1));
+            list.push(Vec4::new(b.seed,0.,0.,0.));
+        }
+        // the older one first, so that the later step lies on top
+        for c in &mut cells {c.sort_by_key(|&v|if v==0 {u32::MAX} else {v});}
+        if !list.is_empty() {g.queue.write_buffer(&self.break_buffer,0,bytemuck::cast_slice(&list));}
+        g.queue.write_buffer(&self.grid_buffer,0,bytemuck::cast_slice(&cells));
+    }
+
+    /// How hard the wind blows in each held cell, over the open wind: slack
+    /// behind higher ground, faster up a slope and over its top.
+    fn shelter(&self,g:&Gpu,c:(i64,i64),dir:DVec2) {
+        let h=|x:f64,z:f64|{
+            let k=((x.floor() as i64).clamp(c.0-BASE_N/2,c.0+BASE_N/2-1),(z.floor() as i64).clamp(c.1-BASE_N/2,c.1+BASE_N/2-1));
+            self.base[(k.0.rem_euclid(BASE_N)+k.1.rem_euclid(BASE_N)*BASE_N) as usize].x as f64
+        };
+        let mut all=vec![1f32;(BASE_N*BASE_N) as usize];
+        for z in c.1-BASE_N/2..c.1+BASE_N/2 {for x in c.0-BASE_N/2..c.0+BASE_N/2 {
+            let here=h(x as f64,z as f64);
+            let back=|m:f64|h(x as f64+0.5-dir.x*m/BASE_CELL,z as f64+0.5-dir.y*m/BASE_CELL);
+            let behind=[1.5,3.,6.,11.].iter().map(|&m|(back(m)-here)/m).fold(-1f64,f64::max);
+            let slack=((behind-0.02)/0.16).clamp(0.,1.);
+            let rise=(here-back(5.))/5.;
+            let fast=(1.+2.2*rise).clamp(0.75,1.45);
+            all[(x.rem_euclid(BASE_N)+z.rem_euclid(BASE_N)*BASE_N) as usize]=(fast*(1.-0.9*slack)) as f32;
+        }}
+        g.queue.write_buffer(&self.lee_buffer,0,bytemuck::cast_slice(&all));
+    }
+
+    /// Look a few places further for crests the sand streams from: ground that
+    /// rose up the wind and drops steeply beyond.
+    fn look(&mut self,land:&impl Surface,p:DVec2,dir:DVec2) {
+        let side=2*LOOKED+1;
+        let c=((p.x/LOOK).floor() as i64,(p.y/LOOK).floor() as i64);
+        for _ in 0..60 {
+            let k=self.next_look.rem_euclid(side*side);
+            self.next_look+=1;
+            if k==0 {
+                // a round is done: the nearest, a little apart from each other
+                self.looked.retain(|k,_|(k.0-c.0).abs()<=LOOKED+4 && (k.1-c.1).abs()<=LOOKED+4);
+                let mut found:Vec<(DVec3,f32)>=self.looked.values().flatten().copied().collect();
+                found.sort_by(|a,b|dvec2(a.0.x,a.0.z).distance(p).total_cmp(&dvec2(b.0.x,b.0.z).distance(p)));
+                self.crests.clear();
+                for f in found {
+                    if self.crests.len()<CRESTS && self.crests.iter().all(|o|o.0.distance(f.0)>4.5) {self.crests.push(f);}
+                }
+            }
+            let cell=(c.0+k%side-LOOKED,c.1+k/side-LOOKED);
+            if self.looked.contains_key(&cell) {continue}
+            let at=dvec2(cell.0 as f64+unit1(lh(cell.0 as i32,cell.1 as i32,19)),cell.1 as f64+unit1(lh(cell.0 as i32,cell.1 as i32,23)))*LOOK;
+            let h=|q:DVec2|land.loose(q)[0] as f64;
+            let mut best:Option<(DVec3,f32)>=None;
+            if land.loose(at)[2]>0.6 {
+                // along the wind through the cell, for the brink
+                let line:Vec<f64>=(-4..=7).map(|i|h(at+dir*(i as f64*2.))).collect();
+                for i in 2..6 {
+                    let (rose,drop)=(line[i]-line[i-2],line[i]-line[i+3]);
+                    if rose>0.12 && drop>1.1 && line[i]>=line[i+1] {
+                        let q=at+dir*((i as f64-4.)*2.);
+                        best=Some((DVec3::new(q.x,line[i],q.y),((drop-0.8)/2.5).clamp(0.3,1.) as f32));
+                        break;
+                    }
+                }
+            }
+            self.looked.insert(cell,best);
+        }
     }
 
     /// The feet themselves, heel and ball of each, every picture: a foot that
@@ -306,7 +366,8 @@ impl Loose {
         let p=dvec2(eye.x,eye.z);
         // the ground without its crust, in cells of 25 cm round the eye
         let c=((p.x/BASE_CELL).floor() as i64,(p.y/BASE_CELL).floor() as i64);
-        if self.centre!=Some(c) {
+        let (strength,dir)=wind;
+        if self.centre!=Some(c) || self.leeward!=dir {
             self.centre=Some(c);
             let mut any=false;
             for z in c.1-BASE_N/2..c.1+BASE_N/2 {for x in c.0-BASE_N/2..c.0+BASE_N/2 {
@@ -317,22 +378,11 @@ impl Loose {
                 any=true;
             }}
             if any {g.queue.write_buffer(&self.base_buffer,0,bytemuck::cast_slice(&self.base));}
+            if any || self.leeward!=dir {self.shelter(g,c,dir);}
+            self.leeward=dir;
         }
-        // the fragments: all anew after a long way, else those just trodden
-        let f=((p.x/FRAG).floor() as i32,(p.y/FRAG).floor() as i32);
-        if self.state_at.is_none_or(|s|(s.0-f.0).abs()>40 || (s.1-f.1).abs()>40) {
-            self.state_at=Some(f);
-            self.changed.clear();
-            let mut all=vec![WHOLE;(STATE_N*STATE_N) as usize];
-            let half=STATE_N as i32/2;
-            for (k,v) in &self.pieces {
-                if (k.0-f.0).abs()<half && (k.1-f.1).abs()<half {all[state_slot(*k)]=v.word();}
-            }
-            g.queue.write_buffer(&self.state,0,bytemuck::cast_slice(&all));
-        }
-        for k in self.changed.drain(..) {
-            g.queue.write_buffer(&self.state,state_slot(k) as u64*4,bytemuck::bytes_of(&self.pieces[&k].word()));
-        }
+        self.deep=eye.y<self.at_base(p).x as f64-4.;
+        if strength>0.05 && !self.deep {self.look(land,p,dir);}
         let anchor=(p/4.).floor()*4.;
         self.anchor=anchor;
         let lattice=|size:f64|{let q=anchor/size;let k=q.floor();(k.as_ivec2(),(q-k).as_vec2())};
@@ -343,7 +393,6 @@ impl Loose {
         let first=((p.x/SAND_CELL).floor() as i64-SAND_N/2,(p.y/SAND_CELL).floor() as i64-SAND_N/2);
         // a step of the sand twelve times a second while the wind carries it
         self.since+=dt;
-        let (strength,dir)=wind;
         self.stepping=!self.marks.is_empty() || (strength>0.02 && self.since>=1./12.);
         if self.stepping {self.since=(self.since-1./12.).clamp(0.,1./12.);}
         let old=self.window;
@@ -357,6 +406,9 @@ impl Loose {
         u.eye=Vec4::new((eye.x-anchor.x) as f32,eye.y as f32,(eye.z-anchor.y) as f32,RADIUS);
         u.cascade=Vec4::from_array(cascade);
         u.wind=Vec4::new(dir.x as f32,dir.y as f32,strength,(clock%3600.) as f32);
+        let across=dvec2(-dir.y,dir.x);
+        let corner=((p-30.72)/0.24).floor()*0.24-anchor;
+        u.gust=Vec4::new(((anchor.dot(dir)-clock*3.)/7.).rem_euclid(4096.) as f32,(anchor.dot(across)/2.6).rem_euclid(4096.) as f32,corner.x as f32,corner.y as f32);
         let before=match old {Some(o) if moved=>(o.0 as i32,o.1 as i32),Some(_)=>(now.0 as i32,now.1 as i32),None=>(i32::MAX,i32::MAX)};
         u.window=[now.0 as i32,now.1 as i32,before.0,before.1];
         u.lattice=[frag.x,frag.y,poly.x,poly.y];
@@ -378,30 +430,28 @@ impl Loose {
             u.cuts[2*i+1]=Vec4::new(run,0.,0.,0.);
         }
         g.queue.write_buffer(&self.numbers,0,bytemuck::bytes_of(&u));
-        // the soles near enough to be seen, the later over the earlier
-        let mut near:Vec<&Sole>=self.soles.iter().rev().filter(|s|s.at.distance_squared(p)<(RADIUS*RADIUS) as f64).take(SOLES).collect();
-        near.reverse();
-        let mut list=vec![Vec4::new(near.len() as f32,0.,0.,0.)];
-        for s in near {
-            list.push(Vec4::new((s.at.x-anchor.x) as f32,(s.at.y-anchor.y) as f32,s.ahead.0,s.ahead.1));
-            list.push(Vec4::new(s.depth,s.seed,0.,0.));
+        self.place_breaks(g,p);
+        let mut list=vec![Vec4::ZERO;CRESTS*2];
+        for (i,&(at,power)) in self.crests.iter().enumerate() {
+            list[2*i]=Vec4::new((at.x-anchor.x) as f32,at.y as f32,(at.z-anchor.y) as f32,power);
+            list[2*i+1]=Vec4::new(unit1(lh(at.x as i32,at.z as i32,7)) as f32,5.+3.*power,0.,0.);
         }
-        g.queue.write_buffer(&self.sole_buffer,0,bytemuck::cast_slice(&list));
+        g.queue.write_buffer(&self.crest_buffer,0,bytemuck::cast_slice(&list));
         // what flies
         self.run+=dir*(strength as f64*2.4*dt);
         let turn=|v:f64|v.rem_euclid(1.) as f32;
-        let across=dvec2(-dir.y,dir.x);
         let low=1.-((sun.y as f64-0.05)/0.66).clamp(0.,1.) as f32;
         let day=((sun.y+0.15)/0.29).clamp(0.,1.);
         let direct=Vec3::new(4.95,4.55,3.84).lerp(Vec3::new(5.1,2.56,1.19),low)*(sun.y*14.).clamp(0.,1.);
         let ambient=Vec3::new(0.28,0.36,0.49).lerp(Vec3::new(0.129,0.161,0.309),low)*(day*0.995+0.005);
         let air=[Vec4::new(turn(eye.x/14.),turn(eye.z/14.),turn(self.run.x/14.),turn(self.run.y/14.)),
-            Vec4::new(((anchor.dot(dir)-clock*2.6)*0.55).rem_euclid(4096.) as f32,(anchor.dot(across)*2.3).rem_euclid(4096.) as f32,(clock%600.) as f32,0.),
+            Vec4::new(0.,0.,(clock%600.) as f32,0.),
             (direct*(0.035+0.22*sun.y.max(0.))).extend(0.),ambient.extend(0.)];
         g.queue.write_buffer(&self.blow,0,bytemuck::cast_slice(&air));
     }
 
     pub fn simulate(&mut self,e:&mut wgpu::CommandEncoder) {
+        if self.deep {return;}
         let seeding=self.seeding();
         if !seeding && !self.stepping {return;}
         let mut p=e.begin_compute_pass(&Default::default());
@@ -422,16 +472,18 @@ impl Loose {
 
     /// into the targets of the ground
     pub fn solid<'a>(&'a self,pass:&mut wgpu::RenderPass<'a>) {
+        if self.deep {return;}
         pass.set_pipeline(&self.ground);
         pass.set_bind_group(0,&self.frame,&[]);
         pass.set_bind_group(1,&self.draw,&[]);
-        for (i,(buf,n)) in [&self.near,&self.far].into_iter().enumerate() {
+        for (i,(buf,n)) in [&self.near,&self.far,&self.out].into_iter().enumerate() {
             pass.set_index_buffer(buf.slice(..),wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..*n,0,i as u32..i as u32+1);
         }
     }
     /// into the nearest map of the sun
     pub fn shadow<'a>(&'a self,pass:&mut wgpu::RenderPass<'a>) {
+        if self.deep {return;}
         pass.set_pipeline(&self.cast);
         pass.set_bind_group(0,&self.frame,&[]);
         pass.set_bind_group(1,&self.draw,&[]);
@@ -440,25 +492,25 @@ impl Loose {
     }
     /// over the lit picture, behind whatever stands in it
     pub fn air(&self,e:&mut wgpu::CommandEncoder,light:&TextureView,depth:&TextureView) {
+        if self.deep {return;}
         let mut p=e.begin_render_pass(&wgpu::RenderPassDescriptor{
             color_attachments:&[Some(wgpu::RenderPassColorAttachment{view:light,depth_slice:None,resolve_target:None,
                 ops:wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}})],
             depth_stencil_attachment:Some(wgpu::RenderPassDepthStencilAttachment{view:depth,
                 depth_ops:Some(wgpu::Operations{load:wgpu::LoadOp::Load,store:wgpu::StoreOp::Store}),stencil_ops:None}),
             ..Default::default()});
-        p.set_pipeline(&self.grains);
+        p.set_pipeline(&self.dust);
         p.set_bind_group(0,&self.frame,&[]);
         p.set_bind_group(1,&self.none,&[]);
         p.set_bind_group(2,&self.air,&[]);
+        p.draw(0..6,0..HAZE+CRESTS as u32*PLUME);
+        p.set_pipeline(&self.grains);
         p.draw(0..6,0..GRAINS+PUFFS as u32*PUFF);
     }
 }
 /// thick ground bears, thin gives; the seams of the polygons are hollow
 fn strength(edge:f64,poly:u32)->f64 {
     (0.55+1.15*unit1(poly.wrapping_mul(2654435761)).powi(2))*(1.-0.35*(1.-edge/0.12).clamp(0.,1.))
-}
-fn state_slot(k:(i32,i32))->usize {
-    (k.0.rem_euclid(STATE_N as i32)+k.1.rem_euclid(STATE_N as i32)*STATE_N as i32) as usize
 }
 fn source(name:&str)->String {shader("loose_common.wgsl")+"\n"+&shader(name)}
 

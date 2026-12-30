@@ -55,13 +55,14 @@ fn gone(k:vec2i)->Gone {
             return Gone(n,0.,(p-x)/SAND_CELL);
         }
     }
-    let wind=u.wind.z;
-    if wind<=0.02 || ground_at(x).z<0.3 {return Gone(0,0.,vec2f(0.));}
+    let wind=u.wind.z*wind_at(x);
+    // under the speed that lifts a grain nothing goes
+    if wind<=0.3 || ground_at(x).z<0.3 {return Gone(0,0.,vec2f(0.));}
     let dir=u.wind.xy;
     // in the lee of higher sand nothing is picked up
     let up=vec2i(round(-dir*3.));
     if inside(k+up) && here(k+up)-t>6000 {return Gone(0,0.,vec2f(0.));}
-    let n=min(t,i32(520.*wind*(0.8+0.4*unit1(lh(k,u32(u.wind.w*97.))))));
+    let n=min(t,i32(600.*(wind-0.2)*(0.8+0.4*unit1(lh(k,u32(u.wind.w*97.))))));
     let hop=clamp(5.+4.*(f32(t)-REST)/10000.,1.,15.);
     return Gone(n,hop,dir*hop);
 }
