@@ -1,5 +1,12 @@
 # What is new
 
+## BU
+- The desert and The Complex are one place now, drawn in one picture. No line where one is swapped for the other: from the lift
+  hall you see daylight at the end of the tunnel, and from the desert you look down into the real tunnel.
+- Daylight falls down the way in and fades under its roof. Entrances are cut into the ground cleanly.
+- Known: the way in is a ramp and has no steps; built things near you cast no shadow on the sand yet; no daylight in the
+  halls behind the tunnel; thin green strips on the sand around the works; footprints across the edge are not tried.
+
 ## BT
 - What you cannot see from where you stand, or from a few steps around it, is no longer made or drawn: in every level, on every
   floor, at any distance.
