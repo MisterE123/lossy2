@@ -440,3 +440,54 @@ In BH. The mirror in the water asks the rock now, not the open sea.
 
 ## All buildings of the Night Aquarium are the same strip of rooms [the night aquarium, realism]
 Foyer, gallery with tanks, service rooms, module beside module, on an even grid. In work.
+
+## Holes to the outside are geometric, with a crust across them and no sky [caves, daylight, realism]
+Caves, seed 265212985, eye 29.15,20.40,88.93, yaw 3.422, pitch 1.348 (BX trial). Flying up, one passes through a lid of rock, and the sky cannot be seen from below. Cause: the shaft was stacked from rounded boxes whose joins made false surfaces; the plan ended 40 m above the eye while the rim was at 60 m; a glowing body closed the opening. State: one continuous shaft with a real sky is written and tested without the card (branch shafts); review and pictures are open.
+
+## The body gets stuck, and crawling hardly works [body, caves]
+Same seed, stood still while turning near 147.8,18.7,160.9 and 254,12.6,83.5, also at 249.8,-2.3,86.9. One cause seen: the body turns over when it crawls in water 34 to 47 cm deep. State: in work (branch unstuck), 48 of 48 directions clear in the last replay, one of eight still caught at the shoulder at 60 pictures a second.
+
+## Swimming is poor and one cannot climb [body, water, feature]
+Asked for with the crawling fix; it builds on the same body. State: not begun, waits for the branch unstuck.
+
+## A camera behind the walker [body, feature]
+Third person as an option. State: in work (branch behind).
+
+## Fallen blocks stand in stacks no rockfall would leave [caves, realism]
+Caves, seed 265212985: 38.91,20.03,93.77 yaw 4.317; 190.89,20.37,134.42 yaw 5.315; 476.33,6.41,226.04 yaw 2.830. Common, not a single place. Cause: each block is dropped straight down and checks only its own balance; nothing presses on the ones below, there is no friction and nothing topples. State: in work (branch blocks).
+
+## Sand and mud no longer cover old fallen heaps [caves, realism]
+Seed 7, walk from 9.5,9.33,-1.95 by -7.9,9.5,17 to -18.7,9.2,44.5. The mounds with mud washed over them were good; since 29 December blocks lie bare or in mid-air there. Cause: the new rockfall (commits 5fe4ad1 and 68c790b) replaced the mounds, and the step in which sediment comes later was never built. Wanted: one history (the roof falls, blocks rest, small stones run into gaps, floods bring and cut sediment, dripstone), which keeps what the rockfall gained and has at least the old mounds' quality. State: stopped before it began; the brief is written (branch stones).
+
+## Rubble is one stone repeated on a grid [caves, realism]
+Caves, seed 265212985, 489.68,4.99,230.84 yaw 4.815 pitch -0.628, under water. Cause: talusChip in prim.wgsl and its twin in sdf.rs draw one stone per cell of a skewed grid of 41 by 33 cm and one of half that size. State: stopped before it began, one task with the sediment above.
+
+## Rock surfaces repeat, ledges are oval blobs, triangles at the waterline [caves, realism]
+Caves, seed 265212985: ledges 200.63,20.17,114.90 yaw 5.959 pitch -0.694 and 198.20,17.82,109.00 yaw 6.187; triangles 249.75,-0.71,86.88 yaw 2.573; dashes 180.86,19.98,151.89 yaw 4.836; flakes 94.61,20.76,138.16 yaw 4.610 pitch 0.269. Also formations that look unnatural in general. State: not begun (branch walls), the brief is written.
+
+## Water at rest is full of crossing ripples and ends in an unnatural edge [water, realism]
+Caves, seed 265212985, 219.92,0.20,169.11 yaw 6.147 pitch -0.749. State: in work (branch calm).
+
+## Springs have deep holes, but the water does not come out of them [water, caves]
+Caves, seed 265212985, 218.02,0.06,179.18 yaw 4.700. Cause: the water is born at the lip below, and the hole stays dry. State: not begun (branch mouths), the brief is written.
+
+## Waves appear in a tank because one walks up to it [water, the night aquarium]
+Aquarium, seed 265212985, walk 79.1,1.63,10.1 to 81.4,1.63,10.2 yaw 4.65. Cause: the filter pump runs only while the eye is within 10 m (Circuit::near), and water that comes into view starts at rest. State: not begun, waits for the branch calm. Streams and tanks shall be running already when they come into view.
+
+## False lights move with the camera in the aquarium [light, the night aquarium]
+Aquarium, seed 265212985, 73.77,1.64,0.62, yaw 2.24 to 2.65. Cause not known yet. State: not begun (branch gleams), the brief is written.
+
+## Water behind walls is worked out and drawn [water, performance]
+Sheets of water are sorted by boxes only, never against walls. State: not begun (branch hidden), the brief is written.
+
+## Lamplit halls take too long to load [performance, light]
+Shadow rays to many lamps: 42 s in a tiled hall with lamps, under 7 s without. State: a branch (filling) looks at a tenth of the candidates for each ray; times on the card are open. Even surfaces that stay coarser are in work (branch flat).
+
+## The first start of a new version takes minutes, and a new level can lose the card [performance]
+The driver translates every shader from the start, one of them for 312 s in the first part of the new Complex; then the card stopped answering. State: in work.
+
+## A hole in the floor at the landing of The Complex [complex, picture]
+Seed 593250511, -314.301,-238.8,340.866, by the strip at the pillar. Not solved by the new shadow rays.
+
+## Foam and spray as splats [water, feature]
+A trial for falls and breaking waves. State: put off until after the next release.
