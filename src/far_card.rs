@@ -356,7 +356,8 @@ impl<P:Surface> Card<P> {
             if !objects.is_empty(){g.queue.write_buffer(&self.bodies,0,bytemuck::cast_slice(&objects));}
         }
         if !lamps {if let Some(l)=&mut self.loose {
-            data[46][0]=crate::loose::RADIUS;
+            data[46][0]=crate::loose::NEAR;
+            data[46][1]=crate::loose::RADIUS;
             // the same direction as the ripples of the far sand
             let wind=(v.wind,glam::dvec2(0.87,0.493).normalize());
             let axes=[0,1,2].map(|i|Vec4::from_array(data[i]));

@@ -4,7 +4,8 @@ struct Frame {
     right:vec4f, up:vec4f, forward:vec4f, sun:vec4f, settings:vec4f,
     rings:array<Ring,16>, local:vec4f, region:vec4f, road:vec4f, mode:vec4f,
     cascades:array<vec4f,4>, weather:vec4f,
-    // x: radius round the eye where the loose ground (loose.wgsl) is drawn
+    // x: radius round the eye where the loose ground (loose.wgsl) is drawn;
+    // y: how far it draws the salt crust
     loose:vec4f
 }
 struct Sample { elevation:f32, pigment:u32, variance:f32, key:u32 }
@@ -192,7 +193,10 @@ struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@l
 @fragment fn solid(v:V)->Output {
     // The stair cuts the ground and the sand banked on it.
     if (v.info.z<0.5 || v.info.z>5.5) && opening(v.hit,0.) {discard;}
-    if v.info.z<0.5 && length(v.hit.xz)<cam.loose.x-0.55 && v.cover.x<0.55 {discard;}
+    if v.info.z<0.5 && v.cover.x<0.55 {
+        let out=length(v.hit.xz);
+        if out<cam.loose.x-0.55 || (v.cover.y>0.85 && out<cam.loose.y-1.5) {discard;}
+    }
     return Output(v.c,v.n,vec4f(v.info,0.),vec4f(0.,0.5,v.cover));
 }
 
