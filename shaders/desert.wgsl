@@ -108,6 +108,8 @@ fn drift(ray:vec3f,r:f32,color:vec3f,day:f32)->vec3f {
     return mix(color,vec3f(0.95,0.56,0.34)*day,(1.-exp(-optical))*(1.-smoothstep(0.12,0.30,ray.y)));
 }
 fn surface(p:vec3f,n:vec3f,c:vec3f,rough:f32,info:vec3f,cover:vec2f,size:f32)->Finish {
+    // loose ground near the eye (loose.wgsl) brings its own grain
+    if info.z>6.5 {return Finish(c,normalize(n),rough,1.);}
     let rock=cover.x;
     let salt=cover.y;
     let sand=sat(1.-salt-rock);
@@ -184,7 +186,10 @@ fn surface(p:vec3f,n:vec3f,c:vec3f,rough:f32,info:vec3f,cover:vec2f,size:f32)->F
         // Salt crystals on the lip are cleaner than the flatter, dusty infill.
         if salt>0.97 {
             let rim=sat((0.676-c.r)*8.2);
-            color*=mix(vec3f(0.78,0.86,1.08),vec3f(1.58,1.53,1.51),rim);
+            // as the crust underfoot (loose.wgsl): pale skin, dust in the
+            // hollows, whiter seams
+            let dust=smoothstep(-0.25,0.45,a.y+b.x*1.3+d.z*0.4)*(1.-rim);
+            color=mix(mix(vec3f(0.50,0.485,0.455),vec3f(0.385,0.315,0.225),dust*0.5),vec3f(0.69,0.68,0.65),rim*0.85);
             tilt+=rim*(0.39*e+0.47*g);
             gloss+=0.12*rim;
         }

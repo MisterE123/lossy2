@@ -1,6 +1,6 @@
 mod figure; mod near; mod surface; mod kit; mod being;
 mod waves; mod art; mod books; mod air; mod seen;
-mod far; mod onepicture;
+mod far; mod loose; mod onepicture;
 mod far_stream;
 mod far_trial;
 mod threshold; mod moving;

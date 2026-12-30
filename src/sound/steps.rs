@@ -21,6 +21,7 @@ fn way(g: Ground) -> Way { use Ground::*; let w = |knock, give, skin, grit, drag
     Grating => w([98.0, 0.090, 0.42], [160.0, 560.0, 0.042, 0.045], [700.0, 3000.0, 0.0055, 0.014], [0.0, 4.0, 1900.0, 5200.0, 0.0016, 0.030], [0.08, 800.0, 3000.0, 0.0045], 0.12),
     Lino | Rubber => w([100.0, 0.080, 0.90], [130.0, 430.0, 0.066, 0.055], [520.0, 1600.0, 0.0050, 0.016], [0.0, 1.0, 1800.0, 3600.0, 0.0012, 0.016], [0.10, 500.0, 2000.0, 0.0050], 0.08),
     Carpet | Cloth => w([72.0, 0.085, 0.80], [80.0, 270.0, 0.068, 0.085], [350.0, 1500.0, 0.0028, 0.060], [0.0, 0.0, 1500.0, 3000.0, 0.0010, 0.0], [0.16, 350.0, 1500.0, 0.0040], 0.08),
+    Salt => w([72.0, 0.080, 0.55], [110.0, 520.0, 0.050, 0.070], [900.0, 3800.0, 0.0090, 0.035], [2.0, 8.0, 1600.0, 6500.0, 0.0012, 0.060], [0.12, 800.0, 4200.0, 0.0060], 0.14),
     Sand => w([60.0, 0.080, 0.42], [100.0, 480.0, 0.045, 0.100], [700.0, 4200.0, 0.0170, 0.1300], [0.0, 4.0, 1800.0, 4800.0, 0.0011, 0.022], [0.30, 600.0, 3600.0, 0.0070], 0.16),
     WetSand => w([65.0, 0.090, 0.65], [100.0, 420.0, 0.068, 0.090], [350.0, 2000.0, 0.0091, 0.0800], [0.0, 2.0, 900.0, 2600.0, 0.0030, 0.018], [0.18, 350.0, 1800.0, 0.0060], 0.14),
     Litter => w([64.0, 0.085, 0.50], [100.0, 470.0, 0.050, 0.095], [650.0, 3600.0, 0.0096, 0.1100], [6.0, 16.0, 800.0, 5400.0, 0.0017, 0.2640], [0.34, 600.0, 3600.0, 0.0065], 0.24),
@@ -66,6 +67,29 @@ fn loose(g: Ground) -> f32 { match g { Ground::Gravel => 2.1, Ground::Rubble => 
 fn roll(g: Ground, f: f32, r: &mut Rng) -> Patch { let w = way(g); let mut p = Patch { len: 0.8, gain: STEP * f * r.range(0.6, 1.2), ..Default::default() }; grit(&mut p, r.int(8, 16) as usize, 0.0, w.spread * 1.5, w.grit[2] * 1.5, w.grit[3] * 1.25, w.grit[4] * 0.7, w.grit[5] * 3.5 * loose(g), r); p }
 /// a stone that turns under the sole and settles
 fn stone(g: Ground, r: &mut Rng) -> Patch { let mut p = Patch { len: 0.9, gain: STEP * r.range(0.35, 1.0), ..Default::default() }; if g == Ground::Litter { p.ticks[0] = Tick { at: 0.0, hz: r.range(700.0, 1700.0), ring: 0.007, amp: 0.8 }; p.ticks[1] = Tick { at: r.range(0.004, 0.02), hz: r.range(1500.0, 3200.0), ring: 0.003, amp: 0.4 }; return p; } let f = r.range(520.0, 1500.0); let mut t = 0.0; let mut a = 0.55; for i in 0..r.int(2, 5) as usize { p.ticks[i] = Tick { at: t, hz: f * r.range(0.85, 1.2), ring: r.range(0.006, 0.014), amp: a }; t += r.range(0.025, 0.11); a *= r.range(0.3, 0.9); } p }
+
+/// salt crust giving way under a sole: a thin dry skin snapping in many places,
+/// the plates knocking on one another, then crumbs settling into the damp
+pub fn crunch(broke: u32, cracked: u32, r: &mut Rng) -> Vec<(Patch, f32)> {
+    let mut o = vec![];
+    let much = (broke as f32 * 0.16 + cracked as f32 * 0.05).min(1.0);
+    if broke + cracked == 0 { return o; }
+    // the snaps: sharp, short, crowded at first
+    for i in 0..if broke > 0 { 2 } else { 1 } {
+        let mut p = Patch { len: 0.6, gain: STEP * (0.55 + 1.3 * much) * r.range(0.8, 1.2), ..Default::default() };
+        let n = (5.0 + 11.0 * much) as usize;
+        grit(&mut p, n, 0.0, 0.05 + 0.09 * i as f32, if i == 0 { 1400.0 } else { 700.0 }, if i == 0 { 7500.0 } else { 3200.0 }, 0.0018, 2.6, r);
+        o.push((p, i as f32 * r.range(0.015, 0.05)));
+    }
+    if broke > 0 {
+        let mut p = Patch { len: 0.9, gain: STEP * (0.5 + much), ..Default::default() };
+        p.air[0] = Air { pink: 0.3, ..AIR(900.0, 5200.0 * r.range(0.8, 1.2), 0.06 + 0.07 * much, Env3 { a: 0.004, h: 0.02, d: 0.09 + 0.12 * much }) };
+        p.air[1] = AIR(90.0, 420.0, 0.10 * much, Env3 { a: 0.012, h: 0.0, d: 0.11 });
+        p.grains[0] = Grains { rate: 55.0 + 120.0 * much, lo: 1800.0, hi: 6800.0, ring: 0.004, amp: 0.20, env: Env3 { a: 0.01, h: 0.04, d: 0.30 }, rise: 0.0, strike: 0.0, clump: 0.7 };
+        o.push((p, 0.012));
+    }
+    o
+}
 
 /// the water a leg moves: a soft push as it goes in, drops and a run-off as it comes out
 pub fn splash(wade: f32, force: f32, out: bool, r: &mut Rng) -> Patch { let d = (wade / 0.55).clamp(0.05, 1.0); let q = force.min(1.8) * r.range(0.6, 1.3) * if out { 0.5 } else { 1.0 }; let mut p = Patch { gain: 0.030, len: 1.8, ..Default::default() }; let e = |a: f32, d: f32| Env3 { a, h: 0.0, d };

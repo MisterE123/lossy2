@@ -3,7 +3,9 @@ struct Ring { origin:vec4f, phase:vec4f }
 struct Frame {
     right:vec4f, up:vec4f, forward:vec4f, sun:vec4f, settings:vec4f,
     rings:array<Ring,16>, local:vec4f, region:vec4f, road:vec4f, mode:vec4f,
-    cascades:array<vec4f,4>, weather:vec4f
+    cascades:array<vec4f,4>, weather:vec4f,
+    // x: radius round the eye where the loose ground (loose.wgsl) is drawn
+    loose:vec4f
 }
 struct Sample { elevation:f32, pigment:u32, variance:f32, key:u32 }
 struct Body { centre:vec4f, half_size:vec4f, pigment:vec4f, rot:vec4f }
@@ -184,12 +186,13 @@ struct Caster { @builtin(position) pos:vec4f, @location(0) point:vec4f }
     return Caster(sun_clip(p,i/15000u),vec4f(p,0.));
 }
 @fragment fn blocked(v:Caster){
-    if v.point.w>0.5 && opening(v.point.xyz,0.) {discard;}
+    if v.point.w>0.5 && (opening(v.point.xyz,0.) || length(v.point.xz)<cam.loose.x) {discard;}
 }
 struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@location(3) d:vec4f}
 @fragment fn solid(v:V)->Output {
     // The stair cuts the ground and the sand banked on it.
     if (v.info.z<0.5 || v.info.z>5.5) && opening(v.hit,0.) {discard;}
+    if v.info.z<0.5 && length(v.hit.xz)<cam.loose.x-0.55 && v.cover.x<0.55 {discard;}
     return Output(v.c,v.n,vec4f(v.info,0.),vec4f(0.,0.5,v.cover));
 }
 
@@ -210,6 +213,7 @@ struct Output {@location(0) a:vec4f,@location(1) b:vec4f,@location(2) c:vec4f,@l
         let w=select(smoothstep(27.,38.,dist),1.,i==first)*(1.-smoothstep(54.,76.,dist));
         radius=pitch*w*(1.-smoothstep(3.,6.,length(a.p)));
         if opening(a.p,radius) {radius=0.;}
+        if length(a.p.xz)<cam.loose.x+radius && a.cover.x<0.55 {radius=0.;}
     } else {
         let m=k-total;
         if m>=u32(cam.mode.w)*384u {return;}
@@ -397,7 +401,7 @@ struct Finish {color:vec3f,n:vec3f,rough:f32,ao:f32}
     // A crust hollow can be below lip height and still be outdoors.
     // Only the lining and fittings can receive the passage's light.
     var access=1.;
-    if info.z>3.5 {access=skylight(p,n);}
+    if info.z>3.5 && info.z<6.5 {access=skylight(p,n);}
     var light=surf.color*sky_light*access*(day*0.995+0.005)+sun*visible*ggx(surf.n,-dir,cam.sun.xyz,surf.color,surf.rough,0.,info.x);
     if cam.mode.z>0. && r<32. {
         let pos=cam.right.xyz*0.19-cam.up.xyz*0.22;

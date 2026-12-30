@@ -150,7 +150,7 @@ pub struct View {
 }
 pub struct Card<P> {
     land:P, pub compose:bool, stream:Stream, pub(super) plan:Plan, pub g:Arc<Gpu>, w:u32,h:u32, brightness:f32,
-    cuts:wgpu::Buffer, feet:wgpu::Buffer,
+    cuts:wgpu::Buffer, feet:wgpu::Buffer, pub loose:Option<crate::loose::Loose>,
     samples:wgpu::Buffer, frame:wgpu::Buffer, bodies:wgpu::Buffer, draw_view:wgpu::Buffer,
     index:Vec<(wgpu::Buffer,u32)>, bed:RenderPipeline, shell:RenderPipeline,
     shadow:[RenderPipeline;2], make:wgpu::ComputePipeline, soft:RenderPipeline,
@@ -221,7 +221,8 @@ impl<P:Surface> Card<P> {
             g.zeros(48,B::QUERY_RESOLVE)));
         let plan=land.plan();
         let stream=Stream::new(land.clone());
-        Self{g,land,compose:false,plan,cuts,feet,brightness:1.,stream,w,h,samples,frame,bodies,draw_view,index,bed,shell,shadow,make,soft,lamps,shade,film,
+        let loose=land.has_loose().map(|seed|crate::loose::Loose::new(&g,seed));
+        Self{loose,g,land,compose:false,plan,cuts,feet,brightness:1.,stream,w,h,samples,frame,bodies,draw_view,index,bed,shell,shadow,make,soft,lamps,shade,film,
              light,map,compare,sunned:[[0.;4];5],scene,gather,draw,lighting,targets,depth,sun,output,times,tick:0}
     }
     /// New sizes of the targets: the programs are kept.
@@ -354,6 +355,13 @@ impl<P:Surface> Card<P> {
             data[40][3]=skins as f32;
             if !objects.is_empty(){g.queue.write_buffer(&self.bodies,0,bytemuck::cast_slice(&objects));}
         }
+        if !lamps {if let Some(l)=&mut self.loose {
+            data[46][0]=crate::loose::RADIUS;
+            // the same direction as the ripples of the far sand
+            let wind=(v.wind,glam::dvec2(0.87,0.493).normalize());
+            let axes=[0,1,2].map(|i|Vec4::from_array(data[i]));
+            l.prepare(g,&self.land,eye,axes,sun,data[41],wind,v.time);
+        }}
         g.queue.write_buffer(&self.frame,0,bytemuck::cast_slice(&data));
         self.sunned=[data[3],data[41],data[42],data[43],data[44]];
         let vp=Mat4::from_cols(r.extend(0.)*data[0][3],u.extend(0.)*k,Vec4::W*0.035,f.extend(0.)).transpose();
@@ -374,6 +382,7 @@ impl<P:Surface> Card<P> {
             }
         };
         mark(&mut enc,0);
+        if let Some(l)=&mut self.loose {if !lamps {l.simulate(&mut enc);}}
         if count>0 {
             let mut pass=enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.make);
@@ -404,6 +413,9 @@ impl<P:Surface> Card<P> {
             pass.set_pipeline(if cast {&self.shadow[1]}else{&self.shell});
             let base=if cast {layer as u32*MAX_BODIES}else{0};
             pass.draw(0..144,base..base+objects.len() as u32);
+            if let Some(l)=&self.loose {
+                if layer==5 {l.solid(&mut pass);} else if layer==0 {l.shadow(&mut pass);}
+            }
         }
         mark(&mut enc,1);
         mark(&mut enc,2);
@@ -426,6 +438,7 @@ impl<P:Surface> Card<P> {
             p.set_bind_group(1,&self.lighting,&[]);
             p.draw(0..3,0..1);
         }
+        if let Some(l)=&self.loose {if !lamps {l.air(&mut enc,&self.film.hdr,&self.depth);}}
         if !self.compose {self.film.finish(&mut enc,output);}
         mark(&mut enc,5);
         if let Some((q,b))=&self.times {enc.resolve_query_set(q,0..6,b,0);}

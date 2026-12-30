@@ -95,6 +95,11 @@ pub trait Surface: Clone + Send + 'static {
     fn floor(&self,p:DVec2)->f64 { self.sample(p,PITCH).height as f64 }
     fn plan(&self)->Plan {Plan::default()}
     fn scatter(&self,_at:DVec2,_out:&mut Vec<Body>) {}
+    /// What lies loose here (loose.rs): the height without its crust, then how
+    /// much of the ground is salt crust, sand and bare rock, each 0..1. None:
+    /// nothing loose anywhere.
+    fn loose(&self,_p:DVec2)->[f32;4] {[0.;4]}
+    fn has_loose(&self)->Option<u32> {None}
     fn weather(&self,_seconds:f64)->(f32,f32) {(0.22,0.)}
     fn material(&self)->&'static str;
     fn sites(&self)->Vec<(&'static str,DVec2)> {vec![("spawn",DVec2::ZERO)]}

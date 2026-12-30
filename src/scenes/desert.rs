@@ -27,22 +27,6 @@ fn field(seed:u32,p:DVec2)->f64 {
     (a+(row(k.y+1)-a)*t.y)*(2./u32::MAX as f64)-1.
 }
 
-// Distance in metres to the nearest polygon boundary. The field on both
-// sides of a rim uses the same two cell owners.
-fn crust(seed:u32,p:DVec2)->f64 {
-    let p=p/1.52;
-    let k=p.floor().as_i64vec2();
-    let mut a=10.;
-    let mut b=10.;
-    for z in k.y-1..=k.y+1 {for x in k.x-1..=k.x+1 {
-        let h=hash(seed,x,z);
-        let q=dvec2(x as f64,z as f64)+0.17+dvec2((h&65535) as f64,(h>>16) as f64)*(0.66/65536.);
-        let r=p.distance_squared(q);
-        if r<a {b=a;a=r;} else if r<b {b=r;}
-    }}
-    (b.sqrt()-a.sqrt())*0.76
-}
-
 pub struct Land {
     pub h:f64, pub bed:f64, pub sand:f64, pub salt:f64, pub rock:f64,
     pub cut:f64, pub wash:f64, pub variance:f64, pub cliff:f64, pub rim:f64,
@@ -138,7 +122,7 @@ impl Desert {
         }
         let mut rim=0.;
         if salt>0. && d<0.8 {
-            let e=crust(self.0^46,p+0.045*dvec2(n(23,0.38),n(24,0.42)));
+            let e=crate::loose::polygon(self.0,p).0;
             rim=(1.-smooth(0.,0.062+d,e))*band(1.52);
             h+=salt*(0.041*rim*(1.+0.42*n(29,0.14))+0.006*n(34,0.25)*band(0.25));
         }
@@ -163,6 +147,13 @@ impl Desert {
 }
 impl Surface for Desert {
     fn floor(&self,p:DVec2)->f64 {self.land(p,PITCH).h}
+    fn has_loose(&self)->Option<u32> {Some(self.0)}
+    fn loose(&self,p:DVec2)->[f32;4] {
+        // too coarse a pitch for the polygons' rims and the grain of the crust
+        let l=self.land(p,0.9);
+        let sand=(1.-l.salt-l.rock).clamp(0.,1.);
+        [l.h as f32,l.salt as f32,sand as f32,l.rock as f32]
+    }
     fn weather(&self,seconds:f64)->(f32,f32) {
         let sun=if self.0%3==0 {0.26} else {(0.22+seconds*std::f64::consts::TAU/86400.).sin() as f32*1.25};
         let wind=if self.0%4==0 {0.} else {0.69+0.24*(seconds*0.24).sin() as f32};
@@ -284,7 +275,7 @@ impl Desert {
         use crate::sound::Ground as G;
         if plan.works.iter().any(|w|w.near(p.as_dvec3(),0.16)){return G::Concrete;}
         let l=self.land(dvec2(p.x as f64,p.z as f64),PITCH);
-        if l.salt>0.6 {G::Gravel} else if l.sand>0.04 {G::Sand} else {G::Rock}
+        if l.salt>0.6 {G::Salt} else if l.sand>0.04 {G::Sand} else {G::Rock}
     }
     pub fn slip(self,p:Vec3)->Vec3 {
         let at=dvec2(p.x as f64,p.z as f64);

@@ -106,11 +106,12 @@ pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>
     let (g,_)=Gpu::new(&wgpu::Instance::default(),None);
     println!("{} {w}x{h} {cut:?} {site} {path} start {:?} yaw {yaw} pitch {pitch}",g.name,start.metres());
     let mut card=Card::new(g,d.clone(),w,h);
+    if get("loose").as_deref()==Some("0"){card.loose=None;}
     let mut elapsed=vec![];let mut cpu=0.;let mut count=0;
     let mut gpu=[0.;3];let mut queries=0;
     for j in 0..frames {
         let work_start=Instant::now();
-        let time=j as f64*0.016;
+        let time=j as f64*val("tick",0.016);
         let mut angle=yaw;
         let mut eye=start.moved(DVec3::new(-(yaw as f64).sin(),0.,-(yaw as f64).cos())*time*speed);
         if path=="turn" {angle+=time as f32*2.;}
@@ -149,6 +150,18 @@ pub fn command(d:crate::scenes::desert::Desert,get:impl Fn(&str)->Option<String>
         let (sun,wind)=d.weather(clock);
         let v=View{eye,yaw:angle,pitch,fov:val("fov",62.) as f32,sun:val("sun",sun as f64) as f32,cut,
             torch:val("torch",0.) as f32,fast:speed>18.,time:clock,wind:val("wind",wind as f64) as f32,turn:glam::Quat::IDENTITY};
+        // --trod n: somebody walks n steps ahead along the view (loose.rs)
+        if j>=1 && (j-1)/2<val("trod",0.) as usize && j%2==1 {
+            let i=(j-1)/2;
+            let f=DVec3::new(-(yaw as f64).sin(),0.,-(yaw as f64).cos());
+            let side=DVec3::new(-f.z,0.,f.x)*if i%2==0{0.11}else{-0.11};
+            let mut at=start.metres()+f*(val("from",0.9)+0.42*i as f64)+side;
+            at.y=d.floor(DVec2::new(at.x,at.z));
+            if let Some(l)=&mut card.loose {
+                let did=l.step(at,f.as_vec3(),val("weight",1.) as f32);
+                if i<3 {println!("step {i}: broke {} cracked {} sand {}",did.broke,did.cracked,did.sand);}
+            }
+        }
         let (n,build,_)=card.render(&v);
         let total=work_start.elapsed().as_secs_f64()*1000.;
         if j==0 {println!("first {:.2} ms including device, {:.2} generation and upload, {n} samples",t.elapsed().as_secs_f64()*1000.,build);}
